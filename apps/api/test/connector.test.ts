@@ -226,8 +226,17 @@ describe('sessions', () => {
   it('finds sessions in clinic time, with billable and without the session’s notes', async () => {
     const r = await use('find_sessions', { from: SOON, to: SOON });
     expect(r.total).toBe(1);
+    expect(r.totals.billableHours).toBeGreaterThan(0);
+    expect(r.totals.billableHours + r.totals.nonBillableHours).toBeCloseTo(r.totals.hours, 2);
     expect(r.sessions[0]).toMatchObject({ date: SOON, client: 'Client Alpha (CA)', billable: true });
     expect(JSON.stringify(r)).not.toMatch(/Private/);
+  });
+
+  it('looks at the amounts check, and at one week of it', async () => {
+    const all = await use('view', { what: 'amounts_check' });
+    expect(all.weeks).toHaveLength(8);
+    expect(await use('view', { what: 'amounts_check_week', week: all.weeks[1].from })).toMatchObject({ week: { from: all.weeks[1].from }, differences: expect.any(Array) });
+    expect((await use('view', { what: 'amounts_check_week' })).error).toMatch(/first day/);
   });
 
   it('shows each session’s warnings, counts them, and lists only those', async () => {

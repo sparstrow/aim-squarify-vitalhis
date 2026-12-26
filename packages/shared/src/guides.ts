@@ -820,9 +820,10 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'A new session, or a new time, service or place, has a warning (time off, double booking, client away…)', shows: 'Claude saves nothing and tells you the warnings. Someone on the team makes the change in the app.' },
+      { when: 'You ask how many hours there were last week', shows: 'The total for every session that matches, split into billable and non-billable, and the billable amount. Cancelled sessions count, as on Appointments.' },
       { when: 'It cancels a session', shows: 'The session’s status changes, and your cancellation rules apply. The session isn’t deleted.' },
       { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
-      { when: 'It adds or changes a client’s time off', shows: 'It’s saved. Sessions already booked then are kept and flagged, and Claude tells you how many.' },
+      { when: 'It adds or changes a client’s time off', shows: 'It’s saved. Recurring sessions not made yet will show as cancelled. Sessions already booked then are kept and flagged, and Claude tells you how many.' },
       { when: 'It enters a therapist’s time off', shows: 'It waits for approval on the Time off page, like a request the therapist sends. You approve or decline it. If Claude changes the dates of approved time off, it needs approving again.' },
       { when: 'A therapist is away and you ask what still needs a decision', shows: 'Claude lists those sessions and who is free to cover each. Tell it what the family chose: cover at the same or another time, another day with their own therapist, or no cover. If the new session has a warning, nothing is saved and Claude tells you why.' },
       { when: 'It books or changes coverage', shows: 'It can set the session type and who is being covered. It can’t make a session Recurring: ask it to add a recurring session instead.' },
@@ -944,6 +945,88 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'recommend-draft',
+    area: 'Scheduling',
+    title: 'Let the app recommend changes to a draft week',
+    summary:
+      'Recommend looks at this week’s draft and works out up to three ways to fix it. The recurring sessions you agreed with families and therapists come first. Then sessions with a problem, such as a therapist on time off, and clients short of their weekly goal. You see every change first, and one click undoes it.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'standing-sessions', text: 'Recurring sessions, on each client’s Agreed schedule tab. They’re what the week should have, so they’re added first and stay where they are.' },
+      { text: 'Therapists’ weekly hours and the services they offer, on their profiles. Without them a therapist is never suggested.' },
+      { text: 'When each client can come, on their Availability tab. Without it, only another therapist at the same time is tried.' },
+      { text: 'Weekly goals, on each client’s Agreed schedule tab, to add sessions that are missing.' },
+    ],
+    steps: [
+      {
+        text: 'Open Calendar, Staff view or Client view, switch on Draft and go to the week. Click Recommend. For one person only, do the same on the Schedule tab of their profile.',
+        shot: { src: 'recommend-bar.png', caption: 'Recommend, on the Draft week bar.' },
+      },
+      {
+        text: 'Pick an option: Fewest changes, Familiar therapists or Even hours. Each says how many problems it solves, how many changes it makes and for how many families. Options that come to the same are shown once.',
+        shot: { src: 'recommend-options.png', caption: 'The options, with every change of the one picked.' },
+      },
+      { text: 'Read the changes. What is new is in blue, with the reason under it. Still to check, at the bottom, lists what the option doesn’t solve and why: review those and fix them by hand.' },
+      { text: 'Click Use this option. Only the draft changes: nothing goes to Clockify until you publish.' },
+      {
+        text: 'Changed your mind? Click Undo recommendation. The draft is as it was before.',
+        shot: { src: 'recommend-undo.png', caption: 'Undo recommendation shows after you use an option.' },
+      },
+    ],
+    situations: [
+      { when: 'A session has no problem', shows: 'It’s never changed.' },
+      { when: 'It says “Tell the family first”', shows: 'The client’s profile says the family wants notice before a change. Call them before you publish.' },
+      { when: 'The week doesn’t have a recurring session', shows: 'It’s added first, marked Recurring session. If its therapist is away, the option suggests who covers it.' },
+      { when: 'A recurring session and another session are at the same time', shows: 'The other one moves. If there’s no place for it, both are under Still to check.' },
+      { when: 'A client is away', shows: 'Their recurring session stays, shown as cancelled. Nothing is made up on another day.' },
+      { when: 'The family told you too late to cancel for free', shows: 'It’s under Still to check: you decide if it’s a late cancellation.' },
+      { when: 'The service is paused or ended', shows: 'The session is marked Left out.' },
+      { when: 'Only siblings’ pick-up or therapy days don’t fit', shows: 'The session isn’t changed. It keeps its warning and is always under Still to check, so you can fix it by hand.' },
+      { when: 'Only certain therapists may see the client and none is free', shows: 'Nobody else is suggested. It’s under Still to check, so you can tell the family.' },
+      { when: 'A supervisor sits in on an ABA session', shows: 'That’s fine: no warning, and it stays. A missing supervision session is put inside one of the client’s ABA sessions.' },
+      { when: 'A client has two therapists at once for another reason', shows: 'Neither is moved. Both are under Still to check.' },
+      { when: 'The schedule changed while you were looking', shows: 'The option isn’t used. New options are worked out, with a message.' },
+      { when: 'You changed or published one of the sessions before you undo', shows: 'That one stays as it is now, and the message says how many. The others go back.' },
+      { when: 'You used more than one recommendation', shows: 'Undo takes back the newest first. Click it again for the one before.' },
+    ],
+  },
+  {
+    id: 'publish-one-by-one',
+    area: 'Scheduling',
+    title: 'Plan and publish a week one person at a time',
+    summary:
+      'You don’t have to finish the whole week before anything goes to Clockify. Look over one therapist or one client, publish only their sessions, then go on to the next. Everyone else stays in the draft.',
+    who: 'Scheduling team, admins and owners (Plan schedules; publishing also needs Publish weeks to Clockify)',
+    prereqs: [{ text: 'Recurring sessions, on each client’s Agreed schedule tab: a draft is usually built from them.' }],
+    steps: [
+      {
+        text: 'Open Calendar, Staff view or Client view, switch on Draft and go to the week. If it has no draft yet, click New draft. The Draft week bar shows how many sessions are still a draft and how many are published.',
+        shot: { src: 'one-by-one-bar.png', caption: 'The Draft week bar, with some people published already.' },
+      },
+      {
+        text: 'Click Publish one by one. Everyone with sessions still in the draft is listed: choose Therapists or Clients. Click a name to see their sessions, with anything to check in red.',
+        shot: { src: 'one-by-one-list.png', caption: 'One therapist’s sessions, before publishing.' },
+      },
+      { text: 'Click Publish … sessions to Clockify. Only theirs are created, and they leave the list. Go on with the next person, now or another day.' },
+      {
+        text: 'You can also do it from a profile: on the Schedule tab, switch on Draft, check their week and click Publish.',
+        shot: { src: 'one-by-one-profile.png', caption: 'Publishing one client from their profile.' },
+      },
+      {
+        text: 'To plan only one person, click New draft on their profile and keep Only this client (or therapist). Later, Add missing recurring adds the others: from a profile only that person, from the Calendar everyone.',
+        shot: { src: 'one-by-one-new.png', caption: 'A draft with only one client’s sessions.' },
+      },
+    ],
+    situations: [
+      { when: 'You publish a therapist, then one of their clients', shows: 'Only the client’s sessions with other therapists are left to publish. Nothing is created twice.' },
+      { when: 'A session can’t be created, for example because the clinic is closed that day', shows: 'It stays in the draft with the reason in red. Fix or remove it, then publish that person again.' },
+      { when: 'Everyone is published', shows: 'The week changes to Published by itself. Mark ready and Publish week are still there for doing the rest in one go.' },
+      { when: 'You discard the draft after publishing some people', shows: 'Only what isn’t in Clockify is thrown away. The published sessions stay.' },
+      { when: 'Make sessions ahead runs while the week is a draft', shows: 'It adds missing recurring sessions to your draft and books nothing. That goes for everyone, also when you started the draft for one person.' },
+      { when: 'You click Add missing recurring and a session you removed doesn’t come back', shows: 'That’s on purpose. Use Add session to put it back.' },
+    ],
+  },
+  {
     id: 'draft-on-profile',
     area: 'Scheduling',
     title: 'See and change the draft on a client or staff profile',
@@ -961,12 +1044,13 @@ export const GUIDES: Guide[] = [
       },
       { text: 'To add a session, click an empty time in the calendar or Add session. The client or therapist is already filled in.' },
       { text: 'Press Next in the top bar to go to the next person. The tab, the week and Draft stay as they are.' },
-      { text: 'When the week is done, click Whole clinic’s draft to open the Calendar, go to that week, then mark it ready and publish it there.' },
+      { text: 'When their week is right, click Publish to create only their sessions in Clockify. To publish everyone in one go, click Whole clinic’s draft to open the Calendar, go to that week, then mark it ready and publish it there.' },
     ],
     situations: [
-      { when: 'The week has no draft yet', shows: '“No draft for this week yet” and New draft. It starts the draft for everyone at the clinic, not only this person.' },
-      { when: 'The week is marked ready', shows: 'The draft sessions show, but can’t be changed. Move the week back to draft in the Staff or Client view first.' },
+      { when: 'The week has no draft yet', shows: '“No draft for this week yet” and New draft. Choose only this person’s sessions, or everyone at the clinic.' },
+      { when: 'The week is marked ready', shows: 'The draft sessions show and can be published, but can’t be changed. Move the week back to draft in the Staff or Client view first.' },
       { when: 'You look at Month or Agenda', shows: '“Drafts show in the Day and Week views” with a button to go to Week.' },
+      { when: 'The therapist or the client is away', shows: 'The session shows the status it gets when it’s published: Therapist time off, or Cancelled. Click it to see why, under Status when published.' },
       { when: 'You give a draft session to another therapist', shows: 'It leaves this therapist’s profile and shows on the other one’s.' },
       { when: 'You can’t plan schedules', shows: 'No Draft switch. Therapists never see drafts.' },
     ],
@@ -1009,7 +1093,8 @@ export const GUIDES: Guide[] = [
       { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
       { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
       { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
-      { when: 'A day is a clinic holiday or the client is away', shows: 'No session is made that day. If the holiday or time off is removed later, the next run adds it.' },
+      { when: 'A day is a clinic holiday', shows: 'No session is made that day. If the holiday is removed later, the next run adds it.' },
+      { when: 'The client is away', shows: 'The session is made as cancelled by the client: not billed, and the therapist is free. With less notice than your cancellation policy asks, it’s a normal session with a warning, and you decide.' },
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing recurring sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
       { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
@@ -1087,6 +1172,74 @@ export const GUIDES: Guide[] = [
       { when: 'The session wasn’t made from a recurring session', shows: 'No question: only that session changes, as before.' },
       { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
       { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
+    ],
+  },
+  {
+    id: 'totals-and-hidden-amounts',
+    area: 'Calendar and sessions',
+    title: 'See billable hours, and hide amounts while you share your screen',
+    summary:
+      'Appointments shows the hours of the sessions you picked, split into billable and non-billable, and what they come to. When other people can see your screen, one button hides every dollar value in the app.',
+    who: 'Totals: everyone who sees sessions. Amounts and the hide button: people who can see dollar values',
+    steps: [
+      {
+        text: 'Open Appointments and pick the dates, for example Last week. The line above the sessions shows the Total, Billable and Non-billable hours and the Amount. It counts every session that matches, not just the ones on this page.',
+        shot: { src: 'appointments-totals.png', caption: 'The totals for this week, above the sessions.' },
+      },
+      {
+        text: 'Narrow it down with the search box, the Billable and Non-billable tabs or Filter, for example to one therapist. The totals follow.',
+      },
+      {
+        text: 'Before you share your screen, click the eye at the top (or press Shift+H). On a phone, open the menu, tap your name and choose Hide amounts.',
+        shot: { src: 'amounts-hidden.png', caption: 'The crossed-out eye means amounts are hidden.' },
+      },
+      {
+        text: 'Every dollar value now shows as dots, on every page: sessions, rates on Services and a client’s Billing tab. Click the eye again to show them.',
+        shot: { src: 'amounts-hidden-services.png', caption: 'Services with the rates hidden.' },
+      },
+    ],
+    situations: [
+      { when: 'You reload the page, open another tab or come back tomorrow', shows: 'Amounts stay hidden in this browser until you show them again.' },
+      { when: 'You compare the totals with Clockify', shows: 'Pick the same dates and they should match Clockify’s detailed report after the latest sync. Cancelled sessions count in both.' },
+      { when: 'You can’t see dollar values', shows: 'No Amount and no eye button. There is nothing to hide.' },
+      { when: 'You can’t see what is billable', shows: 'Only the Total hours.' },
+      { when: 'You export to Excel while amounts are hidden', shows: 'The file still has the amounts. Don’t open it while you share your screen.' },
+      { when: 'Someone typed an amount in a note or a chat message', shows: 'It isn’t hidden: only the app’s own amounts and Ask VitalHIS answers are.' },
+    ],
+  },
+  {
+    id: 'amounts-check',
+    area: 'Calendar and sessions',
+    title: 'Check that VitalHIS and Clockify agree on the amounts',
+    summary:
+      'VitalHIS works out what each session costs from its own copy of the prices. The Amounts check compares that with Clockify, week by week, and says why a session differs. When several weeks in a row match, VitalHIS is ready to take over the amounts.',
+    who: 'People who can see dollar values and everyone’s sessions',
+    prereqs: [{ text: 'Every client needs a price group, on the Billing tab of their profile. Services shows how many have none, and can assign them for you.' }],
+    steps: [
+      {
+        text: 'Open Amounts check in the sidebar. Each line is a week, Monday to Sunday, with the total in Clockify and in VitalHIS. All match means every session has the same amount.',
+        shot: { src: 'amounts-check-weeks.png', caption: 'The last eight weeks, with the sessions to check.' },
+      },
+      {
+        text: 'Click a week. The sessions that differ are listed under it, grouped by the reason, with what usually fixes it. Click a session for its details, or the arrow for the client’s profile.',
+        shot: { src: 'amounts-check-differences.png', caption: 'Sessions that differ, and why.' },
+      },
+      {
+        text: 'Fix the cause: the client’s price group or the session in VitalHIS, or the price in Clockify. After the next sync, the week is compared again.',
+      },
+      {
+        text: 'Owners and admins: what a late cancellation costs is in Settings → Cancellations, under Late cancellation charge. It starts at 50% of the normal price, for every service.',
+        shot: { src: 'amounts-check-late-percent.png', caption: 'The late cancellation charge in Settings.' },
+      },
+    ],
+    situations: [
+      { when: 'It says No price group or No price for this service', shows: 'VitalHIS has no price for the session, so it’s left out of the VitalHIS total until that’s fixed.' },
+      { when: 'It says Late, charged in full', shows: 'The session has a late cancellation status or tag but is still on its normal service, so Clockify charges the full price.' },
+      { when: 'It says Different price', shows: 'Both prices per hour, side by side. The client may be on the wrong price group, or the price was changed in one place only.' },
+      { when: 'A price changes in Clockify', shows: 'The new price counts from the day the sync sees it. Earlier sessions keep the old one. The Rates list on a service’s details says since when.' },
+      { when: 'A week says some sessions are waiting', shows: 'They were just booked or changed in VitalHIS. They’re compared after the next sync.' },
+      { when: 'You book a session', shows: 'Its amount shows straight away, from VitalHIS’s price. The next sync replaces it with Clockify’s.' },
+      { when: 'You hide amounts', shows: 'The totals and prices turn into dots. The number of sessions to check stays.' },
     ],
   },
   {
@@ -1471,12 +1624,24 @@ export const GUIDES: Guide[] = [
         text: 'When the family will be away, go back to the Availability tab and click Add under Time off. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
+      {
+        text: 'If sessions are booked then, a pop-up lists them before anything is saved. The ones with enough notice are ticked: confirm, and they’re cancelled for the client. Late ones aren’t ticked, because your cancellation policy may charge for them.',
+        shot: { src: 'client-away-popup.png', caption: 'The sessions booked while they’re away.' },
+      },
+      {
+        text: 'Recurring sessions that aren’t made yet still go on the schedule, shown as cancelled and not billed. So you see what was missed, and the therapist is free for someone else.',
+        shot: { src: 'client-away-draft.png', caption: 'Next week’s draft: the sessions while they’re away are struck through.' },
+      },
     ],
     situations: [
       { when: 'You add a time that’s already there', shows: '“This time is already on the list.” A different place or different dates is fine.' },
       { when: 'No times are set yet', shows: '“Not set yet”. Nothing is checked against availability until at least one time is added.' },
       { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
       { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
+      { when: 'The family tells you too late to cancel for free', shows: 'A recurring session goes on as a normal one with a warning. You decide if it’s a late cancellation.' },
+      { when: 'They come back sooner, or the trip is off', shows: 'Change or remove the time off. The pop-up lists the sessions cancelled for it, and puts the ticked ones back.' },
+      { when: 'Both the client and the therapist are away', shows: 'It counts as cancelled by the client: nobody has to cover it.' },
+      { when: 'You’d rather leave these sessions out', shows: 'An admin can switch off Keep sessions while a client is away in Settings, Scheduling rules.' },
       { when: 'The therapist you want isn’t in the Therapists picker for a service', shows: 'They’re already listed, on the avoid list, not taking sessions, or don’t offer that service.' },
       { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
@@ -1541,7 +1706,9 @@ export const GUIDES: Guide[] = [
       { when: 'No one fits', shows: '“No one is free with nothing in the way. Look at Almost fits.” Almost fits says what would have to change for each person.' },
       { when: 'A therapist is booked then with one client, and that client and yours are both set to Yes for dyads', shows: '“Could be a dyad with …” and that client’s time, under Almost fits. Without a client picked, or if either isn’t Yes: “Already booked then”.' },
       { when: 'A weekly slot fits only some weeks', shows: '“Fits 3 of 4 weeks” and the reason with its dates, for example “Away: Tue, Dec 22”.' },
-      { when: 'The client is away, outside when they can come, already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
+      { when: 'The client is away, outside when they can come, already booked then, doesn’t take the service, or the time doesn’t suit their siblings or therapy days', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
+      { when: 'Every room for the service at that location is full then', shows: '“No room free then” above the results. Pick another time or location.' },
+      { when: 'A therapist’s client is away or cancelled then', shows: 'The therapist counts as free, and the cancelled session doesn’t count in their hours. Recommend and Sick-day cover say the same.' },
       { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
       { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
       { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
@@ -1589,6 +1756,7 @@ export const GUIDES: Guide[] = [
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
       { when: 'The client isn’t set to Yes for dyads', shows: 'A line saying so. Nobody is asked to take them together with another client, though someone can still be freed by pairing two other clients.' },
       { when: 'The client is away then', shows: 'A Client away badge. It isn’t counted as needing cover.' },
+      { when: 'The session’s room has no space for another therapist', shows: 'A Room full badge. Pick another room when you book the cover.' },
       { when: 'The therapist is only off for part of the day', shows: 'Sessions outside those hours are marked Outside their time off and aren’t counted.' },
       { when: 'A session was already cancelled', shows: 'It isn’t listed; the top says how many were left out. Its therapist counts as free.' },
       { when: 'Recurring sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Weekly recurring sessions. Book or draft the day to see them here.' },
@@ -1613,7 +1781,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'off-mark.png', caption: 'Approving time off with two sessions booked that day.' },
       },
       {
-        text: 'Sessions the app makes later for those days (Make sessions ahead, or publishing a week) are marked by themselves. You can switch this off: Settings → Scheduling rules → Mark sessions during time off.',
+        text: 'Sessions the app makes later for those days (Make sessions ahead, or publishing a week) are marked by themselves, and a draft week shows it before you publish. There you can already give the session to someone else. You can switch the marking off: Settings → Scheduling rules → Mark sessions during time off.',
+        shot: { src: 'off-draft.png', caption: 'A draft week: the therapist is off from Wednesday.' },
       },
       {
         text: 'Look at the therapist’s day on the calendar. An amber dashed tile still needs a decision; the others say what was decided.',
@@ -2229,6 +2398,9 @@ export const GUIDES: Guide[] = [
         text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
       },
       {
+        text: 'Supervision: list the start of the services a supervising therapist is booked for, such as ABA Supervision. They sit in on a client’s session, so the two aren’t shown as a double booking.',
+      },
+      {
         text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
       },
       {
@@ -2244,6 +2416,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
       { when: 'A session’s status, service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'Supervision during another therapy, or two supervisors at once', shows: 'Still “Client already has a session then”: only supervision of the same therapy is expected.' },
       { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
       { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },
@@ -2427,11 +2600,11 @@ export const GUIDES: Guide[] = [
         shot: { src: 'top-bar.png', caption: 'The bar at the top on a computer: breadcrumb on the left, tools and account on the right.' },
       },
       {
-        text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the light/dark button and the notification bell.',
+        text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the eye that hides dollar values (if you can see them), the light/dark button and the notification bell.',
       },
       {
-        text: 'Click your name on the far right to open your account menu, where you can switch between light and dark theme or sign out.',
-        shot: { src: 'top-bar-account.png', caption: 'The account menu, with theme and Sign out.' },
+        text: 'Click your name on the far right to open your account menu, where you can switch between light and dark theme, hide amounts or sign out.',
+        shot: { src: 'top-bar-account.png', caption: 'The account menu, with theme, Hide amounts and Sign out.' },
       },
     ],
     situations: [

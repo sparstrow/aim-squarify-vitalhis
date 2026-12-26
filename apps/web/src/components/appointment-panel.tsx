@@ -52,7 +52,8 @@ import { DurationField, sessionMinutes } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
-import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
+import { Money } from '@/lib/amounts';
+import { formatDuration, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
@@ -1004,7 +1005,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: st
                     <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
                       Billable
                     </Badge>
-                    {a.amountCents !== null && <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>}
+                    {a.amountCents !== null && <span className="tabular-nums"><Money cents={a.amountCents} currency={a.currency} /></span>}
                   </span>
                 ) : (
                   <Badge variant="outline" className="font-normal text-muted-foreground">

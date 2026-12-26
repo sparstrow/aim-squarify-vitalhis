@@ -32,6 +32,7 @@ export interface BookSessionInput {
   ctx: AuditCtx;
   workspaceId: string;
   workspaceIds: readonly string[];
+  timeZone: string;
   staff: { clockifyUserId: string; name: string };
   project: { id: string; name: string };
   task: { id: string; name: string };
@@ -64,6 +65,7 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
     ctx,
     workspaceId,
     workspaceIds,
+    timeZone,
     staff,
     project,
     task,
@@ -142,6 +144,7 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
   const id = await withTransaction(db, async (tx) => {
     const newId = await mirrorCreatedEntry(tx, {
       workspaceId,
+      timeZone,
       created,
       staff,
       project,

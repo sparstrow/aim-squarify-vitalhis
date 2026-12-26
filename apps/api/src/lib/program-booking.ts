@@ -314,6 +314,7 @@ export async function bookProgram(
         ctx,
         workspaceId: t.workspace_id,
         workspaceIds: ws,
+        timeZone: config.timeZone,
         staff: { clockifyUserId: t.clockify_user_id, name: t.staff_name },
         project,
         task: clockifyTask,

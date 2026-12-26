@@ -117,7 +117,7 @@ describe('slot finder', () => {
 
   it('with a client: their avoid list and new clients count, they come first, and it is audited', async () => {
     const r = (await find(h.scheduler!, { clientId: one })).json() as SlotFinderResult;
-    expect(r.client).toEqual({ id: one, name: 'Client One', takesService: true, away: [], booked: [], outside: [] });
+    expect(r.client).toEqual({ id: one, name: 'Client One', takesService: true, away: [], booked: [], outside: [], grouping: [] });
     expect(r.candidates[0]!.name).toBe('Ann');
     expect(by(r, 'Ann')).toMatchObject({ group: 'fits', seesClient: true });
     expect(by(r, 'Finn')).toMatchObject({ group: 'cant', problems: [{ kind: 'excluded' }] });

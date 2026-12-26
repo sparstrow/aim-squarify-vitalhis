@@ -43,10 +43,15 @@ export const SLOT_FINDER_HELP = {
   },
   hours: {
     title: 'Hours this week',
-    body: 'Hours already in Clockify the week of the (first) day, with their weekly minimum and maximum when set. Wants more hours means they’re under their minimum.',
+    body: 'Hours already in Clockify the week of the (first) day, without cancelled sessions, with their weekly minimum and maximum when set. Wants more hours means they’re under their minimum.',
   },
   clientNotes: {
     title: 'About the client',
-    body: 'Things about the client at this time, whoever takes the slot: time off, outside when they can come, a session already booked then, or a service they don’t take.',
+    body: 'Things about the client at this time, whoever takes the slot: time off, outside when they can come, a session already booked then, a service they don’t take, or a time that doesn’t suit siblings’ pick-up or their therapy days.',
+  },
+  noRoom: {
+    title: 'No room free then',
+    body: 'Every room at this location that suits the service is full at that time, whoever takes the slot. Cancelled sessions don’t use a room.',
+    note: 'Which rooms suit a service comes from the disciplines set on each room, on the Locations page.',
   },
 } satisfies HelpMap;

@@ -6,6 +6,7 @@ import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-re
 import { toast } from 'sonner';
 import {
   CLIENT_AWAY_REASON_LABELS,
+  clientAwayMarkedText,
   NEEDS_ASSISTANT_TEXT,
   isAssistantService,
   notOfferedText,
@@ -127,7 +128,7 @@ export function warningText(w: StandingWarning): string {
     case 'service_ended':
       return serviceWarningText(w);
     case 'client_away':
-      return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
+      return w.marked ? clientAwayMarkedText(w.reason) : `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
     case 'service_not_offered':

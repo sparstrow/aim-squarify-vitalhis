@@ -43,6 +43,8 @@ export const catalogServiceSchema = z.object({
   dyadAllowed: z.boolean(),
   /** Hourly rate in cents per template price group id; a group that doesn't price it is absent. */
   rates: z.record(z.string(), z.number().int()),
+  /** By price group: the day its price last changed (clinic day) and what it was; null: it had none. */
+  priceChanges: z.record(z.string(), z.object({ from: z.string(), previousCents: z.number().int().nullable() })),
   currency: z.string().nullable(),
   /** Sessions last week: the previous Monday to Sunday, in the clinic's time zone. */
   sessionsLastWeek: z.number().int(),

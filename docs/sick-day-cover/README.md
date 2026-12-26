@@ -14,7 +14,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 **The sessions listed:**
 - Client sessions in Clockify starting that day (clinic time), except cancelled ones (a tag starting "Cancel…", or a cancellation fee) and late pick-up fees.
 - Sessions for them in an unpublished week's draft, marked **Draft**.
-- Marked **Client away** when the client has time off then, and **Outside their time off** when the therapist's recorded part-day time off is for other hours. Neither counts as needing cover. When the clinic is closed for a [holiday](../holidays/README.md), `closed` gives the holiday's name and there is nothing to cover.
+- Marked **Client away** when the client has time off then, and **Room full** when the session's room has no space for another therapist (somebody else no longer shares it with what this therapist has there), and **Outside their time off** when the therapist's recorded part-day time off is for other hours. Neither counts as needing cover. When the clinic is closed for a [holiday](../holidays/README.md), `closed` gives the holiday's name and there is nothing to cover.
 
 **Who can take it** is the [Slot Finder](../slot-finder/README.md) check for that day, time, service, location and client:
 - **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.
@@ -28,10 +28,8 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 
 At most three of each are listed. They are suggestions: check with the therapists and families first.
 
-"Free" on the day differs from the Slot Finder, which looks at weeks ahead:
-- A **cancelled** session doesn't keep its therapist busy.
-- A **recurring session** doesn't either when its client is away then or that day's session was cancelled.
-- A session in an **unpublished draft** does.
+"Free" means the same as in the Slot Finder and Recommend: a cancelled session, or a recurring one whose client is away, keeps nobody busy and adds no weekly hours. On the day itself:
+- A session in an **unpublished draft** does keep them busy, unless its client is away.
 - A slot **held for a proposal** doesn't: the proposal hasn't started.
 
 States: skeletons while loading, error with retry, a start message before a therapist is picked, "No sessions that day", a message when the session's service isn't one of ours, and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, the lines that need it, each session, each list and each badge (`apps/web/src/components/cover/help.ts`).

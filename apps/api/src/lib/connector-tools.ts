@@ -430,6 +430,8 @@ const VIEWS = {
   hours_requests: { about: 'requests for new working hours', get: page('/api/hours/requests') },
   services: { about: 'every service, with rates', get: page('/api/services/catalog') },
   price_groups: { about: 'price groups', get: page('/api/price-groups') },
+  amounts_check: { about: 'the last weeks’ session amounts, VitalHIS’s next to Clockify’s (cents), and how many differ', get: page('/api/amounts-check') },
+  amounts_check_week: { about: 'the sessions of one week (its Monday) whose amount differs from Clockify’s, and why', week: true, get: (ctx, a) => call(ctx, 'GET', `/api/amounts-check/weeks/${a.week}`) },
   locations: { about: 'locations, units, rooms and opening hours', get: page('/api/locations') },
   holidays: { about: 'clinic holidays', get: page('/api/holidays') },
   service_list: { about: 'every service’s id and name, for change_client_service', get: page('/api/services') },
@@ -586,7 +588,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'find_sessions',
     title: 'Find sessions',
-    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet. Each session shows its warnings (time off, double booking…), withWarnings counts them, and onlyWarnings lists only those.`,
+    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet. Each session shows its warnings (time off, double booking…), withWarnings counts them, and onlyWarnings lists only those. totals gives the hours of every session that matches, cancelled ones included, split into billable and non-billable, and the billable amount.`,
     needs: ['appointments.read'],
     readOnly: true,
     input: z.object({
@@ -619,7 +621,20 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         const open = r.appointments.filter((a) => a.timeOff?.state === 'undecided');
         return { total: open.length, shown: open.length, sessions: open.map((a) => shownSession(ctx.config, a)) };
       }
-      return { total: r.summary.count, ...(r.summary.withWarnings === undefined ? {} : { withWarnings: r.summary.withWarnings }), shown: r.appointments.length, sessions: r.appointments.map((a) => shownSession(ctx.config, a)) };
+      const hours = (seconds: number) => Math.round(seconds / 36) / 100;
+      const { totalSeconds, billableSeconds, billableAmountCents, currency } = r.summary;
+      return {
+        total: r.summary.count,
+        // For every session that matches, not just those shown. Billable and money only with their permissions.
+        totals: {
+          hours: hours(totalSeconds),
+          ...(billableSeconds === null ? {} : { billableHours: hours(billableSeconds), nonBillableHours: hours(totalSeconds - billableSeconds) }),
+          ...(can(ctx.req.auth!.user.permissions, 'billing.read') ? { billableAmount: billableAmountCents / 100, currency } : {}),
+        },
+        ...(r.summary.withWarnings === undefined ? {} : { withWarnings: r.summary.withWarnings }),
+        shown: r.appointments.length,
+        sessions: r.appointments.map((a) => shownSession(ctx.config, a)),
+      };
     },
   }),
   tool({
@@ -775,6 +790,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           location: s.location,
           needsDecision: s.undecided,
           ...(s.clientAway ? { clientAway: true } : {}),
+          ...(s.roomFull ? { roomFull: true } : {}),
           ...(s.closed ? { clinicClosed: s.closed } : {}),
           ...(s.outsideTimeOff ? { outsideTheirTimeOff: true } : {}),
           ...(s.notice ? { familyWantsNotice: true } : {}),
@@ -1043,7 +1059,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'save_client_time_off',
     title: 'Add or change a client’s time off',
     description:
-      'Records days a client is away, so no new sessions are planned then. To change one, send its timeOffId from client_schedule and only what changes. For part of one day send start and end; null for both makes it the whole day. Show the person the dates and get their yes first. Sessions already booked or drafted then stay as they are, are flagged in VitalHIS and are counted in warnings: tell the person, and ask before cancelling any. It can’t be removed here.',
+      'Records days a client is away. To change one, send its timeOffId from client_schedule and only what changes. For part of one day send start and end; null for both makes it the whole day. Show the person the dates and get their yes first. Recurring sessions not made yet still go on the schedule, cancelled by the client when they said so in time. Sessions already booked then stay as they are, are flagged in VitalHIS and are counted in warnings: tell the person, and ask before cancelling any (change_session). It can’t be removed here.',
     needs: PLAN,
     readOnly: false,
     input: z.object({

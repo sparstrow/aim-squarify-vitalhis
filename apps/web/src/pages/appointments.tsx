@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -50,6 +50,7 @@ import {
   type AppointmentSort,
   type AppointmentSortKey,
   type AppointmentsExport,
+  type AppointmentsSummary,
   type AppointmentsFacetsResponse,
   type AppointmentsResponse,
   type AppointmentTab,
@@ -110,7 +111,8 @@ import { PhoneMore } from '@/components/phone-more';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api, apiBlob } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
-import { clockLabel, daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
+import { clockLabel, daysApart, formatDate, formatDuration, formatRelative, formatTime } from '@/lib/format';
+import { Money } from '@/lib/amounts';
 import { useCan, useCanAny } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -432,6 +434,36 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
 }
 
 /** Conditions this person may not filter by (from a saved view made with more access); the server refuses them. */
+/** Hours (and the billable amount) of every session in the range and filters, not just this page. */
+function TotalsBar({ summary, money }: { summary: AppointmentsSummary; money: boolean }) {
+  const { totalSeconds, billableSeconds, billableAmountCents, currency } = summary;
+  const items: { label: string; value: ReactNode }[] = [
+    { label: 'Total', value: formatDuration(totalSeconds) },
+    ...(billableSeconds === null
+      ? []
+      : [
+          { label: 'Billable', value: formatDuration(billableSeconds) },
+          { label: 'Non-billable', value: formatDuration(totalSeconds - billableSeconds) },
+        ]),
+    ...(money ? [{ label: 'Amount', value: <Money cents={billableAmountCents} currency={currency} /> }] : []),
+  ];
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b px-4 py-2">
+      <dl aria-label="Totals" className="contents">
+        {items.map((i) => (
+          <div key={i.label} className="flex items-baseline gap-1.5">
+            <dt className="text-xs text-muted-foreground">{i.label}</dt>
+            <dd className="text-sm font-semibold tabular-nums">{i.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <HelpTarget help={APPOINTMENTS_HELP.totals} label="the totals">
+        {null}
+      </HelpTarget>
+    </div>
+  );
+}
+
 function withoutFields(tree: AppointmentFilterTree, hidden: ReadonlySet<string>): AppointmentFilterTree {
   const keep = (c: { field: string }) => !hidden.has(c.field);
   const items = tree.items
@@ -1075,7 +1107,7 @@ export function AppointmentsPage() {
       case 'amount':
         return (
           <span className={cn('whitespace-nowrap tabular-nums', !a.billable && 'text-muted-foreground')}>
-            {a.billable ? formatMoney(a.amountCents, a.currency) : '—'}
+            {a.billable ? <Money cents={a.amountCents} currency={a.currency} /> : '—'}
           </span>
         );
       default:
@@ -1508,6 +1540,7 @@ export function AppointmentsPage() {
             /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
             <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
               <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
+                {summary && <TotalsBar summary={summary} money={seesMoney} />}
                 {phone ? (
                   <RowCards
                     label="Appointments"
@@ -1665,11 +1698,6 @@ export function AppointmentsPage() {
                     page={page}
                     pageSize={rangePrefs.pageSize}
                     total={summary.count}
-                    summaryText={
-                      seesMoney
-                        ? `${formatHours(summary.totalSeconds)} · ${formatMoney(summary.billableAmountCents, summary.currency)} billable`
-                        : formatHours(summary.totalSeconds)
-                    }
                     onPage={setPage}
                     onPageSize={(pageSize) => updateRange({ pageSize })}
                   />

@@ -153,6 +153,11 @@ function SessionCard({ s }: { s: CoverSession }) {
               <Badge variant="outline">Client away</Badge>
             </HelpTarget>
           )}
+          {s.roomFull && (
+            <HelpTarget help={COVER_HELP.roomFull}>
+              <Badge variant="outline">Room full</Badge>
+            </HelpTarget>
+          )}
           {s.closed && (
             <HelpTarget help={COVER_HELP.clinicClosed}>
               <Badge variant="outline" title={s.closed}>

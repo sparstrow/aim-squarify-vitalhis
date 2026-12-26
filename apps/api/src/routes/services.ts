@@ -50,7 +50,7 @@ async function loadServicesCatalog(db: Db, ws: readonly string[], tz: string, mo
     [tz],
   );
   const lastWeek = week[0]!;
-  const [groups, disciplines, services, rates, check] = await Promise.all([
+  const [groups, disciplines, services, rates, check, changes] = await Promise.all([
     db.query<PriceGroupSummary>(
       `SELECT g.id, g.name, g.kind,
               (SELECT count(*)::int FROM clients c WHERE c.price_group_id = g.id AND c.deleted_at IS NULL AND NOT c.archived) AS "clientCount"
@@ -104,8 +104,21 @@ async function loadServicesCatalog(db: Db, ws: readonly string[], tz: string, mo
         GROUP BY 1`,
       [ws],
     ),
+    // Prices that changed since we started remembering them: from when, and what they were.
+    db.query<{ service_id: string; price_group_id: string; from: string; previous: number | null }>(
+      `SELECT DISTINCT ON (p.price_group_id, p.service_id) p.service_id, p.price_group_id, to_char(p.starts_on, 'YYYY-MM-DD') AS "from",
+              (SELECT b.rate_cents FROM service_prices b
+                WHERE b.price_group_id = p.price_group_id AND b.service_id = p.service_id AND b.deleted_at IS NULL AND (b.starts_on IS NULL OR b.starts_on < p.starts_on)
+                ORDER BY b.starts_on DESC NULLS LAST LIMIT 1) AS previous
+         FROM service_prices p JOIN price_groups g ON g.id = p.price_group_id
+        WHERE g.workspace_id = ANY($1::text[]) AND p.deleted_at IS NULL AND p.starts_on IS NOT NULL
+        ORDER BY p.price_group_id, p.service_id, p.starts_on DESC`,
+      [ws],
+    ),
   ]);
 
+  const priceChanges = new Map<string, CatalogService['priceChanges']>();
+  for (const c of changes.rows) priceChanges.set(c.service_id, { ...priceChanges.get(c.service_id), [c.price_group_id]: { from: c.from, previousCents: c.previous } });
   const byService = new Map<string, { rates: Record<string, number>; currency: string | null }>();
   for (const r of rates.rows) {
     const e = byService.get(r.service_id) ?? { rates: {}, currency: r.currency };
@@ -126,7 +139,7 @@ async function loadServicesCatalog(db: Db, ws: readonly string[], tz: string, mo
     lastWeek: { from: lastWeek.from_day, to: lastWeek.to_day },
     priceGroups: groups.rows,
     disciplines: disciplines.rows,
-    services: services.rows.map((s) => ({ ...s, rates: byService.get(s.id)?.rates ?? {}, currency: byService.get(s.id)?.currency ?? null })),
+    services: services.rows.map((s) => ({ ...s, rates: byService.get(s.id)?.rates ?? {}, currency: byService.get(s.id)?.currency ?? null, priceChanges: priceChanges.get(s.id) ?? {} })),
     rateCheck: { unassigned, suggested, noSuggestion, mismatched },
   };
   // Rates and price groups are dollar values: only with billing.read.
@@ -134,7 +147,7 @@ async function loadServicesCatalog(db: Db, ws: readonly string[], tz: string, mo
     return {
       ...body,
       priceGroups: [],
-      services: body.services.map((x) => ({ ...x, rates: {}, currency: null })),
+      services: body.services.map((x) => ({ ...x, rates: {}, currency: null, priceChanges: {} })),
       rateCheck: { unassigned: 0, suggested: {}, noSuggestion: 0, mismatched: 0 },
     };
   }

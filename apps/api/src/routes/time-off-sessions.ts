@@ -326,6 +326,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       ctx: auditContext(req),
       workspaceId: row.workspace_id,
       workspaceIds: ws,
+      timeZone: config.timeZone,
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
       project: { id: row.clockify_project_id, name: row.project_name },
       task: { id: row.clockify_task_id, name: row.task_name },

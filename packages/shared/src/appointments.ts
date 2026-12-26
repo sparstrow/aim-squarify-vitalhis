@@ -123,6 +123,8 @@ export type Appointment = z.infer<typeof appointmentSchema>;
 export const appointmentsSummarySchema = z.object({
   count: z.number().int(),
   totalSeconds: z.number().int(),
+  /** Hours of the billable sessions; the rest are non-billable. Null without billing.status. */
+  billableSeconds: z.number().int().nullable(),
   billableAmountCents: z.number().int(),
   currency: z.string().nullable(),
   /** How many of them have something to check, when `warnings` was asked for. */

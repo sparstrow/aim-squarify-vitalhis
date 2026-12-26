@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowUp, ExternalLink, Paperclip, RotateCcw, X } from 'lucide-react';
-import { AI_CHAT_MAX_QUESTION, can, CHAT_RECORDS_MAX, type ChatRecord, type Permission } from '@vitalhis/shared';
+import { AI_CHAT_MAX_QUESTION, can, CHAT_RECORDS_MAX, hideAmountsIn, type ChatRecord, type Permission } from '@vitalhis/shared';
 import { RecordCard } from '@/components/chat/record-card';
 import { RecordPicker, useShareTypes } from '@/components/chat/record-picker';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { useAmountsHidden } from '@/lib/amounts';
 import { useAsk, type AskAbout, type AskMessage } from '@/lib/ai-chat';
 import { useOpenClientProfile } from '@/lib/client-profile';
 import { formatRelative } from '@/lib/format';
@@ -246,10 +247,11 @@ const sourceLink = 'inline-flex items-center gap-1 text-left font-medium text-pr
 
 function Answer({ message, arrives, shared, onNavigate }: { arrives: boolean; /** Something was shared before it, which it may come from. */ shared: boolean; message: Extract<AskMessage, { role: 'assistant' }>; onNavigate?: () => void }) {
   const openClient = useOpenClientProfile();
+  const amountsHidden = useAmountsHidden();
   return (
     <div className={cn('max-w-[92%] space-y-1.5', arrives && ARRIVE)}>
       {/* Plain text on purpose: nothing in an answer can become a link, image or markup. */}
-      <p className="chat-bubble-other w-fit max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">{message.text}</p>
+      <p className="chat-bubble-other w-fit max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">{amountsHidden ? hideAmountsIn(message.text) : message.text}</p>
       {message.sources.length > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
           {message.sources.map((s) =>

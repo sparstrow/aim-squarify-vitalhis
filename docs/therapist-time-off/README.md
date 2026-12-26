@@ -5,7 +5,7 @@ A therapist who is away keeps their sessions on the calendar, marked **Therapist
 
 **1. Marked.** A session gets the Session Status `Therapist time off` and stops being billed when:
 - **time off is approved**, added as already approved, or its dates change: a pop-up lists the sessions booked then (those starting within the notice hours are called out) and marks the ticked ones;
-- **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default);
+- **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default). A draft week shows the status before it's published (`draftStatus` in `packages/shared/src/schedule.ts`), and still counts the session as *to check*;
 - someone picks the status by hand.
 
 Time off still waiting for approval never marks anything.

@@ -2,15 +2,18 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   clientGoalInputSchema,
+  clientOffPreviewSchema,
   clientTimeOffInputSchema,
   weekGoalsQuerySchema,
   type ClientGoalInput,
+  type ClientOffPlan,
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { clientOffPlan } from '../lib/client-off-sessions.ts';
 import { HttpError } from '../lib/errors.ts';
 import { GOAL_SELECT, clientTakes, findClient as findClientIn, loadSchedule as loadScheduleOf, toGoal, type GoalRow } from '../lib/agreed-schedule.ts';
 
@@ -54,7 +57,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
   const audit = (
     req: FastifyRequest,
     tx: DbClient,
-    action: 'client.goal_created' | 'client.goal_updated' | 'client.goal_deleted' | 'client.time_off_created' | 'client.time_off_updated' | 'client.time_off_deleted',
+    action: 'client.goal_created' | 'client.goal_updated' | 'client.goal_deleted' | 'client.time_off_created' | 'client.time_off_updated' | 'client.time_off_deleted' | 'client.time_off_checked',
     clientId: string, metadata: Record<string, unknown>) =>
     writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
 
@@ -162,6 +165,15 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
   });
 
   // ─── Client time off: days (or part of one day) the client is away ───
+
+  /** Before saving: the sessions booked then, to cancel them for the client (or put them back). Saves nothing. */
+  app.post('/api/clients/:id/time-off/preview', { preHandler: plan }, async (req): Promise<ClientOffPlan> => {
+    const { id } = idParams.parse(req.params);
+    const change = clientOffPreviewSchema.parse(req.body);
+    const found = await clientOffPlan(db, config.timeZone, await findClient(db, id), change);
+    await audit(req, db, 'client.time_off_checked', id, { onTime: found.onTime.length, late: found.late.length, restore: found.restore.length, drafts: found.drafts });
+    return found;
+  });
 
   /** Add time off. Returns the refreshed agreed schedule. */
   app.post('/api/clients/:id/time-off', { preHandler: plan }, async (req, reply) => {

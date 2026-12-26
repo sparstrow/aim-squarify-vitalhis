@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { addDays, addMonths, format, startOfDay, startOfMonth } from 'date-fns';
 import { CalendarX2, Link2Off, SearchX, TriangleAlert } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay, type DraftPerson } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -28,10 +28,9 @@ import { formatHours } from '@/lib/format';
 import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCan, useCanAny, useOwnSessionsOnly } from '@/lib/session';
-import { useNameRules } from '@/lib/clinic-settings';
 import { RecurringWeek } from '@/components/schedule/person-recurring';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftPerson, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { useMedia, usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
@@ -257,7 +256,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   const booking = useNewSession(staffId ? { staffId } : clientProject ? { clientId: clientProject } : {});
 
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
-  const rules = useNameRules();
+  const draftsToCalendar = useDraftsToCalendar();
   const canDraft = canPlan && single && !own;
   const recurring = canDraft && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
@@ -271,7 +270,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   const draft = useDraftWeek(draftWeekStart, allowed && draftOn && draftView);
   const draftData = draftOn && draftView && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
   const person = useMemo<DraftPerson | undefined>(() => (staffId ? { kind: 'staff', id: staffId } : clientId ? { kind: 'client', id: clientId } : undefined), [staffId, clientId]);
-  const drafts = useMemo(() => draftsFor(unpublished(draftData), person).map((d) => draftToCalendar(d, rules)), [draftData, person, rules]);
+  const drafts = useMemo(() => draftsToCalendar(draftsFor(unpublished(draftData), person)), [draftData, person, draftsToCalendar]);
   const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
   const addDraft = (date?: string, start?: string) => setDraftSheet({ session: null, defaults: { staffId, clientId, date, start } });
   const openSession = (id: string) => {

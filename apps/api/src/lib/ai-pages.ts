@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AMOUNT_PROBLEM_LABELS,
   AUDIT_ACTION_LABELS,
   can,
   canAll,
@@ -21,6 +22,9 @@ import {
   WARNINGS_MAX_WEEKS,
   ageText,
   type AgreedSchedule,
+  type AmountsCheck,
+  type AmountWeek,
+  type AmountWeekDetail,
   type AiChatSource,
   type AuditFilterTree,
   type AuditQueryResponse,
@@ -386,6 +390,27 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
         const dollars = (rates: Record<string, number>) => Object.fromEntries(Object.entries(rates).map(([group, cents]) => [group, cents / 100]));
         return { data: say({ ...rest, services: list.map(({ rates, currency, ...s }) => ({ ...s, ...(money ? { hourlyRateByPriceGroup: dollars(rates), currency } : {}) })), ...(money ? { rateCheck } : {}) }) };
       } },
+    amounts_check: {
+      about: 'the last weeks: what VitalHIS works out for the sessions next to Clockify’s amounts, how many differ, and why for one week (send from: its Monday)',
+      allowed: money && can(granted, 'appointments.read'),
+      source: { label: 'Amounts check', to: '/amounts-check' },
+      get: async ({ from }) => {
+        // The page's amounts are cents, with nothing in their names to say so.
+        const dollars = (cents: number | null) => (cents === null ? null : cents / 100);
+        const week = ({ clockifyCents, vitalhisCents, ...w }: AmountWeek) => ({ ...w, clockifyAmount: dollars(clockifyCents), vitalhisAmount: dollars(vitalhisCents) });
+        if (from) {
+          const r = await read<AmountWeekDetail>(`GET /api/amounts-check/weeks/${from}`);
+          return {
+            data: say({
+              week: week(r.week),
+              differences: r.differences.slice(0, MAX_TO_CHECK).map((d) => ({ start: d.startAt, client: d.clientName, service: d.serviceName, therapist: d.staffName, priceGroup: d.priceGroup, why: AMOUNT_PROBLEM_LABELS[d.problem], clockifyAmount: dollars(d.clockifyCents), vitalhisAmount: dollars(d.vitalhisCents) })),
+            }),
+          };
+        }
+        const { weeks, ...rest } = await read<AmountsCheck>('GET /api/amounts-check');
+        return { data: say({ ...rest, weeks: weeks.map(week) }) };
+      },
+    },
     locations: {
       about: 'locations, addresses, opening hours, units and rooms',
       allowed: can(granted, 'locations.read'),

@@ -62,6 +62,10 @@ export const COVER_HELP = {
     title: 'Client away',
     body: 'The client has time off then, so there may be nothing to cover.',
   },
+  roomFull: {
+    title: 'Room full',
+    body: 'The session’s room has no space then for one more therapist, for example because this therapist shares it with another client of theirs. Pick another room when you book the cover.',
+  },
   clinicClosed: {
     title: 'Clinic closed',
     body: 'The clinic is closed then for a holiday, so there is nothing to cover.',

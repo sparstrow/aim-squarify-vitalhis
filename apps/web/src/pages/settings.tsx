@@ -182,6 +182,15 @@ export function SchedulingSettingsPage() {
                 disabled={save.isPending}
                 onChange={(markTimeOffSessions) => save.mutate({ markTimeOffSessions })}
               />
+              <SwitchSetting
+                id="setting-mark-client-away"
+                label="Keep sessions while a client is away"
+                help={SETTINGS_HELP.markClientAwaySessions}
+                description="Recurring sessions during a client’s time off go on the schedule as cancelled by the client. Off: they’re left out."
+                on={settings.data.markClientAwaySessions}
+                disabled={save.isPending}
+                onChange={(markClientAwaySessions) => save.mutate({ markClientAwaySessions })}
+              />
             </>
           )}
         </CardContent>

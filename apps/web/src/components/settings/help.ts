@@ -129,6 +129,11 @@ export const SETTINGS_HELP = {
     body: 'The exact name of the service a therapist assistant’s own session is booked as. The app uses it to tell assistant sessions apart from therapy sessions, and to warn when a client who needs an assistant has none.',
     note: 'If you rename this service in Clockify, change it here too.',
   },
+  supervisionServices: {
+    title: 'Supervision: services starting with',
+    body: 'A supervising therapist comes in during a client’s session to observe, so the client has two therapists at once. For services that start with one of these, that isn’t shown as a double booking when the other session is the same therapy, such as ABA.',
+    note: 'Two supervisors at once, or supervision during another therapy, still gives a warning. Empty: every second therapist does.',
+  },
   cancellationServices: {
     title: 'Cancelled: services starting with',
     body: 'A session booked as a service whose name starts with one of these is a cancellation fee: the session was cancelled. Cancelled sessions don’t need cover, don’t count as booked time, and leave the therapist free.',
@@ -173,6 +178,11 @@ export const SETTINGS_HELP = {
     title: 'Mark sessions during time off',
     body: 'Make sessions ahead, and publishing a week, also make the sessions of a therapist who is on approved time off. With this on, those get the status “Therapist time off”: not billed, and waiting for you to decide who covers them.',
     note: 'Off: they’re made as normal sessions with a warning. Time off still waiting for approval never marks anything; when it’s approved, a pop-up offers to.',
+  },
+  markClientAwaySessions: {
+    title: 'Keep sessions while a client is away',
+    body: 'With this on, a recurring session during a client’s time off still goes on the schedule, with the “Status with enough notice” from Cancellations: shown as cancelled, not billed, and the therapist is free. You see what was missed instead of a gap.',
+    note: 'If the family told you with less notice than your policy asks, it goes on as a normal session with a warning, and you decide. Off: those sessions are left out.',
   },
   regularWeeks: {
     title: 'Regular without a recurring session',
@@ -238,6 +248,11 @@ export const SETTINGS_HELP = {
     title: 'Late cancellation: statuses starting with',
     body: 'Sessions changed to one of these statuses (such as less than 24 hours’ notice or No Show) are saved as free if the client has one left this month; otherwise they are billed with the matching cancellation fee service.',
     note: 'A session that wasn’t billed to begin with stays non-billable and doesn’t use a free cancellation.',
+  },
+  latePercent: {
+    title: 'Late cancellation charge',
+    body: 'What a late cancellation costs, as a percentage of the service’s normal price. At 50, a 3-hour session at $60 an hour costs $90 instead of $180. It’s the same for every service.',
+    note: 'Until the clinic leaves Clockify, the real charge is the price of the Cancellation Fee service there. If you change one, change the other, or the Amounts check shows a difference.',
   },
   freeCancellations: {
     title: 'Free cancellations',

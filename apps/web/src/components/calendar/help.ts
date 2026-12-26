@@ -59,11 +59,11 @@ export const CALENDAR_HELP = {
   },
   weekSummary: {
     title: 'Totals for this range',
-    body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. Sessions marked “Therapist time off” aren’t counted: the ones booked in their place are. It follows your search and filters.',
+    body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. Cancelled sessions aren’t counted, nor are the ones marked “Therapist time off”: the ones booked in their place are. It follows your search and filters.',
   },
   clientSummary: {
     title: 'Totals for this week',
-    body: 'How many clients are listed, how many sessions they have, and the hours of those sessions. “Goals not met” counts the clients whose weekly goal is short of or over what was agreed. It follows your search and filters.',
+    body: 'How many clients are listed, how many sessions they have, and the hours of those sessions (cancelled ones aren’t counted). “Goals not met” counts the clients whose weekly goal is short of or over what was agreed. It follows your search and filters.',
   },
   disciplineColours: {
     title: 'Session colours',
