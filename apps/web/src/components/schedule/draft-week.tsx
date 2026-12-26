@@ -11,6 +11,7 @@ import {
   DRAFT_SOURCE_LABELS,
   GOAL_SESSION_LENGTHS,
   draftSessionCreateSchema,
+  draftStatus,
   draftToCheck,
   draftSessionUpdateSchema,
   minutesText,
@@ -65,6 +66,8 @@ import { conflictText, wrongSettingText } from '@/components/calendar/availabili
 import { Link } from '@tanstack/react-router';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { SessionStatusBadge } from '@/components/session-status';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { useCan } from '@/lib/session';
 
 /**
@@ -168,7 +171,7 @@ export function publishSummary(r: DraftPublishResult): string {
 }
 
 /** A draft session as a calendar session (dashed "draft" chip; red outline when it has warnings). */
-export const draftToCalendar = (d: DraftSession, rules: NameRules): CalendarSession => ({
+const draftToCalendar = (d: DraftSession, rules: NameRules, gets: ReturnType<typeof draftStatus>): CalendarSession => ({
   id: d.id,
   startAt: d.startAt,
   endAt: d.endAt,
@@ -180,12 +183,25 @@ export const draftToCalendar = (d: DraftSession, rules: NameRules): CalendarSess
   staffName: d.staffName,
   location: d.location,
   room: d.room,
-  // The client is away: it's published as cancelled by them.
-  status: d.warnings.some((w) => w.kind === 'client_away' && w.marked) ? { label: CANCELLED_LABEL, kind: 'cancelled' } : null,
+  // Somebody is away: shown as it will be once published.
+  status: gets && { label: gets.by === 'client' ? CANCELLED_LABEL : gets.status, kind: 'cancelled' },
+  ...(gets?.by === 'therapist' ? { timeOff: { state: 'undecided', staffId: d.staffId } } : {}),
   setting: sessionSetting(d.serviceName, [], rules),
   draft: true,
   warnings: draftIssues(d),
 });
+
+/** The status a draft session gets when it's published, when somebody is away (null: the usual one). */
+export function useDraftStatus() {
+  const settings = useClinicSettings().data;
+  return useCallback((d: DraftSession) => (settings ? draftStatus(d.warnings, settings) : null), [settings]);
+}
+/** Draft sessions as calendar sessions. */
+export function useDraftsToCalendar() {
+  const rules = useNameRules();
+  const statusOf = useDraftStatus();
+  return useCallback((list: readonly DraftSession[]) => list.map((d) => draftToCalendar(d, rules, statusOf(d))), [rules, statusOf]);
+}
 
 const MODE_KEY = 'vitalhis.calendar.draftMode';
 
@@ -777,6 +793,8 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   const ids = useId();
   const queryClient = useQueryClient();
   const s = state.session;
+  const statusOf = useDraftStatus();
+  const gets = s && statusOf(s);
   const dates = weekDates(weekStart);
   const [clientId, setClientId] = useState(s?.clientId ?? state.defaults?.clientId ?? '');
   const schedule = useAgreedScheduleQuery(clientId || null);
@@ -870,6 +888,17 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             </HelpTarget>
             <p className="mt-1 text-xs">{publishErrorText(s.publishError)}</p>
             <p className="mt-1 text-xs text-muted-foreground">Fix it here or remove it, then publish again.</p>
+          </div>
+        )}
+        {gets && (
+          <div className="space-y-1 text-sm">
+            <HelpTarget help={SCHEDULE_HELP.draftStatus}>
+              <p className="font-medium">Status when published</p>
+            </HelpTarget>
+            <SessionStatusBadge status={{ label: gets.status, kind: 'cancelled' }} />
+            <p className="text-xs text-muted-foreground">
+              {gets.by === 'client' ? 'The client is away. Not billed, and the therapist is free.' : 'The therapist is away. Not billed. Give it to someone else here, or publish it and decide then: cover, move or cancel.'}
+            </p>
           </div>
         )}
         {s && s.warnings.length > 0 && (

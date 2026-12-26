@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
-import { draftIssues } from '@/components/schedule/draft-week';
+import { draftIssues, useDraftStatus } from '@/components/schedule/draft-week';
+import { SessionStatusBadge } from '@/components/session-status';
 import { formatDate, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +37,7 @@ function byPerson(sessions: readonly DraftSession[], kind: DraftPerson['kind']):
 
 /** One person's sessions, to look over before publishing them. */
 export function DraftSessionLines({ sessions, kind }: { sessions: readonly DraftSession[]; kind: DraftPerson['kind'] }) {
+  const statusOf = useDraftStatus();
   return (
     <ul className="max-h-64 space-y-1.5 overflow-y-auto">
       {sessions.map((s) => (
@@ -44,6 +46,7 @@ export function DraftSessionLines({ sessions, kind }: { sessions: readonly Draft
             {formatDate(s.startAt)}, {formatTime(s.startAt)} · {minutesText(s.minutes)}
           </span>
           <span className="block text-muted-foreground">{[s.serviceName, kind === 'client' ? s.staffName : s.clientName, s.location].filter(Boolean).join(' · ')}</span>
+          {statusOf(s) && <SessionStatusBadge className="mt-1 text-[11px]" status={{ label: statusOf(s)!.status, kind: 'cancelled' }} />}
           {draftIssues(s).map((issue) => (
             <span key={issue} className="mt-0.5 flex items-start gap-1.5 text-destructive">
               <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />

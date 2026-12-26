@@ -87,6 +87,11 @@ export const SCHEDULE_HELP = {
     title: 'Draft session',
     body: 'One session in this week’s draft: client, service, therapist, day, time, length and place. It isn’t in Clockify yet.',
   },
+  draftStatus: {
+    title: 'Status when published',
+    body: 'Somebody is away then, so the session gets this Session Status by itself when the week is published. It’s worked out from the time off, so it changes if the time off does.',
+    note: 'A therapist’s time off counts once it’s approved. A client’s counts when the family told you with enough notice for your cancellation policy.',
+  },
   draftChecks: {
     title: 'To check',
     body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',

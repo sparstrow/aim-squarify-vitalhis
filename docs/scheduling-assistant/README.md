@@ -68,6 +68,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 - **Double-booking:** the therapist already has a session then (another draft, or anything in Clockify, admin hours included); the client already has a session then with someone else (draft or Clockify).
 - **Room space:** the room (from Locations) is full then, counting Clockify sessions and other drafts in it the way the room picker does (sessions sharing a therapist or client count once).
 - **Shown as:** a red outline on the draft session, the reasons in its tooltip and screen-reader label, a **To check** box at the top of its sheet, an "N to check" button in the Draft week bar (click it to show only those sessions; it switches off when none are left), "· N to check" in the week summary, and a cover note for approved time off ("Ann off: 3 sessions need cover").
+- **Status when published:** when the therapist (approved time off) or the client is away, the calendar tile, the sheet and *Publish one by one* show the Session Status the session will get ([therapist](../therapist-time-off/README.md), [client](../client-time-off/README.md)). It isn't stored: it's worked out from the time off, and left out when publishing would refuse the session, such as on a closed day.
 - The sheet shows the warnings as last saved; they're checked again after each save.
 
 **How progress is counted**

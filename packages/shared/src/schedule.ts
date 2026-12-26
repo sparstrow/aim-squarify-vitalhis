@@ -1,3 +1,4 @@
+import type { ClinicSettings } from './clinic-settings.ts';
 import { z } from 'zod';
 import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
@@ -625,6 +626,18 @@ export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
 export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => !isWarningNote(w));
+
+/**
+ * The Session Status a draft session gets by itself when it's published, for its time off: cancelled by
+ * the client, or its therapist's time off. Null: the usual one. Same rule as `publishWeek`.
+ */
+export function draftStatus(warnings: readonly DraftWarning[], s: Pick<ClinicSettings, 'markTimeOffSessions' | 'statusBilling' | 'nameRules'>): { by: 'client' | 'therapist'; status: string } | null {
+  // Not published at all.
+  if (warnings.some((w) => w.kind === 'clinic_closed' || w.kind === 'client_excluded' || w.kind === 'gender_rule')) return null;
+  if (warnings.some((w) => w.kind === 'client_away' && w.marked)) return { by: 'client', status: s.statusBilling.clientCancelStatus };
+  if (s.markTimeOffSessions && warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) return { by: 'therapist', status: s.nameRules.therapistOffStatus };
+  return null;
+}
 
 export const draftSessionSchema = z.object({
   id: z.string().uuid(),

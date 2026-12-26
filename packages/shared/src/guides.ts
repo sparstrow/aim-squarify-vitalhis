@@ -1020,6 +1020,7 @@ export const GUIDES: Guide[] = [
       { when: 'The week has no draft yet', shows: '“No draft for this week yet” and New draft. Choose only this person’s sessions, or everyone at the clinic.' },
       { when: 'The week is marked ready', shows: 'The draft sessions show and can be published, but can’t be changed. Move the week back to draft in the Staff or Client view first.' },
       { when: 'You look at Month or Agenda', shows: '“Drafts show in the Day and Week views” with a button to go to Week.' },
+      { when: 'The therapist or the client is away', shows: 'The session shows the status it gets when it’s published: Therapist time off, or Cancelled. Click it to see why, under Status when published.' },
       { when: 'You give a draft session to another therapist', shows: 'It leaves this therapist’s profile and shows on the other one’s.' },
       { when: 'You can’t plan schedules', shows: 'No Draft switch. Therapists never see drafts.' },
     ],
@@ -1750,7 +1751,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'off-mark.png', caption: 'Approving time off with two sessions booked that day.' },
       },
       {
-        text: 'Sessions the app makes later for those days (Make sessions ahead, or publishing a week) are marked by themselves. You can switch this off: Settings → Scheduling rules → Mark sessions during time off.',
+        text: 'Sessions the app makes later for those days (Make sessions ahead, or publishing a week) are marked by themselves, and a draft week shows it before you publish. There you can already give the session to someone else. You can switch the marking off: Settings → Scheduling rules → Mark sessions during time off.',
+        shot: { src: 'off-draft.png', caption: 'A draft week: the therapist is off from Wednesday.' },
       },
       {
         text: 'Look at the therapist’s day on the calendar. An amber dashed tile still needs a decision; the others say what was decided.',

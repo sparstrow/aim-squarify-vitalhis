@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_NAME_RULES, type AgreedSchedule, type AppointmentDetail, type ClientOffPlan, type ClinicSettings, type SessionWarnings } from '@vitalhis/shared';
+import { DEFAULT_NAME_RULES, draftStatus, draftToCheck, type DraftWeek, type AgreedSchedule, type AppointmentDetail, type ClientOffPlan, type ClinicSettings, type SessionWarnings } from '@vitalhis/shared';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
 import { createUser } from '../src/users/create.ts';
 import { addDaysIso } from '../src/lib/agreed-schedule.ts';
@@ -146,6 +146,20 @@ describe('recurring sessions while the client is away', () => {
     await recurring('Lee', 'Ann', 2, '13:00');
     await away('Kim', day(1));
     await run(`INSERT INTO staff_time_off (staff_id, kind, status, starts_on, ends_on) VALUES ($1, 'vacation', 'approved', $2, $2)`, [id.Ann, day(1)]);
+    // The draft already says so; one the therapist is off for still needs a decision.
+    const draft = (await send('POST', '/api/schedule/weeks', { weekStart: W, source: 'standing' })).json() as DraftWeek;
+    const now = (await send('GET', '/api/settings')).json() as ClinicSettings;
+    const gets = (list: DraftWeek, s = now) => list.sessions.map((x) => [x.clientName, draftStatus(x.warnings, s)?.status ?? null, draftToCheck(x.warnings)]);
+    expect(gets(draft)).toEqual([['Kim', CANCELLED, false], ['Lee', OFF, true]]);
+    expect(gets(draft, { ...now, markTimeOffSessions: false })[1]).toEqual(['Lee', null, true]);
+    // A closed day isn't published, so no status is promised.
+    expect(draftStatus([...draft.sessions[1]!.warnings, { kind: 'clinic_closed', name: 'Closed' }], now)).toBeNull();
+    // Not approved yet: nothing is marked.
+    await run(`UPDATE staff_time_off SET status = 'pending'`);
+    expect(gets((await send('GET', `/api/schedule/weeks/${W}`)).json() as DraftWeek)[1]).toEqual(['Lee', null, true]);
+    await run(`UPDATE staff_time_off SET status = 'approved'`);
+    await run(`DELETE FROM draft_sessions`);
+    await run(`DELETE FROM schedule_weeks`);
     await job();
     expect((await made('Kim'))[0]).toMatchObject({ status: CANCELLED, billable: false });
     const [lee] = await made('Lee');
