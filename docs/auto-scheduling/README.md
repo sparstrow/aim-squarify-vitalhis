@@ -48,8 +48,7 @@ Options that come to the same changes are shown once.
 | 10 | The week doesn't have a recurring session | Added first, as agreed, also when somebody is away then: the client (6) or the therapist (1). Not on a closed day, and not one a person took off that week | **Yes**, 2026-12-26 | Yes |
 | 11 | A recurring session and another one are in each other's way | The other one moves. If there is no place for it, both are listed and the recurring one stays | **Yes**, 2026-12-26 ("recurring first") | Yes |
 | 12 | A session was moved from its recurring day, time or therapist, and has a problem there | Back to what was agreed when that works, before anything else is tried | Follows from "recurring first"; not asked by itself | Yes |
-
-**Seen, not asked yet:** supervision with no session of the client at the same time. It may be paperwork, so there's no warning.
+| 13 | Supervision with no session of the client at the same time | Fine: the supervisor does the paperwork later. No warning, and it isn't moved | **Yes**, 2026-12-26 | Yes |
 
 ## Data model (`apps/api/migrations/0098_schedule_recommendations.sql`)
 `schedule_recommendations`: `week_id`, `strategy`, `client_id` or `staff_id` (when for one person), `changes` (jsonb: `[{ id, kind: change | add | remove, before, after }]`, with staff id, day, start, minutes, location and room), `created_by`, `undone_at`, `undone_by`. PHI. Options themselves are never stored.

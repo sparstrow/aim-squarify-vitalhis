@@ -332,6 +332,14 @@ describe('what it recommends', () => {
     expect(o!.changes[0]!.notes).toContain('recurring');
   });
 
+  it('Scenario 13: supervision with no session at the same time is paperwork: no warning, and it stays', async () => {
+    await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2), ($3, $4)`, [id.Ann, id.aba, id.Bob, id.sup]);
+    await draft('Kim', 'Ann', 2, '13:00', { minutes: 180, service: 'aba' });
+    await draft('Kim', 'Bob', 4, '09:00', { service: 'sup' });
+    expect((await week()).sessions.map((s) => s.warnings)).toEqual([[], []]);
+    expect(await look()).toMatchObject({ problems: 0, options: [] });
+  });
+
   it('leaves time off that isn’t approved to a person', async () => {
     await draft('Kim', 'Ann', 1, '10:00');
     await off('Ann', 1, 'pending');
