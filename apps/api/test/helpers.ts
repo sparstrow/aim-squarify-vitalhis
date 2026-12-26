@@ -6,6 +6,7 @@ import { migrate } from '../src/db/migrate.ts';
 import { buildApp } from '../src/app.ts';
 import type { Jobs } from '../src/jobs/index.ts';
 import type { ClockifyClient } from '../src/clockify/client.ts';
+import type { SquareClient } from '../src/square/client.ts';
 import type { Ai } from '../src/lib/ai.ts';
 
 /** Admin connection used only to (re)create the throwaway test database. */
@@ -25,6 +26,7 @@ export async function setup(
   jobs: (Pick<Jobs, 'requestClockifySync'> & Partial<Pick<Jobs, 'applySchedules' | 'requestRun'>>) | null = null,
   clockify: ClockifyClient | null = null,
   ai: Ai | null = null,
+  square: ((db: Db) => SquareClient) | null = null,
 ): Promise<TestCtx> {
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
@@ -44,7 +46,7 @@ export async function setup(
   });
   const db = createPool(config);
   await migrate(db);
-  const app = await buildApp({ config, db, jobs, clockify, ai });
+  const app = await buildApp({ config, db, jobs, clockify, ai, square: square?.(db) ?? null });
   return {
     app,
     db,

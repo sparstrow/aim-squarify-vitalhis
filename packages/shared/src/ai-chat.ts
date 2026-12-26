@@ -76,7 +76,7 @@ export const aiChatSourceSchema = z.object({
     '/staff',
     '/staff/$staffId',
     '/services',
-    '/amounts-check',
+    '/invoices', '/amounts-check',
     '/locations',
     '/time-off',
     '/notes',

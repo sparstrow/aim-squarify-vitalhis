@@ -28,6 +28,7 @@ import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
 import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
+import { InvoicingCards } from '@/components/settings/invoicing-cards';
 import { GroupAccountsCard } from '@/components/settings/group-accounts-card';
 import { HolidaysCard } from '@/components/settings/holidays-card';
 import { IdleSignOutCard } from '@/components/settings/idle-sign-out-card';
@@ -446,6 +447,20 @@ export function CancellationsSettingsPage() {
         help={SETTINGS_HELP.cancellations}
       />
       <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling) => save.mutate({ statusBilling })} />
+    </div>
+  );
+}
+
+/** Settings → Configuration → Billing → Invoices. */
+export function InvoicesSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Invoices" tabTitle="Invoice settings" description="What client invoices say, and which sessions stay off them." help={SETTINGS_HELP.invoicing} />
+      <InvoicingCards settings={settings} disabled={save.isPending} onSave={(invoicing) => save.mutate({ invoicing })} />
     </div>
   );
 }

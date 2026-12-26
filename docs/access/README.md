@@ -121,6 +121,7 @@ Without `billing.read` (by default Admin (no billing), Schedulers and Therapists
   - The Price group column, filters and group-bys are hidden.
 - **Client pane:** the Price group and rates section is hidden.
 - **Services:** rates are `{}`, there are no price groups, and the rate check is zeroed. The rate columns and the price-group card are hidden.
+- **[Invoices](../invoices/README.md)** have three permissions: see (`invoices.read`), prepare (`invoices.prepare`) and send (`invoices.send`). Each includes the ones before it, and seeing dollar values, sessions and clients. Never for Admin (no billing).
 - **Price group changes** need `billing.edit`. That covers `/api/price-groups`, `PUT /clients/:id/price-group`, bulk edit with `priceGroupId`, and "assign from Clockify rates".
 
 ## Data model (`apps/api/migrations/0014_roles_invites.sql`, `0015_role_permissions.sql`)
