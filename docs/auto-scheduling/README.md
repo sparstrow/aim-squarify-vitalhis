@@ -69,6 +69,7 @@ All `schedule.plan`. Shapes in `packages/shared/src/auto-schedule.ts`.
 - Applying needs only `schedule.plan`: it's the same as changing the draft by hand.
 
 ## Notes
+- **Slot Finder and Sick-day cover** give the same answer about who is free, weekly hours and rooms ([slot-finder](../slot-finder/README.md)). On purpose different: they're for booked and coming sessions, so the Slot Finder doesn't look at drafts; cover ignores times held for a proposal; and only they suggest dyads.
 - It's only as good as what's filled in: weekly goals, when clients can come, therapists' hours and the services they offer.
 - A test week of 400 sessions, nearly all with a problem, took 8.5 seconds. A normal week has far fewer.
 - The assistant has no tool for it, as for every change to a draft week ([assistant-connector](../assistant-connector/README.md)).

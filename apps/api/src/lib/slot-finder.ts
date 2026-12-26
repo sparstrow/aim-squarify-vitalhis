@@ -33,7 +33,9 @@ import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 
 /**
  * Who can take a slot (scheduling plan step 10): every active therapist checked with the booking
- * rules, services offered, sessions already booked then and their weekly maximum, best first.
+ * rules, services offered, sessions already booked then and their weekly maximum, best first. Who is
+ * free is judged as in the draft checks (draft-checks.ts, used by Recommend): a cancelled session, or a
+ * recurring one whose client is away, keeps nobody busy and adds no hours.
  * Used by the Slot Finder, Recommend schedule (step 11b) and sick-day cover. Reads only; callers audit.
  */
 
@@ -80,8 +82,7 @@ export interface SlotQuery {
   location: string | null;
   client?: SlotClient;
   /**
-   * Covering a session on the day: who is really free. Cancelled sessions, proposal holds, and a
-   * standing session whose client is away or cancelled don't count; unpublished drafts do. For an
+   * Covering a session on the day: proposal holds don't count, unpublished drafts do. For an
    * assistant service, the client's preferred assistants are the preferred ones.
    */
   cover?: boolean;
@@ -236,7 +237,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     `SELECT e.workspace_id, e.clockify_user_id, to_char(date_trunc('week', e.start_at AT TIME ZONE $4), 'YYYY-MM-DD') AS week,
             (sum(extract(epoch FROM e.end_at - e.start_at)) / 3600)::float8 AS hours
        FROM clockify_time_entries e
-      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
+      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND NOT ${cancelledSql('e', rules)}
         AND e.start_at >= ($2::date::timestamp AT TIME ZONE $4) AND e.start_at < (($3::date + 7)::timestamp AT TIME ZONE $4)
       GROUP BY 1, 2, 3`,
     [ws, weeks[0], weeks[weeks.length - 1], tz],
@@ -263,10 +264,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         AND ($5::uuid IS NULL OR ss.client_id <> $5::uuid)`,
     [ids, [...new Set(dates.map(isoWeekday))], toMin(q.start), q.end === '24:00' ? 1440 : toMin(q.end), client?.id ?? null],
   );
-  // For cover: what's drafted on the day, and standing sessions that won't happen then.
+  // For cover: what's drafted on the day.
   let drafted: ({ staff_id: string; d: string; client_id: string; workspace_id: string; project_id: string; service_name: string; dyad_allowed: boolean } & BookedRow)[] = [];
-  let clientAway = new Map<string, Awaited<ReturnType<typeof loadClientTimeOff>>>();
-  let cancelled: { staff_id: string; client_id: string; d: string }[] = [];
   if (cover) {
     ({ rows: drafted } = await db.query<(typeof drafted)[number]>(
       `SELECT d.staff_id, to_char(d.on_date, 'YYYY-MM-DD') AS d, d.client_id, c.name AS client_name, c.dyad, c.workspace_id,
@@ -280,17 +279,18 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
           AND extract(epoch FROM d.start_time) / 60 < $4 AND extract(epoch FROM d.start_time) / 60 + d.minutes > $3`,
       [ids, dates, startMin, endMin],
     ));
-    clientAway = byClient(await loadClientTimeOff(db, [...new Set(standing.map((r) => r.client_id))], dates[0]!, dates[dates.length - 1]!));
-    ({ rows: cancelled } = await db.query<{ staff_id: string; client_id: string; d: string }>(
-      `SELECT st.id AS staff_id, c.id AS client_id, to_char(e.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS d
-         FROM clockify_time_entries e
-         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
-         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
-        WHERE e.deleted_in_source_at IS NULL AND st.id = ANY($1::uuid[]) AND (e.start_at AT TIME ZONE $3)::date = ANY($2::date[])
-          AND ${cancelledSql('e', rules)}`,
-      [ids, dates, tz],
-    ));
   }
+  // Sessions that won't happen: the client is away, or that day's was cancelled.
+  const clientAway = byClient(await loadClientTimeOff(db, [...new Set([...standing, ...drafted].map((r) => r.client_id))], dates[0]!, dates[dates.length - 1]!));
+  const { rows: cancelled } = await db.query<{ staff_id: string; client_id: string; d: string }>(
+    `SELECT st.id AS staff_id, c.id AS client_id, to_char(e.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS d
+       FROM clockify_time_entries e
+       JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+       JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+      WHERE e.deleted_in_source_at IS NULL AND st.id = ANY($1::uuid[]) AND (e.start_at AT TIME ZONE $3)::date = ANY($2::date[])
+        AND ${cancelledSql('e', rules)}`,
+    [ids, dates, tz],
+  );
   const happens = (r: (typeof standing)[number], date: string) =>
     !cancelled.some((c) => c.d === date && c.staff_id === r.staff_id && c.client_id === r.client_id) &&
     !clientAwayAt(clientAway.get(r.client_id) ?? [], date, r.from_min, r.from_min + r.minutes);
@@ -326,7 +326,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       ...busy
         .filter((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id)
         .map((b) => booking(b, b.workspace_id, b.clockify_project_id, b.task_name, dyadService(b.workspace_id, b.task_name), b.from_min, b.to_min)),
-      ...drafted.filter((r) => r.staff_id === s.id && r.d === date).map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.to_min)),
+      ...drafted.filter((r) => r.staff_id === s.id && r.d === date && !clientAwayAt(clientAway.get(r.client_id) ?? [], date, r.from_min, r.to_min)).map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.to_min)),
       ...standing
         .filter((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on) && happens(r, date))
         .map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.from_min + r.minutes)),

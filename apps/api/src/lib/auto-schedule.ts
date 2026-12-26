@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  clientAwayAt,
   goalProgress,
   goalsInWeek,
   goTogether,
@@ -30,6 +31,7 @@ import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { addDaysIso, GOAL_SELECT, toGoal, type GoalRow } from './agreed-schedule.ts';
 import { loadClientAvailability } from './client-availability.ts';
+import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { staffRowOnSql } from './client-flags.ts';
 import { cancelledSql, loadClinicSettings, workSettingsSql } from './clinic-settings.ts';
 import { clinicInstant, clinicToday } from './clinic-time.ts';
@@ -275,6 +277,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     if (inScope(r) && r.start_at > now) missing.push({ ...draftToCheckRow(r), clientName: r.client_name, staffName: r.staff_name });
     else undrafted.push({ staff_id: r.staff_id, client_id: r.client_id, service: r.service_name, location: r.location, date: r.date, from: toMin(r.start), minutes: r.minutes });
   }
+  const undraftedOff = byClient(await loadClientTimeOff(q, [...new Set(undrafted.map((u) => u.client_id))], weekStart, weekEnd));
   const agreedById = new Map(agreedRows.map((r) => [r.standing_session_id, r]));
   const checks = await prepareDraftChecks(q, ws, tz, [...sessions, ...missing], {
     staff: staff.map((s) => ({ staffId: s.id, clockifyUserId: s.clockify_user_id, bookingStatus: s.booking_status })),
@@ -303,7 +306,8 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     seen: new Set(seen.map((x) => x.k)),
     windows,
     promised: [
-      ...undrafted.map((u) => ({ staffId: u.staff_id, clientId: u.client_id, date: u.date, from: u.from, to: u.from + u.minutes })),
+      // Not when that client is away: then the therapist is free.
+      ...undrafted.filter((u) => !clientAwayAt(undraftedOff.get(u.client_id) ?? [], u.date, u.from, u.from + u.minutes)).map((u) => ({ staffId: u.staff_id, clientId: u.client_id, date: u.date, from: u.from, to: u.from + u.minutes })),
       ...held.map((h) => ({ staffId: h.staff_id, clientId: h.client_id, date: addDaysIso(weekStart, h.weekday - 1), from: h.from, to: h.to })),
     ],
     other: [

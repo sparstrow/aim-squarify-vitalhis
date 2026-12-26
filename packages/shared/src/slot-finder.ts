@@ -128,8 +128,12 @@ export const slotFinderResultSchema = z.object({
       booked: z.array(z.string()),
       /** Days the slot is outside when they can come (their availability is set). */
       outside: z.array(z.string()),
+      /** What it does to the family's week: siblings' pick-up, therapies on the same or separate days. */
+      grouping: z.array(z.object({ text: z.string(), dates: z.array(z.string()) })),
     })
     .nullable(),
+  /** Days every room that suits the service at the chosen location is full then. */
+  noRoom: z.array(z.string()),
   candidates: z.array(slotCandidateSchema),
 });
 export type SlotFinderResult = z.infer<typeof slotFinderResultSchema>;

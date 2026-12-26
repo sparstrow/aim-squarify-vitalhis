@@ -202,6 +202,17 @@ export async function roomOccupancy(
   };
 }
 
+/** Is every room at the location that suits the service full then? False when it has no such rooms, or isn't one of ours. */
+export async function noRoomFree(db: DbClient, ws: readonly string[], s: { serviceId: string; client: string | null; start: Date; end: Date; location: string }): Promise<boolean> {
+  const found = await roomOccupancy(db, ws, { ...s, excludeId: NOBODY, staff: null });
+  if (!found) return false;
+  const discipline = (await db.query<{ id: string | null }>(`SELECT discipline_id AS id FROM services WHERE id = $1`, [s.serviceId])).rows[0]?.id ?? null;
+  const suited = found.rooms.filter((r) => !discipline || !r.room.disciplineIds.length || r.room.disciplineIds.includes(discipline));
+  return suited.length > 0 && suited.every((r) => r.full);
+}
+/** No session has this id: nothing to leave out. */
+const NOBODY = '00000000-0000-0000-0000-000000000000';
+
 export async function locationRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
   const tz = config.timeZone;

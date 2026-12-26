@@ -790,6 +790,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           location: s.location,
           needsDecision: s.undecided,
           ...(s.clientAway ? { clientAway: true } : {}),
+          ...(s.roomFull ? { roomFull: true } : {}),
           ...(s.closed ? { clinicClosed: s.closed } : {}),
           ...(s.outsideTimeOff ? { outsideTheirTimeOff: true } : {}),
           ...(s.notice ? { familyWantsNotice: true } : {}),

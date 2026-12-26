@@ -902,6 +902,7 @@ describe('clinic holidays API and scheduling rules', () => {
         away: [],
         outside: [],
         booked: [],
+        grouping: [],
       });
     });
 

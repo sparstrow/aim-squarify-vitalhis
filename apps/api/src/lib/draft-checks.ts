@@ -1,4 +1,4 @@
-import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, goTogether, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, goTogether, groupingText, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -90,6 +90,28 @@ function byClientId<T>(rows: readonly { client: string; session: T }[]): Map<str
     else out.set(r.client, [r.session]);
   }
   return out;
+}
+
+/**
+ * For the Slot Finder: what a session at this time would do to the family's week, by day, against what's
+ * booked for the client and their siblings. The same check as a draft session's.
+ */
+export async function slotGrouping(
+  q: DbClient,
+  ws: readonly string[],
+  timeZone: string,
+  s: Pick<DraftToCheck, 'clientId' | 'serviceName' | 'discipline' | 'start' | 'minutes' | 'location'> & { dates: readonly string[] },
+): Promise<{ text: string; dates: string[] }[]> {
+  const { issues } = await prepareGrouping(q, ws, timeZone, [s.clientId], s.dates[0]!, s.dates.at(-1)!, [], () => false);
+  const out = new Map<string, string[]>();
+  for (const date of s.dates) {
+    const me = { ...s, id: 'slot', date } as unknown as DraftToCheck;
+    for (const w of issues(me, [me])) {
+      const text = groupingText(w as GroupingIssue);
+      out.set(text, [...(out.get(text) ?? []), date]);
+    }
+  }
+  return [...out].map(([text, dates]) => ({ text, dates }));
 }
 
 /**

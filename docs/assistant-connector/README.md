@@ -17,7 +17,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `find_sessions` | appointments.read | Sessions between two dates, 92 days at most, with their [type](../session-type/README.md), who was covered and what was decided for [time off](../therapist-time-off/README.md). Can list one type, or only the ones that need a decision. With `schedule.plan`, each session's warnings, how many have one (`withWarnings`), and only those (`onlyWarnings`). `totals` has the hours of every match, split into billable and non-billable, and the billable amount (each only with its permission) |
 | `add_sessions` | appointments.create | 1 to 20 sessions, with their type and who is covered; one warning holds back all of them |
 | `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered |
-| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
+| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each, and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
 | `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md): another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided |
 | `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
