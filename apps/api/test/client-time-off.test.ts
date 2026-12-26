@@ -97,19 +97,21 @@ describe('client time off', () => {
     const s = res.json() as AgreedSchedule;
     const wed = s.standing.find((x) => x.weekday === 3)!;
     const mon = s.standing.find((x) => x.weekday === 1)!;
-    expect(wed.warnings).toContainEqual({ kind: 'client_away', reason: 'vacation' });
+    // Told in time: it will show as cancelled, so there's nothing to do.
+    expect(wed.warnings).toContainEqual({ kind: 'client_away', reason: 'vacation', marked: true });
     // Monday 10:00 is before the afternoon off.
     expect(mon.warnings.some((w) => w.kind === 'client_away')).toBe(false);
     expect(await lastAudit('client.goals_viewed')).toMatchObject({ timeOff: 2 });
   });
 
-  it('leaves standing sessions in time off out of a new draft, and warns on draft sessions that fall in it', async () => {
+  it('keeps standing sessions in time off in a new draft, as cancelled, and warns on draft sessions that fall in it', async () => {
     const created = await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: W, source: 'standing' });
     expect(created.statusCode).toBe(201);
     const week = created.json() as DraftWeek;
-    expect(week.away).toBe(1);
-    expect(week.sessions.map((x) => x.date)).toEqual([W]);
-    expect(await lastAudit('schedule.week_created')).toMatchObject({ sessions: 1, away: 1 });
+    expect(week).toMatchObject({ away: 0, clientAway: 1 });
+    expect(week.sessions.map((x) => x.date)).toEqual([W, '2027-03-03']);
+    expect(week.sessions[1]!.warnings).toEqual([{ kind: 'client_away', reason: 'vacation', marked: true }]);
+    expect(await lastAudit('schedule.week_created')).toMatchObject({ sessions: 2, away: 0, clientAway: 1 });
 
     const add = await req('POST', `/api/schedule/weeks/${W}/sessions`, h.scheduler!, {
       clientId: client,

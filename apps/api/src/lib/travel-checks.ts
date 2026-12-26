@@ -1,7 +1,7 @@
 import { travelGapConflict, type TravelGap } from '@vitalhis/shared';
 import { localSpan } from './clinic-time.ts';
 import type { DbClient } from '../db/pool.ts';
-import { loadClinicSettings } from './clinic-settings.ts';
+import { cancelledSql, loadClinicSettings } from './clinic-settings.ts';
 
 /**
  * Booking form and session form: for each time, does the therapist have another session at a
@@ -20,7 +20,7 @@ export async function travelAtSpans(
 ): Promise<(TravelGap | null)[]> {
   const none = spans.map(() => null);
   if (!clockifyUserId || !location?.trim() || !spans.length) return none;
-  const needed = (await loadClinicSettings(q)).travelGapMinutes;
+  const { travelGapMinutes: needed, nameRules } = await loadClinicSettings(q);
   // Their preference: one location a day (any other location that day counts, however far apart).
   const one = !!(
     await q.query<{ one: boolean }>(`SELECT bool_or(one_location_per_day) AS one FROM staff WHERE workspace_id = $1 AND clockify_user_id = $2 AND deleted_at IS NULL`, [workspaceId, clockifyUserId])
@@ -30,8 +30,8 @@ export async function travelAtSpans(
   const from = new Date(Math.min(...spans.map((s) => s.start.getTime())) - reach);
   const to = new Date(Math.max(...spans.map((s) => s.end.getTime())) + reach);
   const { rows } = await q.query<{ start_at: Date; end_at: Date; location: string | null }>(
-    `SELECT start_at, end_at, NULLIF(location, '') AS location FROM clockify_time_entries
-      WHERE workspace_id = $1 AND clockify_user_id = $2 AND deleted_in_source_at IS NULL AND end_at IS NOT NULL
+    `SELECT start_at, end_at, NULLIF(location, '') AS location FROM clockify_time_entries e
+      WHERE workspace_id = $1 AND clockify_user_id = $2 AND deleted_in_source_at IS NULL AND end_at IS NOT NULL AND NOT ${cancelledSql('e', nameRules)}
         AND start_at < $4 AND end_at > $3${ignoreEntryId ? ' AND id <> $5' : ''}`,
     ignoreEntryId ? [workspaceId, clockifyUserId, from, to, ignoreEntryId] : [workspaceId, clockifyUserId, from, to],
   );

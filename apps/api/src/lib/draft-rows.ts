@@ -36,25 +36,57 @@ export interface DraftSessionRow {
   excluded: boolean;
 }
 
+/** The columns of a DraftSessionRow, from any set of rows `d` with a draft session's own columns. */
+const rowsSql = (from: string) => `
+  SELECT d.id, d.standing_session_id, d.client_id, c.name AS client_name, d.service_id, sv.name AS service_name, sv.discipline_id, dp.name AS discipline,
+         d.staff_id, st.name AS staff_name, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
+         (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
+         ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
+         d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
+         to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
+         ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
+    FROM ${from} d
+    JOIN clients c ON c.id = d.client_id
+    JOIN services sv ON sv.id = d.service_id
+    LEFT JOIN disciplines dp ON dp.id = sv.discipline_id AND dp.deleted_at IS NULL
+    JOIN staff st ON st.id = d.staff_id`;
+const ORDER = 'ORDER BY d.on_date, d.start_time, lower(c.name), d.id';
+
 /** The sessions of a draft week, by day and time. */
 export async function loadDraftRows(q: DbClient, timeZone: string, weekId: string): Promise<DraftSessionRow[]> {
-  const { rows } = await q.query<DraftSessionRow>(
-    `SELECT d.id, d.standing_session_id, d.client_id, c.name AS client_name, d.service_id, sv.name AS service_name, sv.discipline_id, dp.name AS discipline,
-            d.staff_id, st.name AS staff_name, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
-            (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
-            ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-            d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
-            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
-            ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
-       FROM draft_sessions d
-       JOIN clients c ON c.id = d.client_id
-       JOIN services sv ON sv.id = d.service_id
-       LEFT JOIN disciplines dp ON dp.id = sv.discipline_id AND dp.deleted_at IS NULL
-       JOIN staff st ON st.id = d.staff_id
-      WHERE d.week_id = $1 AND d.deleted_at IS NULL
-      ORDER BY d.on_date, d.start_time, lower(c.name), d.id`,
-    [weekId, timeZone],
-  );
+  const { rows } = await q.query<DraftSessionRow>(`${rowsSql('draft_sessions')} WHERE d.week_id = $1 AND d.deleted_at IS NULL ${ORDER}`, [weekId, timeZone]);
+  return rows;
+}
+
+/** A recurring session in a week, as the draft session it would be (its `id` is the recurring session's). */
+export interface AgreedRow extends DraftSessionRow {
+  standing_session_id: string;
+  /** The week has it, or somebody took it off: nothing to add. */
+  known: boolean;
+}
+
+/**
+ * The recurring sessions that fall in a week, for clients receiving service then and services that
+ * aren't paused or ended (as `fillWeek` adds them).
+ */
+export async function loadAgreedRows(q: DbClient, timeZone: string, week: { id: string; weekStart: string }, ws: readonly string[]): Promise<AgreedRow[]> {
+  const agreed = `(
+    SELECT ss.id, ss.id AS standing_session_id, ss.client_id, ss.service_id, ss.staff_id, x.d AS on_date, ss.start_time, ss.minutes, ss.location, ss.room,
+           NULL::text AS clockify_entry_id, NULL::text AS publish_error,
+           EXISTS (SELECT 1 FROM draft_sessions had
+                    WHERE had.standing_session_id = ss.id AND had.on_date BETWEEN $1::date AND $1::date + 6 AND (had.week_id = $3 OR had.week_id IS NULL)
+                      -- Added by a recommendation that was undone since: nobody took it off.
+                      AND NOT (had.deleted_at IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM schedule_recommendations r, jsonb_array_elements(r.changes) c
+                         WHERE r.week_id = $3 AND r.undone_at IS NOT NULL AND c->>'kind' = 'add' AND c->>'id' = had.id::text))) AS known
+      FROM standing_sessions ss
+      CROSS JOIN LATERAL (SELECT $1::date + (ss.weekday - 1) AS d) x
+      JOIN clients c ON c.id = ss.client_id AND c.deleted_at IS NULL AND c.care_status NOT IN ('on_hold', 'discharged')
+       AND (c.start_date IS NULL OR c.start_date <= x.d) AND (c.last_day IS NULL OR c.last_day >= x.d)
+     WHERE ss.deleted_at IS NULL AND ss.starts_on <= x.d AND (ss.ends_on IS NULL OR ss.ends_on >= x.d) AND c.workspace_id = ANY($4::text[])
+       AND NOT EXISTS (SELECT 1 FROM client_services h WHERE h.client_id = ss.client_id AND h.service_id = ss.service_id AND h.deleted_at IS NULL AND (h.on_hold OR x.d > h.ended_on))
+  )`;
+  const { rows } = await q.query<AgreedRow>(`${rowsSql(agreed).replace(' AS excluded', ' AS excluded, d.known')} ${ORDER}`, [week.weekStart, timeZone, week.id, ws]);
   return rows;
 }
 
@@ -80,4 +112,5 @@ export const draftToCheckRow = (r: DraftSessionRow): DraftToCheck => ({
   endAt: r.end_at,
   location: r.location,
   room: r.room,
+  ...(r.standing_session_id ? { recurring: true } : {}),
 });

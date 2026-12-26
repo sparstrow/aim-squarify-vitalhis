@@ -210,7 +210,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
        JOIN clockify_time_entries e
          ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
         AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) AND coalesce(e.end_at, e.start_at) > ((s.d + $3::time) AT TIME ZONE $5)
-        ${cover ? `AND NOT ${cancelledSql('e', rules)}` : ''}
+        AND NOT ${cancelledSql('e', rules)}
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL`,
     [ws, dates, q.start, q.end, tz],
   );
@@ -226,7 +226,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
            JOIN clockify_time_entries e
              ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND coalesce(e.location, '') <> ''
             AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) + make_interval(mins => $6) AND e.end_at > ((s.d + $3::time) AT TIME ZONE $5) - make_interval(mins => $6)
-            ${cover ? `AND NOT ${cancelledSql('e', rules)}` : ''}`,
+            AND NOT ${cancelledSql('e', rules)}`,
         [ws, dates, q.start, q.end === '24:00' ? '23:59:59' : q.end, tz, anyOne ? Math.max(travelGap, 24 * 60) : travelGap],
       )
     : { rows: [] };

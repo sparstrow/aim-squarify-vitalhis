@@ -36,6 +36,7 @@ const day = (date: string) => dayFmt.format(new Date(`${date}T00:00:00`));
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 const NOTE_TEXT: Record<RecommendNote, string> = {
+  recurring: 'As agreed in the recurring session',
   preferred: 'Preferred therapist',
   sees_client: 'Has seen this client',
   new_to_client: 'New to this client',
@@ -47,8 +48,11 @@ const REASON_TEXT: Record<UnsolvedReason, string> = {
   nobody_free: 'No therapist who fits is free in the times the client can come.',
   only_them: 'Only certain therapists may see this client, and none of them is free.',
   time_off_pending: 'The time off isn’t approved yet. Decide it first, on Time off.',
-  grouping: 'The time itself works, so it isn’t changed for siblings or therapy days alone.',
-  two_at_once: 'The client has two therapists at once. That may be on purpose, for example supervision, so it’s left to you.',
+  grouping: 'The time itself works, so it isn’t changed for siblings or therapy days alone. Review it and fix it by hand if needed.',
+  two_at_once: 'The client has two therapists at once, and neither is an assistant or supervision. Check if that’s on purpose.',
+  recurring_first: 'This is an agreed recurring session, so it stays. The other session has to move, and there’s no place for it.',
+  late_notice: 'The family told you too late to cancel it for them. Decide if it’s a late cancellation, after it’s published.',
+  nothing_to_join: 'It goes with another session of the client, and none this week has room for it with a therapist who is free.',
   group_account: 'Booked under a group program account. Change it in the program.',
   past: 'It has already started.',
 };
@@ -94,7 +98,7 @@ export function RecommendDialog({ weekStart, week, person, onApplied, onClose }:
             <HelpTarget help={SCHEDULE_HELP.recommend}>Recommend</HelpTarget>
           </DialogTitle>
           <DialogDescription>
-            For {who}, {week}. Only sessions with a problem and clients short of their weekly goal. Nothing goes to Clockify.
+            For {who}, {week}. Recurring sessions first, then sessions with a problem and clients short of their weekly goal. Nothing goes to Clockify.
           </DialogDescription>
         </DialogHeader>
         {apply.isError && (
@@ -167,7 +171,7 @@ function NothingToChange({ data }: { data: Recommendation }) {
         ) : (
           <CircleSlash className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         )}
-        {data.problems === 0 ? 'Nothing to fix: no session has a problem, and every weekly goal is met.' : 'There is something to check, but no change that would solve it.'}
+        {data.problems === 0 ? 'Nothing to fix: every recurring session is there, no session has a problem, and every weekly goal is met.' : 'There is something to check, but no change that would solve it.'}
       </p>
       {data.unsolved.length > 0 && <UnsolvedList list={data.unsolved} />}
     </div>
@@ -186,7 +190,7 @@ function ChangeRow({ change: c }: { change: RecommendedChange }) {
         <span className="text-xs text-muted-foreground">{[c.serviceName, minutesText((after ?? before)!.minutes)].join(' · ')}</span>
         {c.kind !== 'change' && (
           <Badge variant="outline" className={cn('font-normal', c.kind === 'add' ? 'border-emerald-600/50 text-emerald-700 dark:text-emerald-400' : 'border-destructive/50 text-destructive')}>
-            {c.kind === 'add' ? 'New session' : 'Left out'}
+            {c.kind === 'remove' ? 'Left out' : c.standingSessionId ? 'Recurring session' : 'New session'}
           </Badge>
         )}
       </p>
@@ -206,9 +210,9 @@ function ChangeRow({ change: c }: { change: RecommendedChange }) {
       </p>
       <p className="text-xs text-muted-foreground">
         {whyText(c)}
-        {c.notes.map((n) => (
+        {c.notes.map((n, i) => (
           <span key={n} className={cn(n === 'tell_family' && 'font-medium text-warning')}>
-            {' · '}
+            {(i > 0 || whyText(c)) && ' · '}
             {NOTE_TEXT[n]}
           </span>
         ))}

@@ -1,8 +1,8 @@
-import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, goTogether, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
-import { byClient, loadClientTimeOff } from './client-time-off.ts';
+import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { loadDyads } from './dyad.ts';
 import { groupSession, groupedIds, groupingOf, loadGrouping } from './client-grouping.ts';
 import { clinicMidnight } from './clinic-time.ts';
@@ -13,7 +13,6 @@ import { loadClosedDays } from './holidays.ts';
 import { loadServiceHolds } from './service-hold.ts';
 import { loadOffers } from './staff-offers.ts';
 import { loadGenderBlocked } from './gender-rule.ts';
-import { therapistOffSql } from './time-off-sessions.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -53,6 +52,8 @@ export interface DraftToCheck {
   endAt: Date;
   location: string | null;
   room: string | null;
+  /** A draft of a recurring session: publishing it saves it as cancelled when the client said in time that they're away. */
+  recurring?: true;
 }
 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -95,7 +96,7 @@ function byClientId<T>(rows: readonly { client: string; session: T }[]): Map<str
  * Grouping issues of a draft: each client's week is their drafts plus what's in Clockify for them and
  * their siblings, not cancelled. Loaded once for `clientIds` between two days.
  */
-async function prepareGrouping(q: DbClient, ws: readonly string[], timeZone: string, clientIds: readonly string[], first: string, last: string, ignore: readonly string[]) {
+async function prepareGrouping(q: DbClient, ws: readonly string[], timeZone: string, clientIds: readonly string[], first: string, last: string, ignore: readonly string[], cancelled: (d: DraftToCheck) => boolean) {
   const grouping = await loadGrouping(q, clientIds);
   const siblings = (clientId: string) => grouping.get(clientId)?.siblings.map((x) => x.id) ?? [];
   if (!grouping.size) return { siblings, issues: () => [] };
@@ -119,7 +120,7 @@ async function prepareGrouping(q: DbClient, ws: readonly string[], timeZone: str
   // Each session of a list keeps one object, so it's never compared with itself.
   const planOf = oncePerList((drafts: readonly DraftToCheck[]) => {
     const own = new Map(drafts.map((d) => [d.id, { client: d.clientId, session: asSession(d) }]));
-    return { own, perClient: byClientId([...own.values()]) };
+    return { own, perClient: byClientId(drafts.flatMap((d) => (cancelled(d) ? [] : [own.get(d.id)!]))) };
   });
   const issues = (d: DraftToCheck, drafts: readonly DraftToCheck[]): DraftWarning[] => {
     if (!grouping.has(d.clientId)) return [];
@@ -206,11 +207,11 @@ export async function prepareDraftChecks(
     [staffIds, dates[0], dates[dates.length - 1]],
   );
   // Every Clockify entry in the week's span (any task: a therapist in admin hours is busy too), but not
-  // one marked as its therapist's time off: its cover isn't a second session for the client.
+  // a cancelled one, or one marked as its therapist's time off: nobody is busy then.
   const { rows: entries } = await q.query<EntryRow>(
     `SELECT e.id, e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
        FROM clockify_time_entries e
-      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND NOT ${therapistOffSql('e', rules)}
+      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND NOT ${cancelledSql('e', rules)}
         AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2${
           ignore.length ? `\n        AND NOT (e.id::text = ANY($4::text[]) OR e.clockify_id = ANY($4::text[]))` : ''
         }`,
@@ -235,6 +236,12 @@ export async function prepareDraftChecks(
   }
   const locations = days || drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, clientIds, dates[0]!, dates[dates.length - 1]!));
+  const rule = awayRule(settings);
+  /** The time off that cancels a recurring session, so nobody is busy with it. */
+  const awayFor = (d: DraftToCheck) => {
+    const off = d.recurring && away.get(d.clientId);
+    return off ? cancelledByAway(off, rule, { date: d.date, startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes, startAt: d.startAt }) : undefined;
+  };
   const holds = await loadServiceHolds(q, clients);
   const offers = await loadOffers(q, staffIds);
   // It answers for any of these therapists with any of these clients.
@@ -258,7 +265,7 @@ export async function prepareDraftChecks(
     [drafts.map((d) => d.id)],
   );
   const changed = new Set(movedRows.map((m) => m.id));
-  const { siblings, issues: groupingWarnings } = await prepareGrouping(q, ws, timeZone, clientIds, dates[0]!, dates[dates.length - 1]!, [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))]);
+  const { siblings, issues: groupingWarnings } = await prepareGrouping(q, ws, timeZone, clientIds, dates[0]!, dates[dates.length - 1]!, [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))], (d) => !!awayFor(d));
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
   // A long range has thousands of entries: look them up by the (UTC) days they touch, not one by one per session.
@@ -276,8 +283,8 @@ export async function prepareDraftChecks(
     for (let day = firstDay; day <= lastDay; day++) for (const x of entriesByDay.get(day) ?? []) found.add(x);
     return [...found];
   };
-  // Real drafts only: sessions already in Clockify are among the entries.
-  const plainOf = oncePerList((list) => list.filter((d) => !d.entryId));
+  // Real drafts only, and ones that happen: sessions already in Clockify are among the entries.
+  const plainOf = oncePerList((list) => list.filter((d) => !d.entryId && !awayFor(d)));
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
   const draftSide = (d: DraftToCheck): DyadSide => ({
     client: `${d.workspaceId}|${d.projectId}`,
@@ -319,6 +326,9 @@ export async function prepareDraftChecks(
 
     if (d.excluded) warnings.push({ kind: 'client_excluded' });
     if (genderRule.has(`${d.staffId}|${d.clientId}`)) warnings.push({ kind: 'gender_rule' });
+    // It doesn't happen: only what would stop it from being published still matters.
+    const cancels = awayFor(d);
+    if (cancels) return [...warnings.filter((w) => w.kind === 'client_excluded' || w.kind === 'gender_rule'), { kind: 'client_away', reason: cancels.reason, marked: true }];
 
     const flag = flags.of(d.clientId);
     const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules, d.date);
@@ -381,14 +391,14 @@ export async function prepareDraftChecks(
       const travel = travelGapConflict(span, d.location, near, travelGap, prefersOne ? { dayStart: 0, dayEnd: 1440 } : null);
       if (travel) warnings.push({ kind: 'travel_gap', ...travel });
     }
-    const dAssist = isAssistantService(d.serviceName, rules);
-    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && isAssistantService(o.serviceName, rules) === dAssist).length;
+    // Not a therapist assistant or supervision beside a session: that's how those work.
+    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && !goTogether(o.serviceName, d.serviceName, rules)).length;
     const clientClockify = live.filter(
       (x) =>
         x.workspace_id === d.workspaceId &&
         x.clockify_project_id === d.projectId &&
         x.clockify_user_id !== d.clockifyUserId &&
-        isAssistantService(x.task_name, rules) === dAssist,
+        !goTogether(x.task_name, d.serviceName, rules),
     ).length;
     if (clientDrafts || clientClockify) warnings.push({ kind: 'client_booked', drafts: clientDrafts, clockify: clientClockify });
 

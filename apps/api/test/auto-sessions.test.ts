@@ -123,13 +123,13 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe('make sessions ahead (runAutoSessions)', () => {
-  it('builds and publishes N weeks, leaving out holidays, time off, clients not receiving service, and what is already in Clockify', async () => {
+  it('builds and publishes N weeks, leaving out holidays, clients not receiving service, and what is already in Clockify', async () => {
     const r = await run();
-    expect(r).toEqual({ weeks: 3, createdWeeks: 3, added: 15, published: 15, matched: 0, failed: 0, withWarnings: 6, skippedWeeks: 0, clockifyOff: false });
-    expect(fake.creates).toHaveLength(15);
-    // A and I share Ann's Tuesday 10:00; B is away W1 Wed; C closed W2 Thu; D starts W2; E ends W1; F and G not receiving;
+    expect(r).toEqual({ weeks: 3, createdWeeks: 3, added: 16, published: 16, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
+    expect(fake.creates).toHaveLength(16);
+    // A and I share Ann's Tuesday 10:00; B is away W1 Wed (kept; this Clockify has no status for it, so it has a warning); C closed W2 Thu; D starts W2; E ends W1; F and G not receiving;
     // H is already in Clockify W1: not created again, kept as a published row linked to that session.
-    expect(await clients(W1)).toEqual(['A', 'C', 'E', 'H', 'I']);
+    expect(await clients(W1)).toEqual(['A', 'B', 'C', 'E', 'H', 'I']);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM draft_sessions WHERE clockify_entry_id = 'series1'`)).rows[0].n).toBe(1);
     expect(await clients(W2)).toEqual(['A', 'B', 'D', 'H', 'I']);
     expect(await clients(W3)).toEqual(['A', 'B', 'C', 'D', 'H', 'I']);
@@ -142,8 +142,8 @@ describe('make sessions ahead (runAutoSessions)', () => {
   it('adds and publishes nothing the second time', async () => {
     const before = (await t.db.query(`SELECT count(*)::int AS n FROM audit_log`)).rows[0].n;
     const r = await run();
-    expect(r).toEqual({ weeks: 3, createdWeeks: 0, added: 0, published: 0, matched: 0, failed: 0, withWarnings: 6, skippedWeeks: 0, clockifyOff: false });
-    expect(fake.creates).toHaveLength(15);
+    expect(r).toEqual({ weeks: 3, createdWeeks: 0, added: 0, published: 0, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
+    expect(fake.creates).toHaveLength(16);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM audit_log`)).rows[0].n).toBe(before);
   });
 
@@ -151,8 +151,8 @@ describe('make sessions ahead (runAutoSessions)', () => {
     await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_id = 'series1'`);
     const r = await run();
     expect(r).toMatchObject({ added: 0, published: 0, matched: 0 });
-    expect(fake.creates).toHaveLength(15);
-    expect(await clients(W1)).toEqual(['A', 'C', 'E', 'H', 'I']);
+    expect(fake.creates).toHaveLength(16);
+    expect(await clients(W1)).toEqual(['A', 'B', 'C', 'E', 'H', 'I']);
   });
 
   it('tops existing weeks up with a standing session added later, and publishes it', async () => {
@@ -211,10 +211,10 @@ describe('make sessions ahead (runAutoSessions)', () => {
     expect(viaJob.filter((r) => r.action === 'schedule.week_created')).toHaveLength(3);
     expect(viaJob.filter((r) => r.action === 'schedule.week_topped_up').length).toBeGreaterThan(0);
     expect(viaJob.filter((r) => r.action === 'schedule.week_published').length).toBeGreaterThan(0);
-    expect(viaJob.filter((r) => r.action === 'appointment.created')).toHaveLength(20);
+    expect(viaJob.filter((r) => r.action === 'appointment.created')).toHaveLength(21);
     const first = viaJob.find((r) => r.action === 'schedule.week_created')!;
     expect(first.actor_user_id).toBeNull();
-    expect(first.metadata).toEqual({ weekStart: W1, source: 'standing', sessions: 4, linked: 1, away: 1, closed: 0, via: 'job' });
+    expect(first.metadata).toEqual({ weekStart: W1, source: 'standing', sessions: 5, linked: 1, away: 0, clientAway: 1, closed: 0, via: 'job' });
     expect(viaJob.find((r) => r.action === 'schedule.week_topped_up')!.metadata).toMatchObject({ added: 1, via: 'job' });
     const text = JSON.stringify(rows.map((r) => r.metadata));
     expect(text).not.toMatch(/Client [A-I]|Ann|Bob/);

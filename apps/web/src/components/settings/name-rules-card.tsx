@@ -11,7 +11,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { SETTINGS_HELP } from './help';
 
-type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses' | 'therapistCancelStatuses';
+type ListKey = 'supervisionServices' | 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses' | 'therapistCancelStatuses';
 
 /**
  * Settings → Name rules: how the app reads Clockify service and tag names (the assistant's service,
@@ -54,6 +54,7 @@ export function NameRulesCard({
             </Row>
             {(
               [
+                ['supervisionServices', 'Supervision: services starting with', 'They sit in on another session of the client, so it isn’t a double booking.'],
                 ['cancellationServices', 'Cancelled: services starting with', 'Cancellation fees: the session was cancelled.'],
                 ['cancellationTags', 'Cancelled: tags starting with', 'Older sessions with one of these tags were cancelled.'],
                 ['feeServices', 'Other fees: services starting with', 'Fees that aren’t a therapy service.'],

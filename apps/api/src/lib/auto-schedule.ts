@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import {
   goalProgress,
   goalsInWeek,
+  goTogether,
   isAssistantService,
+  isSupervisionService,
   isWarningNote,
   notOffered,
   RECOMMEND_STRATEGIES,
@@ -32,15 +34,17 @@ import { staffRowOnSql } from './client-flags.ts';
 import { cancelledSql, loadClinicSettings, workSettingsSql } from './clinic-settings.ts';
 import { clinicInstant, clinicToday } from './clinic-time.ts';
 import { prepareDraftChecks, type DraftToCheck } from './draft-checks.ts';
-import { draftToCheckRow, loadDraftRows, type DraftSessionRow } from './draft-rows.ts';
+import { draftToCheckRow, loadAgreedRows, loadDraftRows, type AgreedRow, type DraftSessionRow } from './draft-rows.ts';
 import { fromMin, sessionLengths, windowsOn } from './schedule-proposals.ts';
 import { isoWeekday, toMin } from './slot-finder.ts';
 import { loadOffers } from './staff-offers.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 
 /**
- * Auto scheduling (docs/auto-scheduling-plan.md): recommended changes to a week's draft. It looks only at
- * draft sessions with a problem and at clients short of their weekly goal, and leaves the rest alone.
+ * Auto scheduling (docs/auto-scheduling/README.md): recommended changes to a week's draft. The recurring
+ * sessions agreed with families and therapists come first: missing ones are added, and what is in their
+ * way moves. Then draft sessions with a problem, then clients short of their weekly goal. The rest is
+ * left alone.
  *
  * Every change is tried in memory with the draft's own checks (`prepareDraftChecks`), so it can't
  * disagree with them: a change is taken only when it removes a warning and adds none, to that session
@@ -56,10 +60,10 @@ const SHORTEST = 30;
 const LEFT_TO_PEOPLE = new Set(['tell_family', 'coverage_again', 'time_off_undecided', 'not_time_off']);
 /** The time itself works; only its place among the family's other sessions doesn't. */
 const GROUPING = new Set(['sibling_apart', 'not_stacked', 'split_days']);
-/** May be fine as it is: only the family's other sessions are in the way, or two therapists at once on purpose (supervision). */
+/** Left as it is, and listed: only the family's other sessions are in the way, or the client has two therapists at once. */
 const MAYBE_FINE = new Set([...GROUPING, 'client_booked']);
 /** The session can't happen at all: it's left out rather than moved. */
-const CANT_HAPPEN = new Set(['client_away', 'service_held', 'service_ended']);
+const CANT_HAPPEN = new Set(['service_held', 'service_ended']);
 
 interface Staff {
   id: string;
@@ -97,6 +101,8 @@ interface Time {
 }
 const overlap = (a: Span, b: Span) => a.date === b.date && a.from < b.to && b.from < a.to;
 const spanOf = (s: Pick<DraftToCheck, 'date' | 'start' | 'minutes'>): Span => ({ date: s.date, from: toMin(s.start), to: toMin(s.start) + s.minutes });
+/** The same service, therapist, day and time as agreed in a recurring session? */
+const agreedKey = (s: Pick<Session, 'clientId' | 'serviceId' | 'staffId' | 'date' | 'start' | 'minutes'>) => [s.clientId, s.serviceId, s.staffId, s.date, s.start, s.minutes].join('|');
 const placeOf = (s: Session): DraftPlace => ({ staffId: s.staffId, staffName: s.staffName, date: s.date, start: s.start, minutes: s.minutes, location: s.location, room: s.room });
 
 const acted = (w: readonly DraftWarning[]) => w.filter((x) => !isWarningNote(x) && !LEFT_TO_PEOPLE.has(x.kind));
@@ -119,7 +125,16 @@ const worse = (before: readonly DraftWarning[], after: readonly DraftWarning[]) 
 
 interface World {
   sessions: Session[];
+  /** The draft rows, and the missing recurring sessions'. */
   rows: Map<string, DraftSessionRow>;
+  /** Recurring sessions the week should have and doesn't. */
+  missing: Session[];
+  /** `agreedKey` of every recurring session this week. */
+  agreed: Set<string>;
+  /** What was agreed for a draft session that came from a recurring one. */
+  agreedFor: Map<string, AgreedRow>;
+  /** Sessions of a client who is away stay on the schedule, as cancelled by them (a setting). */
+  keepAway: boolean;
   staff: Staff[];
   clients: Map<string, Client>;
   goals: ClientGoal[];
@@ -151,6 +166,10 @@ interface World {
   instant: (date: string, minutes: number) => Date;
   setting: (service: string) => WorkSetting | null;
   assistant: (service: string) => boolean;
+  /** A service that goes with another session of the client: a therapist assistant, supervision. */
+  joins: (service: string) => boolean;
+  /** Can the client have both at once? */
+  together: (a: string, b: string) => boolean;
   dates: string[];
   person?: DraftPerson;
 }
@@ -163,7 +182,10 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
   const settings = await loadClinicSettings(q);
   const rules = settings.nameRules;
   // Published ones are in Clockify, and count from there.
-  const rows = (await loadDraftRows(q, tz, week.id)).filter((r) => r.clockify_entry_id === null);
+  const drafted = await loadDraftRows(q, tz, week.id);
+  const rows = drafted.filter((r) => r.clockify_entry_id === null);
+  const agreedRows = await loadAgreedRows(q, tz, week, ws);
+  const inScope = (r: DraftSessionRow) => !person || (person.kind === 'client' ? r.client_id : r.staff_id) === person.id;
   const { rows: staff } = await q.query<Staff>(
     `SELECT st.id, st.name, st.workspace_id, st.clockify_user_id, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
@@ -187,9 +209,9 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
             [weekStart, weekEnd, ws, person?.id ?? null],
           )
         ).rows.map(toGoal);
-  const clientIds = [...new Set([...rows.map((r) => r.client_id), ...goals.map((g) => g.clientId)])];
+  const clientIds = [...new Set([...rows.map((r) => r.client_id), ...agreedRows.filter(inScope).map((r) => r.client_id), ...goals.map((g) => g.clientId)])];
   const { rows: clients } = await q.query<Client>(`SELECT id, name, workspace_id, clockify_project_id AS project_id FROM clients WHERE id = ANY($1::uuid[])`, [clientIds]);
-  const staffIds = [...new Set([...staff.map((s) => s.id), ...rows.map((r) => r.staff_id)])];
+  const staffIds = [...new Set([...staff.map((s) => s.id), ...rows.map((r) => r.staff_id), ...agreedRows.map((r) => r.staff_id)])];
   const byId = new Map(clients.map((c) => [c.id, c]));
 
   const { rows: excluded } = await q.query<{ k: string }>(`SELECT staff_id || '|' || client_id AS k FROM staff_client_exclusions WHERE deleted_at IS NULL AND client_id = ANY($1::uuid[])`, [clientIds]);
@@ -208,26 +230,14 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
   );
   const day = `to_char(e.start_at AT TIME ZONE $2, 'YYYY-MM-DD')`;
   const from = `(extract(hour FROM e.start_at AT TIME ZONE $2) * 60 + extract(minute FROM e.start_at AT TIME ZONE $2))::int`;
-  const { rows: entries } = await q.query<{ staff_id: string | null; client_id: string | null; service: string | null; location: string | null; date: string; from: number; minutes: number; cancelled: boolean }>(
-    `SELECT st.id AS staff_id, c.id AS client_id, e.task_name AS service, NULLIF(e.location, '') AS location, ${day} AS date, ${from} AS from,
+  const { rows: entries } = await q.query<{ entry: string; staff_id: string | null; client_id: string | null; service: string | null; location: string | null; date: string; from: number; minutes: number; cancelled: boolean }>(
+    `SELECT e.clockify_id AS entry, st.id AS staff_id, c.id AS client_id, e.task_name AS service, NULLIF(e.location, '') AS location, ${day} AS date, ${from} AS from,
             (extract(epoch FROM e.end_at - e.start_at) / 60)::int AS minutes, ${cancelledSql('e', rules)} AS cancelled
        FROM clockify_time_entries e
        LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
       WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND e.start_at >= $3 AND e.start_at < $4`,
     [ws, tz, clinicInstant(tz, weekStart, 0), clinicInstant(tz, addDaysIso(weekEnd, 1), 0)],
-  );
-  // Recurring sessions this week has no row for: somebody hasn't drafted them yet (a draft for one person).
-  const { rows: undrafted } = await q.query<{ staff_id: string; client_id: string; service: string; location: string | null; date: string; from: number; minutes: number }>(
-    `SELECT ss.staff_id, ss.client_id, sv.name AS service, ss.location, to_char(x.d, 'YYYY-MM-DD') AS date, (extract(epoch FROM ss.start_time) / 60)::int AS from, ss.minutes
-       FROM standing_sessions ss
-       CROSS JOIN LATERAL (SELECT $1::date + (ss.weekday - 1) AS d) x
-       JOIN clients c ON c.id = ss.client_id AND c.deleted_at IS NULL AND c.care_status NOT IN ('on_hold', 'discharged')
-        AND (c.start_date IS NULL OR c.start_date <= x.d) AND (c.last_day IS NULL OR c.last_day >= x.d)
-       JOIN services sv ON sv.id = ss.service_id
-      WHERE ss.deleted_at IS NULL AND ss.starts_on <= x.d AND (ss.ends_on IS NULL OR ss.ends_on >= x.d) AND c.workspace_id = ANY($2::text[])
-        AND NOT EXISTS (SELECT 1 FROM draft_sessions d WHERE d.standing_session_id = ss.id AND d.on_date BETWEEN $1::date AND $1::date + 6)`,
-    [weekStart, ws],
   );
   const { rows: held } = await q.query<{ staff_id: string; client_id: string; weekday: number; from: number; to: number }>(
     `SELECT ps.staff_id, p.client_id, ps.weekday, (extract(epoch FROM ps.start_time) / 60)::int AS from, (extract(epoch FROM ps.end_time) / 60)::int AS to
@@ -259,7 +269,14 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
   for (const w of await loadClientAvailability(q, clientIds)) windows.set(w.clientId, [...(windows.get(w.clientId) ?? []), w]);
 
   const sessions: Session[] = rows.map((r) => ({ ...draftToCheckRow(r), clientName: r.client_name, staffName: r.staff_name }));
-  const checks = await prepareDraftChecks(q, ws, tz, sessions, {
+  const missing: Session[] = [];
+  const undrafted: { staff_id: string; client_id: string; service: string; location: string | null; date: string; from: number; minutes: number }[] = [];
+  for (const r of notThere(agreedRows, drafted, entries)) {
+    if (inScope(r) && r.start_at > now) missing.push({ ...draftToCheckRow(r), clientName: r.client_name, staffName: r.staff_name });
+    else undrafted.push({ staff_id: r.staff_id, client_id: r.client_id, service: r.service_name, location: r.location, date: r.date, from: toMin(r.start), minutes: r.minutes });
+  }
+  const agreedById = new Map(agreedRows.map((r) => [r.standing_session_id, r]));
+  const checks = await prepareDraftChecks(q, ws, tz, [...sessions, ...missing], {
     staff: staff.map((s) => ({ staffId: s.id, clockifyUserId: s.clockify_user_id, bookingStatus: s.booking_status })),
     clients: goals.flatMap((g) => (byId.has(g.clientId) ? [{ clientId: g.clientId, projectId: byId.get(g.clientId)!.project_id, serviceId: g.serviceId }] : [])),
     days: { from: weekStart, to: weekEnd },
@@ -269,7 +286,11 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
   const instants = new Map<string, Date>();
   return {
     sessions,
-    rows: new Map(rows.map((r) => [r.id, r])),
+    rows: new Map([...rows, ...agreedRows.filter((r) => missing.some((m) => m.id === r.id))].map((r) => [r.id, r])),
+    missing,
+    agreed: new Set(agreedRows.map((r) => agreedKey({ clientId: r.client_id, serviceId: r.service_id, staffId: r.staff_id, date: r.date, start: r.start, minutes: r.minutes }))),
+    agreedFor: new Map(rows.flatMap((r) => (r.standing_session_id && agreedById.has(r.standing_session_id) ? [[r.id, agreedById.get(r.standing_session_id)!] as const] : []))),
+    keepAway: settings.markClientAwaySessions,
     staff,
     clients: byId,
     goals: [...goalsInWeek(goals, weekStart, weekEnd).values()],
@@ -304,9 +325,31 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     },
     setting: (service) => sessionSetting(service, [], rules),
     assistant: (service) => isAssistantService(service, rules),
+    joins: (service) => isAssistantService(service, rules) || isSupervisionService(service, rules),
+    together: (a, b) => goTogether(a, b, rules),
     dates: Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i)),
     person,
   };
+}
+
+/**
+ * The recurring sessions a week doesn't have. A copied week has sessions that aren't linked to them, and
+ * one may be in Clockify already (also cancelled): each of those stands for one recurring session of the
+ * same client, service and day, at the same time first.
+ */
+function notThere(agreed: readonly AgreedRow[], drafted: readonly DraftSessionRow[], entries: readonly { entry: string; client_id: string | null; service: string | null; date: string; from: number }[]): AgreedRow[] {
+  const key = (client: string, service: string, date: string) => `${client}|${serviceKey(service)}|${date}`;
+  const linked = new Set(drafted.map((d) => d.clockify_entry_id));
+  const there = [
+    ...drafted.filter((d) => !d.standing_session_id).map((d) => ({ key: key(d.client_id, d.service_name, d.date), from: toMin(d.start), used: false })),
+    ...entries.flatMap((e) => (e.client_id && e.service && !linked.has(e.entry) ? [{ key: key(e.client_id, e.service, e.date), from: e.from, used: false }] : [])),
+  ];
+  const take = (r: AgreedRow, sameTime: boolean) => {
+    const hit = there.find((x) => !x.used && x.key === key(r.client_id, r.service_name, r.date) && (!sameTime || x.from === toMin(r.start)));
+    if (hit) hit.used = true;
+    return !hit;
+  };
+  return agreed.filter((r) => !r.known).filter((r) => take(r, true)).filter((r) => take(r, false));
 }
 
 /** One way of planning the week: the draft as it would become, change by change. */
@@ -326,8 +369,21 @@ class Plan {
 
   warnings(s: Session): DraftWarning[] {
     let had = this.known.get(s.id);
-    if (!had) this.known.set(s.id, (had = this.w.check(s, this.sessions, this.changes.has(s.id) ? true : undefined)));
+    if (!had) this.known.set(s.id, (had = this.w.check(s, this.sessions, this.moved(s))));
     return had;
+  }
+  /** As agreed in a recurring session. */
+  private asAgreed(s: Session) {
+    return this.w.agreed.has(agreedKey(s));
+  }
+  /** Did a change here move it from what was agreed? Undefined: not changed, so as saved. */
+  private moved(s: Session): boolean | undefined {
+    const c = this.changes.get(s.id);
+    return c && (c.kind === 'change' || !!c.standingSessionId) && !this.asAgreed(s) ? true : c ? false : undefined;
+  }
+  /** Not cancelled because the client is away. */
+  private happens(s: Session) {
+    return !this.warnings(s).some((x) => x.kind === 'client_away' && x.marked);
   }
   problems(): Session[] {
     return this.scope().filter((s) => isProblem(this.warnings(s)));
@@ -338,7 +394,7 @@ class Plan {
   }
 
   private minutes(staffId: string, except?: string) {
-    return (this.w.booked.get(staffId) ?? 0) + this.sessions.reduce((n, s) => n + (s.staffId === staffId && s.id !== except ? s.minutes : 0), 0);
+    return (this.w.booked.get(staffId) ?? 0) + this.sessions.reduce((n, s) => n + (s.staffId === staffId && s.id !== except && this.happens(s) ? s.minutes : 0), 0);
   }
 
   /** How well a therapist is known to the client: 0 best. */
@@ -411,7 +467,7 @@ class Plan {
     if (w.promised.some((p) => p.staffId === next.staffId && p.clientId !== next.clientId && overlap(p, span))) return null;
     const before = was ? this.warnings(was) : [];
     const all = [...this.sessions.filter((s) => s.id !== next.id), next];
-    const after = w.check(next, all, was ? true : false);
+    const after = w.check(next, all, was ? !this.asAgreed(next) : false);
     if (worse(before, after)) return null;
     // Without weekly hours nobody knows whether they work then.
     if (newStaff && after.some((x) => x.kind === 'no_hours')) return null;
@@ -419,7 +475,7 @@ class Plan {
     if (was ? acted(after).length >= acted(before).length : isProblem(after)) return null;
     for (const o of this.sessions) {
       if (o.id === next.id) continue;
-      if (this.touches(o, next) && worse(this.warnings(o), w.check(o, all, this.changes.has(o.id) ? true : undefined))) return null;
+      if (this.touches(o, next) && worse(this.warnings(o), w.check(o, all, this.moved(o)))) return null;
     }
     return after;
   }
@@ -441,21 +497,25 @@ class Plan {
     const newStaff = was?.staffId !== next.staffId;
     const st = this.w.staff.find((x) => x.id === next.staffId);
     const stranger = this.stranger(next.staffId, next);
+    const added = !was || first?.kind === 'add';
+    const standingSessionId = first?.standingSessionId ?? null;
     const notes: RecommendNote[] = [
+      ...(this.asAgreed(next) ? (['recurring'] as const) : []),
       ...(newStaff ? [stranger === 0 ? ('preferred' as const) : stranger === 6 ? ('new_to_client' as const) : ('sees_client' as const)] : []),
       ...(newStaff && st?.min_week_hours != null && this.minutes(next.staffId) / 60 <= st.min_week_hours ? (['under_hours'] as const) : []),
-      ...(was && this.w.check(next, this.sessions, true).some((x) => x.kind === 'tell_family') ? (['tell_family'] as const) : []),
+      ...(was && this.w.check(next, this.sessions, !this.asAgreed(next)).some((x) => x.kind === 'tell_family') ? (['tell_family'] as const) : []),
     ];
     this.changes.set(next.id, {
-      kind: was ? 'change' : 'add',
-      sessionId: was ? next.id : null,
+      kind: added ? 'add' : 'change',
+      sessionId: added ? null : next.id,
       clientId: next.clientId,
       clientName: next.clientName,
       serviceId: next.serviceId!,
       serviceName: next.serviceName,
-      why: first?.why ?? why,
+      standingSessionId,
+      why: first?.why.length ? first.why : why,
       goal,
-      before: row ? placeOf({ ...next, staffId: row.staff_id, staffName: row.staff_name, date: row.date, start: row.start, minutes: row.minutes, location: row.location, room: row.room }) : null,
+      before: row && !added ? placeOf({ ...next, staffId: row.staff_id, staffName: row.staff_name, date: row.date, start: row.start, minutes: row.minutes, location: row.location, room: row.room }) : null,
       after: placeOf(next),
       notes,
     });
@@ -464,7 +524,9 @@ class Plan {
   private remove(s: Session, why: DraftWarning[]) {
     this.sessions = this.sessions.filter((x) => x.id !== s.id);
     this.forget(s);
-    this.changes.set(s.id, { kind: 'remove', sessionId: s.id, clientId: s.clientId, clientName: s.clientName, serviceId: s.serviceId!, serviceName: s.serviceName, why, goal: null, before: placeOf(s), after: null, notes: [] });
+    // Added here a moment ago: not adding it is enough.
+    if (this.changes.get(s.id)?.kind === 'add') return void this.changes.delete(s.id);
+    this.changes.set(s.id, { kind: 'remove', sessionId: s.id, clientId: s.clientId, clientName: s.clientName, serviceId: s.serviceId!, serviceName: s.serviceName, standingSessionId: null, why, goal: null, before: placeOf(s), after: null, notes: [] });
   }
 
   /** The places a session could go, best first. `extra`: what a time costs by itself. */
@@ -514,6 +576,41 @@ class Plan {
     return [...out.values()];
   }
 
+  /** The half hours inside the client's sessions that this one can join, at that session's place. */
+  private joinTimes(s: Pick<Session, 'id' | 'clientId' | 'serviceName' | 'minutes' | 'location'>): Time[] {
+    const { w } = this;
+    const hosts = [
+      ...this.sessions.filter((o) => o.id !== s.id && o.clientId === s.clientId && this.happens(o)).map((o) => ({ ...spanOf(o), service: o.serviceName, location: o.location, room: o.room })),
+      ...w.other.filter((o) => o.clientId === s.clientId).map((o) => ({ ...o, room: null })),
+    ].filter((o) => !w.joins(o.service) && w.together(o.service, s.serviceName));
+    const out = new Map<string, Time>();
+    for (const o of hosts)
+      for (let from = o.from; from + s.minutes <= o.to; from += STEP) {
+        if (w.dropped.has(`${s.clientId}|${o.date}|${fromMin(from)}`)) continue;
+        out.set(`${o.date}|${from}`, { date: o.date, from, location: o.location ?? s.location, room: o.room });
+      }
+    return [...out.values()];
+  }
+
+  /**
+   * The recurring sessions the week doesn't have, as agreed. They come first, so they're added even with
+   * a problem (their therapist is away): that is then solved, or listed. A client who is away has them
+   * too, as cancelled.
+   */
+  private addRecurring(): number {
+    for (const s of this.w.missing) {
+      const found = this.w.check(s, [...this.sessions, s], false);
+      if (found.some((x) => x.kind === 'clinic_closed' || (x.kind === 'client_away' && !this.w.keepAway))) continue;
+      this.sessions = [...this.sessions, s];
+      this.changes.set(s.id, {
+        kind: 'add', sessionId: null, clientId: s.clientId, clientName: s.clientName, serviceId: s.serviceId!, serviceName: s.serviceName, standingSessionId: s.id,
+        why: found.filter((x) => x.kind === 'client_away' && x.marked), goal: null, before: null, after: placeOf(s), notes: ['recurring'],
+      });
+    }
+    this.known.clear();
+    return this.changes.size;
+  }
+
   private solve(s: Session): UnsolvedReason | null {
     const { w } = this;
     const why = acted(this.warnings(s));
@@ -523,8 +620,28 @@ class Plan {
       this.remove(s, why);
       return null;
     }
+    if (why.some((x) => x.kind === 'client_away')) {
+      // A recurring one, told too late to cancel it for them: a person decides whether it's a late cancellation.
+      if (w.keepAway && s.recurring) return 'late_notice';
+      this.remove(s, why);
+      return null;
+    }
     if (why.every((x) => MAYBE_FINE.has(x.kind))) return this.asItIs(why);
+    // Agreed, and fine but for sessions that aren't: those have to move, not this one.
+    if (this.asAgreed(s) && !isProblem(w.check(s, this.sessions.filter((o) => o.id === s.id || this.asAgreed(o)), false))) return 'recurring_first';
     if (why.every((x) => MAYBE_FINE.has(x.kind) || (x.kind === 'time_off' && x.status !== 'approved'))) return 'time_off_pending';
+
+    // Back to what was agreed, when that works.
+    const agreed = w.agreedFor.get(s.id);
+    const theirs = agreed && !this.asAgreed(s) && w.staff.find((st) => st.id === agreed.staff_id);
+    if (theirs) {
+      const next = { ...this.at({ ...s, minutes: agreed.minutes }, theirs, agreed.date, toMin(agreed.start), agreed.location, agreed.room), excluded: agreed.excluded };
+      const after = this.tryOut(next, s);
+      if (after && !acted(after).length) {
+        this.keep(next, s, why, null);
+        return null;
+      }
+    }
 
     // Another room, when that is all that's wrong.
     if (why.every((x) => x.kind === 'room_full')) {
@@ -537,9 +654,10 @@ class Plan {
     }
     const from = toMin(s.start);
     const here = { date: s.date, from, location: s.location, room: s.room };
-    // Two therapists at once (an assistant, supervision): the time stays, or one would lose the other.
+    // Somebody else is with the client then (an assistant, supervision): the time stays, or one would lose the
+    // other. The one who joins can go to another of the client's sessions.
     const paired = [...this.sessions.filter((o) => o.id !== s.id && o.clientId === s.clientId).map(spanOf), ...w.other.filter((o) => o.clientId === s.clientId)].some((o) => overlap(o, spanOf(s)));
-    const times = paired || w.assistant(s.serviceName) ? [] : this.clientTimes(s).filter((t) => t.date !== s.date || t.from !== from);
+    const times = (w.assistant(s.serviceName) ? [] : w.joins(s.serviceName) ? this.joinTimes(s) : paired ? [] : this.clientTimes(s)).filter((t) => t.date !== s.date || t.from !== from);
     // Fully solved first; then whatever leaves the least.
     let part: { next: Session; left: number } | null = null;
     for (const place of this.places(s, s, [here, ...times])) {
@@ -564,13 +682,13 @@ class Plan {
       }
     }
     if (this.warnings(s).some((x) => x.kind === 'keep_therapist') || this.onlyThem(s)) return 'only_them';
-    return times.length || paired ? 'nobody_free' : 'no_client_times';
+    return times.length || paired || w.joins(s.serviceName) ? 'nobody_free' : 'no_client_times';
   }
   private asItIs(why: readonly DraftWarning[]): UnsolvedReason {
     return why.some((x) => x.kind === 'client_booked') ? 'two_at_once' : 'grouping';
   }
   private warningsOf(next: Session) {
-    return this.w.check(next, [...this.sessions.filter((s) => s.id !== next.id), next], true);
+    return this.w.check(next, [...this.sessions.filter((s) => s.id !== next.id), next], !this.asAgreed(next));
   }
   /** Is somebody else refused because the client may only see certain therapists? */
   private onlyThem(s: Session): boolean {
@@ -610,11 +728,12 @@ class Plan {
         staffId: '', staffName: '', clockifyUserId: null, staffStartsOn: null, lastDay: null, bookingStatus: 'open', discipline: null, workSettings: [], excluded: false,
         date: w.dates[0]!, start: '00:00', minutes, startAt: w.now, endAt: w.now, location, room: null,
       };
-      const mine = [...this.sessions.filter((s) => s.clientId === c.id).map(spanOf), ...w.other.filter((o) => o.clientId === c.id)];
+      const mine = [...this.sessions.filter((s) => s.clientId === c.id).map((s) => ({ ...spanOf(s), service: s.serviceName })), ...w.other.filter((o) => o.clientId === c.id)].filter((o) => !w.together(o.service, goal.serviceName));
       // A day without this service first, then their usual start time.
       const days = new Set([...usual.map((u) => u.date), ...[...this.changes.values()].flatMap((x) => (x.kind === 'add' && x.clientId === c.id && x.serviceId === goal.serviceId ? [x.after!.date] : []))]);
       const rank = (t: { date: string; from: number }) => (days.has(t.date) ? 40 : 0) + (usual.length && !usual.some((u) => u.from === t.from) ? 3 : 0);
-      const times = this.clientTimes(blank).filter((t) => !mine.some((m) => overlap(m, { date: t.date, from: t.from, to: t.from + minutes })));
+      const all = w.joins(goal.serviceName) ? this.joinTimes(blank) : this.clientTimes(blank);
+      const times = all.filter((t) => !mine.some((m) => overlap(m, { date: t.date, from: t.from, to: t.from + minutes })));
       let found: Session | null = null;
       for (const next of this.places(blank, null, times, rank))
         if (this.tryOut(next, null)) {
@@ -625,16 +744,18 @@ class Plan {
       this.keep(found, null, [], gap);
       left--;
     }
-    if (left > 0) this.unsolved.push({ sessionId: null, clientId: c.id, clientName: c.name, serviceName: goal.serviceName, why: [], goal: gap, place: null, reason: w.windows.get(c.id)?.length ? 'nobody_free' : 'no_client_times' });
+    if (left > 0) this.unsolved.push({ sessionId: null, clientId: c.id, clientName: c.name, serviceName: goal.serviceName, why: [], goal: gap, place: null, reason: w.joins(goal.serviceName) ? 'nothing_to_join' : w.windows.get(c.id)?.length ? 'nobody_free' : 'no_client_times' });
   }
 
   run(): RecommendOption & { problems: number } {
+    const recurring = this.addRecurring();
     const start = this.problems();
+    const gapsBefore = this.gaps().length;
     const reasons = new Map<string, UnsolvedReason>();
-    // The hardest first: those the fewest therapists could take. Twice, as one change can make room for another.
+    // What wasn't agreed first, so it makes room for what was. Then the hardest: those the fewest therapists could take. Twice, as one change can make room for another.
     const choices = new Map(start.map((s) => [s.id, this.w.staff.filter((st) => this.canTake(st, s, s.date)).length]));
     for (let round = 0; round < 2; round++) {
-      const todo = this.problems().sort((a, b) => (choices.get(a.id) ?? 0) - (choices.get(b.id) ?? 0) || a.startAt.getTime() - b.startAt.getTime() || a.id.localeCompare(b.id));
+      const todo = this.problems().sort((a, b) => Number(this.asAgreed(a)) - Number(this.asAgreed(b)) || (choices.get(a.id) ?? 0) - (choices.get(b.id) ?? 0) || a.startAt.getTime() - b.startAt.getTime() || a.id.localeCompare(b.id));
       let changed = false;
       for (const { id } of todo) {
         const s = this.sessions.find((x) => x.id === id);
@@ -646,7 +767,6 @@ class Plan {
       }
       if (!changed) break;
     }
-    const gapsBefore = new Plan(this.w, this.strategy).gaps().length;
     for (const g of this.gaps()) this.fill(g);
     const left = this.problems();
     this.unsolved.unshift(
@@ -655,7 +775,7 @@ class Plan {
     const changes = [...this.changes.values()].sort(
       (a, b) => a.clientName.localeCompare(b.clientName) || (a.before ?? a.after)!.date.localeCompare((b.before ?? b.after)!.date) || (a.before ?? a.after)!.start.localeCompare((b.before ?? b.after)!.start),
     );
-    const problems = start.length + gapsBefore;
+    const problems = recurring + start.length + gapsBefore;
     return {
       strategy: this.strategy,
       signature: signatureOf(changes),

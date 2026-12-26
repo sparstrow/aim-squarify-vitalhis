@@ -629,7 +629,9 @@ export async function appointmentEditRoutes(
         const { target, undo } = markOff(row, baseTarget.status!);
         return applyEdit(req, row, { ...baseTarget, taskId: target.taskId, billable: false }, settings.nameRules, { ...extra, policy: 'not_billed' }, undo, closedDays);
       }
-      const before = isTherapistOff(row.session_status, settings.nameRules) && !settings.statusBilling.enabled ? undoBefore(row) : null;
+      // Marked by the app (time off of the therapist or the client), and going ahead after all.
+      const marked = isTherapistOff(row.session_status, settings.nameRules) || (startsWithAny(row.session_status, [settings.statusBilling.clientCancelStatus]) && !startsWithAny(baseTarget.status, settings.nameRules.cancelledStatuses));
+      const before = marked && !settings.statusBilling.enabled ? undoBefore(row) : null;
       if (before) return applyEdit(req, row, { ...baseTarget, ...before }, settings.nameRules, { ...extra, policy: 'restored' }, null, closedDays);
     }
     if (!settings.statusBilling.enabled || !statusChanged || !row.clockify_project_id) {

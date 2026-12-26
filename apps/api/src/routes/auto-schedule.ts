@@ -77,9 +77,9 @@ export async function autoScheduleRoutes(app: FastifyInstance, { config, db }: {
         else if (c.kind === 'change') await moveTo(tx, id!, after!, userId);
         else {
           const { rows } = await tx.query<{ id: string }>(
-            `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6::time, $7, $8, $9, $10, $10) RETURNING id`,
-            [week.id, c.clientId, c.serviceId, after!.staffId, after!.date, after!.start, after!.minutes, after!.location, after!.room, userId],
+            `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by, standing_session_id)
+             VALUES ($1, $2, $3, $4, $5, $6::time, $7, $8, $9, $10, $10, $11) RETURNING id`,
+            [week.id, c.clientId, c.serviceId, after!.staffId, after!.date, after!.start, after!.minutes, after!.location, after!.room, userId, c.standingSessionId],
           );
           id = rows[0]!.id;
         }

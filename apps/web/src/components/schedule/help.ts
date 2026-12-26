@@ -51,12 +51,12 @@ export const SCHEDULE_HELP = {
   },
   recommend: {
     title: 'Recommend',
-    body: 'Works out up to three ways to fix this week’s draft. It looks only at sessions with a problem and at clients short of their weekly goal, and uses the same checks as the warnings, so a change never adds a new one. You see every change and the reason first.',
+    body: 'Works out up to three ways to fix this week’s draft. The recurring sessions agreed with families and therapists come first: missing ones are added, and what is in their way moves. Then it looks at sessions with a problem and at clients short of their weekly goal. It uses the same checks as the warnings. You see every change and the reason first.',
     note: 'It changes the draft only. Undo recommendation, in this bar, puts the draft back in one click. It can only suggest therapists whose hours and services are filled in, and other times only when it knows when the client can come.',
   },
   recommendLeft: {
     title: 'Still to check',
-    body: 'What this option doesn’t solve, and why. These need a person: for example, asking the family, approving time off, or filling in when the client can come.',
+    body: 'What this option doesn’t solve, and why. These need a person: for example, asking the family, approving time off, or filling in when the client can come. A session that only doesn’t suit siblings’ pick-up or therapy days is always listed here, and keeps its warning.',
   },
   publishOneByOne: {
     title: 'Publish one by one',
@@ -94,8 +94,22 @@ export const SCHEDULE_HELP = {
   },
   clientTimeOff: {
     title: 'Time off',
-    body: 'Days, or part of one day, the family says the client is away. New drafts leave out the sessions that fall then, the week views show the client as Away, and a goal that week reads Away instead of short.',
-    note: 'Booking or adding a draft session then still works, with a warning, so a make-up can be booked. Past time off isn’t listed.',
+    body: 'Days, or part of one day, the family says the client is away. Their recurring sessions then still go on the schedule, as cancelled by the client and not billed, the week views show the client as Away, and a goal that week reads Away instead of short.',
+    note: 'Told with less notice than your cancellation policy asks? Then the session stays as usual with a warning, so you decide if it’s a late cancellation. Settings can leave these sessions out instead.',
+  },
+  clientOffOnTime: {
+    title: 'Enough notice',
+    body: 'Sessions booked in Clockify while the client is away, far enough ahead that nothing is charged. Ticked ones are cancelled for the client and stay on the calendar, shown as cancelled.',
+    note: 'Untick a session that is going ahead anyway. The hours of notice and the status are set in Settings, under Cancellations.',
+  },
+  clientOffLate: {
+    title: 'Short notice',
+    body: 'These start so soon that cancelling is a late cancellation, which your policy may bill. That’s why they aren’t ticked for you: tick the ones the family agreed to.',
+  },
+  clientOffRestore: {
+    title: 'Back to normal',
+    body: 'These sessions were cancelled for the client on days they won’t be away any more. Ticked ones are booked again as they were, billing included.',
+    note: 'Check first that the therapist is still free: somebody else may have been given the time.',
   },
   sessionShape: {
     title: 'Session shape',

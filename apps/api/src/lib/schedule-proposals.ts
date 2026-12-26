@@ -3,7 +3,8 @@ import {
   clientAwayAt,
   fitsSiblingTrip,
   groupingIssues,
-  isAssistantService,
+  goTogether,
+  isSupervisionService,
   sessionSetting,
   type ClientAvailability,
   type ClientGoal,
@@ -143,7 +144,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       clientAway: checkDates(date, weeks).some((d) => !!clientAwayAt(away, d, spans[i]!.s, spans[i]!.e)),
       clash: {
         staff: !!r.staff_id && rows.some((o, j) => j !== i && o.staff_id === r.staff_id && overlaps(spans[i]!, spans[j]!)),
-        client: rows.some((o, j) => j !== i && isAssistantService(o.service_name, rules) === isAssistantService(r.service_name, rules) && overlaps(spans[i]!, spans[j]!)),
+        client: rows.some((o, j) => j !== i && !goTogether(o.service_name, r.service_name, rules) && overlaps(spans[i]!, spans[j]!)),
       },
       dyad,
       otherFits: ev.candidates.filter((c) => c.group === 'fits' && c.staffId !== r.staff_id).length,
@@ -246,7 +247,6 @@ export async function recommend(
   const { nameRules: rules, proposalCheckWeeks: weeks } = await loadClinicSettings(q);
   const windows = await loadClientAvailability(q, [client.id]);
   const placed: RecommendedSession[] = [];
-  const assistPlaced = new Set<RecommendedSession>();
   const notes: { serviceId: string; note: string }[] = [];
   const span = (s: Pick<RecommendedSession, 'weekday' | 'start' | 'end'>) => ({ weekday: s.weekday, s: toMin(s.start), e: toMin(s.end) });
   // Siblings and therapy days: what a candidate time would be warned about, against what's placed so far.
@@ -299,10 +299,15 @@ export async function recommend(
       continue;
     }
 
-    // The therapist fits, and the client has nothing else placed then (except an assistant alongside a therapist session).
-    const gAssist = isAssistantService(g.serviceName, rules);
-    const free = (slot: Slot, staffId: string) =>
-      slot.fits.includes(staffId) && !placed.some((p) => (p.staffId === staffId || assistPlaced.has(p) === gAssist) && overlaps(span(p), slot));
+    // Supervision goes inside a session it can watch, when one is placed already.
+    const together = (p: RecommendedSession) => goTogether(names.get(p.serviceId), g.serviceName, rules);
+    if (isSupervisionService(g.serviceName, rules)) {
+      const inside = slots.filter((slot) => placed.some((p) => together(p) && p.weekday === slot.weekday && toMin(p.start) <= slot.s && slot.e <= toMin(p.end)));
+      if (inside.length) slots.splice(0, slots.length, ...inside);
+    }
+
+    // The therapist fits, and the client has nothing else placed then (except an assistant or supervision alongside a session).
+    const free = (slot: Slot, staffId: string) => slot.fits.includes(staffId) && !placed.some((p) => (p.staffId === staffId || !together(p)) && overlaps(span(p), slot));
 
     // Therapist order: already on this client's schedule, then the Slot Finder's order (preferred first).
     const rank = new Map<string, number>();
@@ -363,7 +368,6 @@ export async function recommend(
           location: slot.location,
         };
         placed.push(session);
-        if (gAssist) assistPlaced.add(session);
         pickedForGoal.push(session);
         takenDays.add(slot.weekday);
         remaining--;

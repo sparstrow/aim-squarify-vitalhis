@@ -124,6 +124,32 @@ export const clientTimeOffInputSchema = z
   .refine((t) => t.start === null || t.end === null || t.start < t.end, { message: 'The end must be after the start', path: ['end'] });
 export type ClientTimeOffInput = z.input<typeof clientTimeOffInputSchema>;
 
+/**
+ * POST /api/clients/:id/time-off/preview: what time off does to the client's booked sessions, before it's
+ * saved. `to`: the days as they will be, null when it's removed. `timeOffId`: the entry being changed.
+ */
+export const clientOffPreviewSchema = z
+  .object({
+    timeOffId: z.string().uuid().optional(),
+    to: z.object({ startsOn: isoDate, endsOn: isoDate, start: awayTime.nullable(), end: awayTime.nullable() }).refine((t) => t.endsOn >= t.startsOn).nullable(),
+  })
+  .strict();
+const clientOffSessionSchema = z.object({ id: z.string().uuid(), startAt: z.string(), endAt: z.string(), serviceName: z.string().nullable(), staffName: z.string().nullable() });
+export type ClientOffSession = z.infer<typeof clientOffSessionSchema>;
+export const clientOffPlanSchema = z.object({
+  /** Booked then, with enough notice to cancel at no charge, and with less than that. */
+  onTime: z.array(clientOffSessionSchema),
+  late: z.array(clientOffSessionSchema),
+  /** Cancelled by the client then, though they won't be away any more. */
+  restore: z.array(clientOffSessionSchema),
+  /** Sessions in drafts not published yet. */
+  drafts: z.number().int(),
+  noticeHours: z.number().int(),
+  /** The Session Statuses they get: enough notice, less, and back to normal. */
+  statuses: z.object({ onTime: z.string(), late: z.string(), normal: z.string() }),
+});
+export type ClientOffPlan = z.infer<typeof clientOffPlanSchema>;
+
 /** Away dates without the reason or note: what everyone who sees sessions gets (the calendar's "Away"). */
 export const clientAwaySchema = z.object({ clientId: z.string().uuid(), startsOn: isoDate, endsOn: isoDate, start: z.string().nullable(), end: z.string().nullable() });
 export type ClientAway = z.infer<typeof clientAwaySchema>;
@@ -254,8 +280,13 @@ export const OUTSIDE_AVAILABILITY_TEXT = 'Outside when the client can come';
 /** A session outside the times the client can come. */
 export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outside_availability') });
 
-/** A draft or standing session falls in the client's time off. */
-export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+/**
+ * A draft or standing session falls in the client's time off. `marked`: nothing to do, it goes on the
+ * schedule as cancelled by the client (they said so in time, and Settings says to).
+ */
+export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS), marked: z.literal(true).optional() });
+/** What the app says when nothing has to be done about it. */
+export const clientAwayMarkedText = (reason: ClientAwayReason) => `Client away (${CLIENT_AWAY_REASON_LABELS[reason]}): goes on the schedule as cancelled by the client`;
 /** The client's service is paused (until a day, or not known) or has ended: no session should happen for it then. */
 export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held'), until: isoDate.nullable() });
 export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
@@ -269,7 +300,7 @@ export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_ex
 export const genderRuleWarningSchema = z.object({ kind: z.literal('gender_rule') });
 
 /** Warnings that are only worth knowing: they don't count as something to check. */
-export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w.kind === 'dyad';
+export const isWarningNote = (w: { kind: string; marked?: boolean }) => w.kind === 'no_hours' || w.kind === 'dyad' || w.marked === true;
 
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
@@ -652,6 +683,8 @@ export const draftWeekSchema = z.object({
   givenBack: z.number().int().optional(),
   /** Only when just created: sessions left out because the client has time off then. */
   away: z.number().int().optional(),
+  /** Create and fill: added though the client is away then. They're saved as cancelled when published. */
+  clientAway: z.number().int().optional(),
   /** Starting a draft: sessions left out because the clinic is closed then. */
   closed: z.number().int().optional(),
 });

@@ -736,11 +736,11 @@ describe('clinic holidays API and scheduling rules', () => {
       expect(clockifyUpdates).toHaveLength(0);
     });
 
-    it('draft start leaves out closed sessions and counts them (away wins over closed); manual draft gets warning; publish refuses clinic_closed', async () => {
+    it('draft start leaves out closed sessions and counts them (also when the client is away); manual draft gets warning; publish refuses clinic_closed', async () => {
       // Standing sessions for the week of MON 2028-03-06:
       // 1) Mon 09:00 (open) -> drafted
       // 2) Tue 09:00 (clinic holiday) -> left out as closed
-      // 3) Wed 15:00 Brampton (location holiday) + client away -> counts as away, not closed
+      // 3) Wed 15:00 Brampton (location holiday) + client away -> closed too: nothing to cancel
       // 4) Thu 09:00 (open) -> drafted
       for (const [wd, start, loc] of [
         [1, '09:00', 'Brampton'],
@@ -762,15 +762,15 @@ describe('clinic holidays API and scheduling rules', () => {
       const started = await req('POST', '/api/schedule/weeks', owner, { weekStart: MON, source: 'standing' });
       expect(started.statusCode).toBe(201);
       const draft = started.json<DraftWeek>();
-      expect(draft.closed).toBe(1);
-      expect(draft.away).toBe(1);
+      expect(draft.closed).toBe(2);
+      expect(draft.away).toBe(0);
       expect(draft.linked).toBe(0);
       expect(draft.sessions.map((s) => s.date)).toEqual([MON, THU]);
 
       const { rows: weekAudits } = await t.db.query<{ metadata: { closed: number; away: number } }>(
         `SELECT metadata FROM audit_log WHERE action = 'schedule.week_created' ORDER BY id DESC LIMIT 1`,
       );
-      expect(weekAudits[0]!.metadata).toMatchObject({ closed: 1, away: 1 });
+      expect(weekAudits[0]!.metadata).toMatchObject({ closed: 2, away: 0 });
 
       // Manually adding a draft session on the holiday is allowed and gets the clinic_closed warning
       const added = await req('POST', `/api/schedule/weeks/${MON}/sessions`, owner, {

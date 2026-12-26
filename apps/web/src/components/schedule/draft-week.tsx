@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Repeat, Send, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  CANCELLED_LABEL,
   CLIENT_AWAY_REASON_LABELS,
+  clientAwayMarkedText,
   DRAFT_SOURCES,
   DRAFT_SOURCE_LABELS,
   GOAL_SESSION_LENGTHS,
@@ -120,7 +122,7 @@ export function draftWarningText(w: DraftWarning): string {
     case 'service_ended':
       return serviceWarningText(w);
     case 'client_away':
-      return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
+      return w.marked ? clientAwayMarkedText(w.reason) : `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
     case 'service_not_offered':
@@ -178,7 +180,8 @@ export const draftToCalendar = (d: DraftSession, rules: NameRules): CalendarSess
   staffName: d.staffName,
   location: d.location,
   room: d.room,
-  status: null,
+  // The client is away: it's published as cancelled by them.
+  status: d.warnings.some((w) => w.kind === 'client_away' && w.marked) ? { label: CANCELLED_LABEL, kind: 'cancelled' } : null,
   setting: sessionSetting(d.serviceName, [], rules),
   draft: true,
   warnings: draftIssues(d),
@@ -295,9 +298,10 @@ export function DraftBar({
   const fill = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/fill`, { method: 'POST', body: person ? { person } : {} }),
     onSuccess: (next) => {
-      settle({ ...next, added: undefined, linked: undefined, away: undefined, closed: undefined });
+      settle({ ...next, added: undefined, linked: undefined, away: undefined, clientAway: undefined, closed: undefined });
       const leftOut = [
         next.linked && `${next.linked} already in Clockify`,
+        next.clientAway && `${next.clientAway} during a client’s time off`,
         next.away && `${next.away} left out: client away or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
       ].filter(Boolean);
@@ -599,14 +603,15 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
   const create = useMutation({
     mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}), ...(everyone ? {} : { person }) } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined, oneOff: undefined, givenBack: undefined });
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, clientAway: undefined, closed: undefined, oneOff: undefined, givenBack: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
-      const away = next.away ? ` · ${count(next.away, 'left out: client away or service paused', 'left out: client away or service paused')}` : '';
+      const off = next.clientAway ? ` · ${next.clientAway} during a client’s time off` : '';
+      const away = next.away ? ` · ${next.away} left out: client away or service paused` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
       const oneOff = next.oneOff ? ` · ${count(next.oneOff, 'left out: only for that day', 'left out: only for that day')}` : '';
       const back = next.givenBack ? ` · ${count(next.givenBack, 'cover given back to its therapist', 'covers given back to their therapists')}` : '';
-      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}${oneOff}${back}`);
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${off}${away}${closed}${oneOff}${back}`);
       onClose();
     },
   });

@@ -36,8 +36,8 @@ export type DraftPlace = z.infer<typeof draftPlaceSchema>;
 const goalGapSchema = z.object({ unit: z.enum(['hours', 'sessions']), booked: z.number(), target: z.number() });
 export type GoalGap = z.infer<typeof goalGapSchema>;
 
-/** Good to know about the therapist, or the change. */
-export const RECOMMEND_NOTES = ['preferred', 'sees_client', 'new_to_client', 'under_hours', 'tell_family'] as const;
+/** Good to know about the therapist, or the change. `recurring`: as agreed in the client's recurring session. */
+export const RECOMMEND_NOTES = ['recurring', 'preferred', 'sees_client', 'new_to_client', 'under_hours', 'tell_family'] as const;
 export type RecommendNote = (typeof RECOMMEND_NOTES)[number];
 
 const about = {
@@ -54,6 +54,8 @@ export const recommendedChangeSchema = z.object({
   sessionId: z.string().uuid().nullable(),
   ...about,
   serviceId: z.string().uuid(),
+  /** A recurring session added because the week didn't have it. */
+  standingSessionId: z.string().uuid().nullable(),
   before: draftPlaceSchema.nullable(),
   after: draftPlaceSchema.nullable(),
   notes: z.array(z.enum(RECOMMEND_NOTES)),
@@ -72,8 +74,14 @@ export const UNSOLVED_REASONS = [
   'time_off_pending',
   /** Only siblings or therapy days don't fit: a time that works isn't changed for that. */
   'grouping',
-  /** The client has two therapists at once, which may be on purpose (supervision). */
+  /** The client has two therapists at once, and neither is an assistant or supervision. */
   'two_at_once',
+  /** It's as agreed in its recurring session: what is in its way has to move. */
+  'recurring_first',
+  /** The client is away, but said so too late to cancel it for them without asking. */
+  'late_notice',
+  /** Supervision (or a therapist assistant), and the client has no session that week to join. */
+  'nothing_to_join',
   /** Booked under a group program account. */
   'group_account',
   /** It has already started. */

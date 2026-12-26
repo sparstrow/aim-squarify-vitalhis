@@ -629,8 +629,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const staffId = rows[0].staff_id;
     // Their other sessions at the new time (this one left out).
     const { rows: sameTime } = await db.query<OverlapRow>(
-      `SELECT start_at, end_at, clockify_project_id, task_name, location FROM clockify_time_entries
-        WHERE workspace_id = $1 AND clockify_user_id = $2 AND id <> $3 AND deleted_in_source_at IS NULL
+      `SELECT start_at, end_at, clockify_project_id, task_name, location FROM clockify_time_entries e
+        WHERE workspace_id = $1 AND clockify_user_id = $2 AND id <> $3 AND deleted_in_source_at IS NULL AND NOT ${cancelledSql('e', rules)}
           AND start_at < $5 AND coalesce(end_at, start_at) > $4`,
       [rows[0].workspace_id, rows[0].clockify_user_id, q.appointmentId, q.start, q.end],
     );
@@ -745,7 +745,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         `SELECT s.i::int AS i, e.start_at, e.end_at, e.clockify_project_id, e.task_name, e.location
            FROM unnest($3::timestamptz[], $4::timestamptz[]) WITH ORDINALITY AS s(st, en, i)
            JOIN clockify_time_entries e
-             ON e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL
+             ON e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL AND NOT ${cancelledSql('e', rules)}
             AND e.start_at < s.en AND coalesce(e.end_at, e.start_at) > s.st`,
         [staff.workspace_id, staff.clockify_user_id, q.sessions.map((s) => s.start), q.sessions.map((s) => s.end)],
       ),

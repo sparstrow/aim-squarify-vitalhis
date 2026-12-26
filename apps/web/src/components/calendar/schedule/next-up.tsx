@@ -19,7 +19,7 @@ function whenText(startAt: string, now: Date): string {
 /** What is on now (every session under way) and what comes next (every session at the next start time). */
 function nowAndNext(sessions: readonly CalendarSession[], now: Date): { current: CalendarSession[]; next: CalendarSession[] } {
   const t = now.getTime();
-  const live = counted(sessions).filter((s) => s.status?.kind !== 'cancelled');
+  const live = counted(sessions);
   const starts = (s: CalendarSession) => new Date(s.startAt).getTime();
   const later = live.filter((s) => starts(s) > t);
   const first = Math.min(...later.map(starts));

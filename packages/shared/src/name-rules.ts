@@ -54,6 +54,11 @@ export const nameRulesSchema = z
   .object({
     /** The service a therapist assistant's session is booked as (exact name). */
     assistantService: word.max(120),
+    /**
+     * A supervising therapist's own services (names starting with these). They sit in on a session the
+     * client has with someone else, so the two aren't a double booking. Empty: they are.
+     */
+    supervisionServices: wordList.default(['ABA Supervision']),
     /** A session whose service starts with one of these is a cancellation fee: a cancelled session. */
     cancellationServices: wordList,
     /** A session with a tag starting with one of these was cancelled. */
@@ -89,6 +94,7 @@ export type NameRules = z.infer<typeof nameRulesSchema>;
 /** What the app read before these were settings; new clinics start here (migration 0061 matches). */
 export const DEFAULT_NAME_RULES: NameRules = {
   assistantService: 'Therapy Assistance',
+  supervisionServices: ['ABA Supervision'],
   cancellationServices: ['Cancellation fee'],
   cancellationTags: ['Cancel'],
   feeServices: ['Late pick-up', 'Late pickup'],
@@ -138,6 +144,21 @@ const THERAPY_ORDER: readonly Therapy[] = ['ot', 'speech', 'aba'];
 /** Is this the therapist assistant's service? */
 export const isAssistantService = (name: string | null | undefined, rules: NameRules) =>
   normName(name) !== '' && normName(name) === normName(rules.assistantService);
+/** Is this a supervising therapist's service? */
+export const isSupervisionService = (name: string | null | undefined, rules: Pick<NameRules, 'supervisionServices'>) => startsWithAny(name, rules.supervisionServices);
+
+/**
+ * Can a client have both of these at once, with two therapists? Yes for a therapist assistant beside
+ * anyone else, and for supervision during a session of the same therapy (it watches that session).
+ * Two of the same are a double booking.
+ */
+export function goTogether(a: string | null | undefined, b: string | null | undefined, rules: NameRules): boolean {
+  const [assistA, assistB] = [isAssistantService(a, rules), isAssistantService(b, rules)];
+  if (assistA || assistB) return assistA !== assistB;
+  if (isSupervisionService(a, rules) === isSupervisionService(b, rules)) return false;
+  const [kindA, kindB] = [therapyKind(rules, a), therapyKind(rules, b)];
+  return kindA === kindB || kindA === 'other' || kindB === 'other';
+}
 
 /**
  * Was this session cancelled: its Session Status, a cancellation fee, or (older sessions) a

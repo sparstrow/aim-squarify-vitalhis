@@ -165,8 +165,8 @@ export async function draftWeekRoutes(
 
   /**
    * Start a draft. A session that's already in Clockify that week (same client, therapist, service and
-   * start, for example from a weekly series) is left out and counted as linked. One that falls in the
-   * client's time off is left out and counted as away.
+   * start, for example from a weekly series) is left out and counted as linked. One in the client's
+   * time off is added and shows as cancelled (or left out, with that setting off).
    */
   app.post('/api/schedule/weeks', { preHandler: plan }, async (req, reply) => {
     const input = draftWeekCreateSchema.parse(req.body);
@@ -174,7 +174,7 @@ export async function draftWeekRoutes(
       await checkPerson(tx, input.person);
       const made = await createDraftWeek(tx, config, input, auditContext(req));
       const { payload } = await loadWeek(tx, config, input.weekStart);
-      return { ...payload, linked: made.linked, away: made.away, closed: made.closed, oneOff: made.oneOff, givenBack: made.givenBack };
+      return { ...payload, linked: made.linked, away: made.away, clientAway: made.clientAway, closed: made.closed, oneOff: made.oneOff, givenBack: made.givenBack };
     });
     return reply.code(201).send(result);
   });
@@ -189,8 +189,8 @@ export async function draftWeekRoutes(
     return withTransaction(db, async (tx) => {
       const week = await editableWeek(tx, weekStart);
       await checkPerson(tx, person);
-      const { created, linked, away, closed } = await topUpWeek(tx, config, { id: week.id, weekStart }, auditContext(req), null, { person });
-      return { ...(await loadWeek(tx, config, weekStart)).payload, added: created, linked, away, closed };
+      const { created, linked, away, clientAway, closed } = await topUpWeek(tx, config, { id: week.id, weekStart }, auditContext(req), null, { person });
+      return { ...(await loadWeek(tx, config, weekStart)).payload, added: created, linked, away, clientAway, closed };
     });
   });
 

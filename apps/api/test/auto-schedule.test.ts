@@ -4,7 +4,7 @@ import { createUser } from '../src/users/create.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
 
 /**
- * Auto scheduling. "Scenario N" is row N of the Scenarios table in docs/auto-scheduling-plan.md: a
+ * Auto scheduling. "Scenario N" is row N of the Scenarios table in docs/auto-scheduling/README.md: a
  * confirmed scenario gets a test here with its number.
  */
 const WS = 'ws-auto';
@@ -27,14 +27,19 @@ const brief = (o: RecommendOption | undefined) => o?.changes.map((c) => `${c.cli
 const plan = (w: DraftWeek) => w.sessions.map((s) => [s.clientName, s.staffName, s.date, s.start, s.minutes, s.location, s.room].join('|')).sort();
 const lastAudit = async (action: string) => (await run(`SELECT metadata FROM audit_log WHERE action = $1 ORDER BY id DESC LIMIT 1`, [action])).rows[0]?.metadata;
 
-async function draft(client: string, staff: string, d: number, start: string, more: { minutes?: number; location?: string | null; room?: string | null } = {}) {
+async function draft(client: string, staff: string, d: number, start: string, more: { minutes?: number; location?: string | null; room?: string | null; service?: string; standing?: string } = {}) {
   return one(
-    `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-    [id.week, id[client], id.ot, id[staff], day(d), start, more.minutes ?? 60, more.location ?? null, more.room ?? null],
+    `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, standing_session_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    [id.week, id[client], id[more.service ?? 'ot'], id[staff], day(d), start, more.minutes ?? 60, more.location ?? null, more.room ?? null, more.standing ?? null],
   );
 }
 const windows = (client: string, weekdays: number[], from: string, to: string) =>
   Promise.all(weekdays.map((d) => run(`INSERT INTO client_availability (client_id, weekday, start_time, end_time) VALUES ($1, $2, $3, $4)`, [id[client], d, from, to])));
+const recurring = (client: string, staff: string, weekday: number, start: string, service = 'ot', minutes = 60) =>
+  one(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, $4, $5, $6, '2027-01-04') RETURNING id`, [id[client], id[service], id[staff], weekday, start, minutes]);
+/** Away on a day. `told`: when the family said so. */
+const away = (client: string, d: number, told?: string) =>
+  run(`INSERT INTO client_time_off (client_id, reason, starts_on, ends_on, created_at, updated_at) VALUES ($1, 'vacation', $2, $2, coalesce($3::timestamptz, now()), coalesce($3::timestamptz, now()))`, [id[client], day(d), told ?? null]);
 const off = (staff: string, d: number, status = 'approved') => run(`INSERT INTO staff_time_off (staff_id, kind, status, starts_on, ends_on) VALUES ($1, 'vacation', $3, $2, $2)`, [id[staff], day(d), status]);
 const goal = (client: string, amount: number, sessionMinutes: number | null = 60) =>
   run(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on) VALUES ($1, $2, 'hours', $3, $4, '2027-01-04')`, [id[client], id.ot, amount, sessionMinutes]);
@@ -48,6 +53,8 @@ beforeAll(async () => {
   }
   await run(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
   id.ot = await one(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'OT - Clinic', 'client') RETURNING id`, [WS]);
+  id.aba = await one(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct - Clinic', 'client') RETURNING id`, [WS]);
+  id.sup = await one(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Supervision', 'client') RETURNING id`, [WS]);
   for (const name of ['Kim', 'Lee', 'Max']) {
     id[name] = await one(`INSERT INTO clients (workspace_id, clockify_project_id, name, care_status) VALUES ($1, $2, $3, 'active') RETURNING id`, [WS, `p-${name}`, name]);
     await run(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [id[name], id.ot]);
@@ -62,12 +69,16 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 beforeEach(async () => {
-  for (const table of ['schedule_recommendations', 'draft_sessions', 'schedule_weeks', 'staff_time_off', 'client_availability', 'client_goals', 'client_service_staff', 'client_time_off', 'clockify_time_entries', 'standing_sessions', 'clinic_holidays'])
+  for (const table of ['schedule_recommendations', 'draft_sessions', 'schedule_weeks', 'staff_time_off', 'client_availability', 'client_goals', 'client_service_staff', 'client_time_off', 'clockify_time_entries', 'clinic_holidays', 'standing_sessions'])
     await run(`DELETE FROM ${table}`);
+  await run(`DELETE FROM staff_services WHERE service_id = ANY($1::uuid[])`, [[id.aba, id.sup]]);
+  await run(`UPDATE clients SET sibling_group = NULL`);
+  await run(`UPDATE clinic_settings SET mark_client_away_sessions = true`);
   await run(`UPDATE staff SET min_week_hours = NULL, max_week_hours = NULL`);
   await run(`UPDATE clients SET dyad = NULL, notice_before_change = false`);
   await run(`UPDATE services SET dyad_allowed = false`);
   await run(`UPDATE client_services SET on_hold = false`);
+  await run(`DELETE FROM client_services WHERE service_id = ANY($1::uuid[])`, [[id.aba, id.sup]]);
   id.week = await one(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'standing') RETURNING id`, [W]);
 });
 
@@ -126,17 +137,19 @@ describe('what it recommends', () => {
   it('Scenario 2: counts what is in Clockify or not drafted yet, and never brings back a removed session', async () => {
     await goal('Kim', 2);
     await windows('Kim', [1, 2], '10:00', '11:00');
-    await run(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 1, '10:00', 60, '2027-01-04')`, [id.Kim, id.ot, id.Ann]);
+    // Not drafted, and somebody else's: only what belongs to who is asked about is added.
+    await recurring('Kim', 'Ann', 1, '10:00');
     await run(
       `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
        VALUES ($1, 'e1', 'p-Kim', 'u-Bob', 'OT - Clinic', '2027-02-02T15:00:00Z', '2027-02-02T16:00:00Z', '{}', 'h')`,
       [WS],
     );
-    expect((await look()).problems).toBe(0);
+    // The recurring session is added, and with the one in Clockify the goal is met.
+    expect(brief((await look()).options[0])).toEqual(['Kim: - > Ann 1 10:00']);
     await run(`DELETE FROM clockify_time_entries`);
     const gone = await draft('Kim', 'Ann', 2, '10:00');
     await run(`UPDATE draft_sessions SET deleted_at = now() WHERE id = $1`, [gone]);
-    expect(await look()).toMatchObject({ options: [], unsolved: [{ reason: 'nobody_free' }] });
+    expect((await look()).options[0]).toMatchObject({ changes: [{ standingSessionId: expect.any(String) }], unsolved: [{ reason: 'nobody_free', goal: { booked: 1, target: 2 } }] });
   });
 
   it('Scenario 3: a double booking, and a session outside the therapist’s hours', async () => {
@@ -168,15 +181,37 @@ describe('what it recommends', () => {
     expect(await look()).toMatchObject({ options: [], unsolved: [{ reason: 'only_them', clientName: 'Kim' }] });
   });
 
-  it('Scenario 6: a client who is away, or a paused service, is left out and not made up', async () => {
-    await draft('Kim', 'Ann', 1, '10:00');
+  it('Scenario 6: a client who is away keeps the session, as cancelled, and isn’t given another; a paused service is left out', async () => {
+    await draft('Kim', 'Ann', 1, '10:00', { standing: await recurring('Kim', 'Ann', 1, '10:00') });
     await goal('Kim', 1);
     await windows('Kim', [1, 2, 3], '09:00', '17:00');
-    await run(`INSERT INTO client_time_off (client_id, reason, starts_on, ends_on) VALUES ($1, 'vacation', $2, $2)`, [id.Kim, day(1)]);
+    await away('Kim', 1);
     await draft('Lee', 'Bob', 2, '10:00');
     await run(`UPDATE client_services SET on_hold = true WHERE client_id = $1`, [id.Lee]);
     const [o] = (await look()).options;
-    expect(o!.changes.map((c) => [c.clientName, c.kind, c.why[0]!.kind])).toEqual([['Kim', 'remove', 'client_away'], ['Lee', 'remove', 'service_held']]);
+    expect(o!.changes.map((c) => [c.clientName, c.kind, c.why[0]!.kind])).toEqual([['Lee', 'remove', 'service_held']]);
+    expect(o!.unsolved).toEqual([]);
+    const kim = (await week()).sessions.find((s) => s.clientName === 'Kim')!;
+    expect(kim.warnings).toEqual([{ kind: 'client_away', reason: 'vacation', marked: true }]);
+    // The therapist is free then: somebody else can have the time.
+    await draft('Max', 'Ann', 1, '10:00');
+    expect((await week()).sessions.find((s) => s.clientName === 'Max')!.warnings).toEqual([]);
+    // The clinic can leave these out instead.
+    await run(`UPDATE clinic_settings SET mark_client_away_sessions = false`);
+    expect((await look()).options[0]!.changes.map((c) => [c.clientName, c.kind])).toContainEqual(['Kim', 'remove']);
+  });
+
+  it('Scenario 6: a session added by hand while the client is away isn’t cancelled for them, but suggested to leave out', async () => {
+    await draft('Kim', 'Ann', 1, '10:00');
+    await away('Kim', 1);
+    expect((await week()).sessions[0]!.warnings).toEqual([{ kind: 'client_away', reason: 'vacation' }]);
+    expect((await look()).options[0]!.changes.map((c) => c.kind)).toEqual(['remove']);
+  });
+
+  it('Scenario 6: told too late to cancel for free, a person decides', async () => {
+    await draft('Kim', 'Ann', 1, '10:00', { standing: await recurring('Kim', 'Ann', 1, '10:00') }); // 3 p.m. UTC
+    await away('Kim', 1, '2027-01-31T20:00:00Z');
+    expect(await look()).toMatchObject({ options: [], unsolved: [{ clientName: 'Kim', reason: 'late_notice', why: [{ kind: 'client_away', reason: 'vacation' }] }] });
   });
 
   it('Scenario 7: never makes two clients a dyad by itself', async () => {
@@ -189,13 +224,112 @@ describe('what it recommends', () => {
     expect(await look()).toMatchObject({ options: [], unsolved: [{ clientName: 'Kim' }] });
   });
 
-  it('Scenario 8: two therapists with one client at once may be on purpose: neither is moved, only a missing one replaced', async () => {
+  it('Scenario 8: supervision during an ABA session is fine: no warning, and it goes where there is one', async () => {
+    for (const s of ['Ann', 'Bob']) await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [id[s], id.aba]);
+    for (const s of ['Bob', 'Cat']) await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [id[s], id.sup]);
+    await run(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user'), ($1, $3, 'user') ON CONFLICT DO NOTHING`, [id.Kim, id.aba, id.sup]);
+    await windows('Kim', [1, 2, 3], '09:00', '17:00');
+    await draft('Kim', 'Ann', 2, '13:00', { minutes: 180, service: 'aba' });
+    await draft('Kim', 'Cat', 2, '14:00', { service: 'sup' });
+    expect((await week()).sessions.map((s) => s.warnings)).toEqual([[], []]);
+    expect((await look()).problems).toBe(0);
+    // The supervisor is away: another one, at the same time.
+    await off('Cat', 2);
+    expect(brief((await look()).options[0])).toEqual(['Kim: Cat 2 14:00 > Bob 2 14:00']);
+    // A goal for supervision is met during the ABA session, not at a time of its own.
+    await run(`DELETE FROM draft_sessions WHERE service_id = $1`, [id.sup]);
+    await run(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on) VALUES ($1, $2, 'sessions', 1, 60, '2027-01-04')`, [id.Kim, id.sup]);
+    expect(brief((await look()).options[0])).toEqual(['Kim: - > Bob 2 13:00']);
+    await run(`DELETE FROM draft_sessions`);
+    expect((await look()).unsolved).toMatchObject([{ reason: 'nothing_to_join' }]);
+    // Supervision of another therapy, or two supervisors at once, is a double booking.
+    await draft('Kim', 'Ann', 2, '13:00');
+    await draft('Kim', 'Cat', 2, '13:00', { service: 'sup' });
+    expect((await week()).sessions.every((s) => s.warnings.some((w) => w.kind === 'client_booked'))).toBe(true);
+  });
+
+  it('Scenario 8: any other two therapists at once are both left alone and listed, and only a missing one replaced', async () => {
     await draft('Kim', 'Ann', 1, '10:00', { minutes: 120 });
     await draft('Kim', 'Bob', 1, '11:00');
     await windows('Kim', [1, 2, 3], '09:00', '17:00');
     expect(await look()).toMatchObject({ problems: 2, options: [], unsolved: [{ reason: 'two_at_once' }, { reason: 'two_at_once' }] });
     await off('Bob', 1);
     expect(brief((await look()).options[0])).toEqual(['Kim: Bob 1 11:00 > Cat 1 11:00']);
+  });
+
+  it('Scenario 9: a session that only doesn’t suit the siblings is left alone, keeps its warning and is always listed', async () => {
+    const family = '11111111-1111-4111-8111-111111111111';
+    await run(`UPDATE clients SET sibling_group = $1 WHERE id = ANY($2::uuid[])`, [family, [id.Kim, id.Lee]]);
+    await draft('Kim', 'Ann', 1, '10:00');
+    await draft('Lee', 'Bob', 1, '13:00');
+    await windows('Kim', [1, 2, 3], '09:00', '17:00');
+    await windows('Lee', [1, 2, 3], '09:00', '17:00');
+    const listed = [{ clientName: 'Kim', reason: 'grouping', why: [{ kind: 'sibling_apart', names: ['Lee'] }] }, { clientName: 'Lee', reason: 'grouping', why: [{ kind: 'sibling_apart', names: ['Kim'] }] }];
+    expect(await look()).toMatchObject({ problems: 2, options: [], unsolved: listed });
+    expect((await week()).sessions.every((s) => draftToCheck(s.warnings))).toBe(true);
+    // Also next to something it does change.
+    await draft('Max', 'Cat', 2, '10:00');
+    await off('Cat', 2);
+    const [o] = (await look()).options;
+    expect(o!.changes.map((c) => c.clientName)).toEqual(['Max']);
+    expect(o!.unsolved).toMatchObject(listed);
+  });
+
+  it('Scenario 10: recurring sessions the week doesn’t have are added first, also when somebody is away', async () => {
+    await recurring('Kim', 'Ann', 1, '10:00');
+    await recurring('Lee', 'Ann', 2, '10:00');
+    const max = await recurring('Max', 'Bob', 3, '10:00');
+    await off('Ann', 1);
+    await away('Lee', 2);
+    const [o] = (await look()).options;
+    // Kim's therapist is away: somebody covers (Cat, as Bob has Max already). Lee is away: it goes in all the same, as cancelled.
+    expect(brief(o)).toEqual(['Kim: - > Cat 1 10:00', 'Lee: - > Ann 2 10:00', 'Max: - > Bob 3 10:00']);
+    expect(o!.changes.map((c) => c.notes.includes('recurring'))).toEqual([false, true, true]);
+    expect(o!.changes[2]).toMatchObject({ kind: 'add', sessionId: null, standingSessionId: max });
+    expect(o!.unsolved).toEqual([]);
+    const after = (await apply(o!)).json<DraftWeek>();
+    expect(after.sessions.every((s) => s.standingSessionId)).toBe(true);
+    expect((await look()).problems).toBe(0);
+    // Undone, it's offered again; taken off by a person, it isn't.
+    await undo();
+    expect(brief((await look()).options[0])).toEqual(brief(o));
+    await run(`UPDATE draft_sessions SET deleted_at = now(), week_id = $2 WHERE id = $1`, [await draft('Max', 'Bob', 3, '10:00', { standing: max }), id.week]);
+    expect(brief((await look()).options[0])).toHaveLength(2);
+  });
+
+  it('Scenario 10: a copied week, or a session in Clockify, isn’t doubled', async () => {
+    await recurring('Kim', 'Ann', 1, '10:00');
+    await recurring('Lee', 'Bob', 2, '10:00');
+    await recurring('Max', 'Bob', 3, '10:00');
+    await draft('Kim', 'Ann', 1, '10:00');
+    await draft('Lee', 'Bob', 2, '11:00'); // moved that week
+    await run(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash, session_status)
+       VALUES ($1, 'e2', 'p-Max', 'u-Bob', 'OT - Clinic', '2027-02-03T15:00:00Z', '2027-02-03T16:00:00Z', '{}', 'h', 'Cancellation - More than 24hr Notice')`,
+      [WS],
+    );
+    expect(await look()).toEqual({ weekStart: W, problems: 0, options: [], unsolved: [] });
+  });
+
+  it('Scenario 11: in a double booking the recurring session stays, and the other one moves', async () => {
+    const kim = await recurring('Kim', 'Ann', 1, '10:00');
+    await draft('Kim', 'Ann', 1, '10:00', { standing: kim });
+    await draft('Lee', 'Ann', 1, '10:00');
+    expect(brief((await look()).options[0])).toEqual(['Lee: Ann 1 10:00 > Bob 1 10:00']);
+    // Nowhere for the other one: both are listed, and the recurring one still stays.
+    await off('Bob', 1);
+    await off('Cat', 1);
+    expect(await look()).toMatchObject({ options: [], unsolved: expect.arrayContaining([expect.objectContaining({ clientName: 'Kim', reason: 'recurring_first' })]) });
+  });
+
+  it('Scenario 12: a session moved from its recurring time goes back when the new place doesn’t work', async () => {
+    const kim = await recurring('Kim', 'Ann', 1, '10:00');
+    await draft('Kim', 'Bob', 2, '13:00', { standing: kim });
+    expect((await look()).problems).toBe(0);
+    await off('Bob', 2);
+    const [o] = (await look()).options;
+    expect(brief(o)).toEqual(['Kim: Bob 2 13:00 > Ann 1 10:00']);
+    expect(o!.changes[0]!.notes).toContain('recurring');
   });
 
   it('leaves time off that isn’t approved to a person', async () => {
@@ -209,8 +343,8 @@ describe('what it recommends', () => {
     await draft('Kim', 'Ann', 1, '10:00');
     await off('Ann', 1);
     // Bob has a recurring session then that nobody has drafted yet.
-    await run(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 1, '10:30', 60, '2027-01-04')`, [id.Lee, id.ot, id.Bob]);
-    const [o] = (await look()).options;
+    await recurring('Lee', 'Bob', 1, '10:30');
+    const [o] = (await look({ kind: 'client', id: id.Kim })).options;
     expect(brief(o)).toEqual(['Kim: Ann 1 10:00 > Cat 1 10:00']);
     expect(o!.changes[0]!.notes).toContain('tell_family');
   });
@@ -236,7 +370,7 @@ describe('using one, and undoing it', () => {
     await goal('Max', 1);
     await windows('Max', [4], '09:00', '12:00');
     await off('Ann', 1);
-    await run(`INSERT INTO client_time_off (client_id, reason, starts_on, ends_on) VALUES ($1, 'vacation', $2, $2)`, [id.Lee, day(2)]);
+    await run(`UPDATE client_services SET on_hold = true WHERE client_id = $1`, [id.Lee]);
   }
 
   it('changes the draft only, and one undo puts it back exactly', async () => {

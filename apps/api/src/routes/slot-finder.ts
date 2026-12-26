@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { clientAvailableAt, clientAwayAt, closedAt, isAssistantService, sessionSetting, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import { clientAvailableAt, clientAwayAt, closedAt, goTogether, sessionSetting, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -120,7 +120,6 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     if (client) {
       const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
       const windows = await loadClientAvailability(db, [client.id]);
-      const searchAssist = isAssistantService(service.name, rules);
       clientNotes = {
         id: client.id,
         name: client.name,
@@ -136,7 +135,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
               b.d === d &&
               b.workspace_id === client!.workspace_id &&
               b.clockify_project_id === client!.clockify_project_id &&
-              isAssistantService(b.task_name, rules) === searchAssist,
+              !goTogether(b.task_name, service.name, rules),
           ),
         ),
       };

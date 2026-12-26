@@ -1058,7 +1058,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'save_client_time_off',
     title: 'Add or change a client’s time off',
     description:
-      'Records days a client is away, so no new sessions are planned then. To change one, send its timeOffId from client_schedule and only what changes. For part of one day send start and end; null for both makes it the whole day. Show the person the dates and get their yes first. Sessions already booked or drafted then stay as they are, are flagged in VitalHIS and are counted in warnings: tell the person, and ask before cancelling any. It can’t be removed here.',
+      'Records days a client is away. To change one, send its timeOffId from client_schedule and only what changes. For part of one day send start and end; null for both makes it the whole day. Show the person the dates and get their yes first. Recurring sessions not made yet still go on the schedule, cancelled by the client when they said so in time. Sessions already booked then stay as they are, are flagged in VitalHIS and are counted in warnings: tell the person, and ask before cancelling any (change_session). It can’t be removed here.',
     needs: PLAN,
     readOnly: false,
     input: z.object({

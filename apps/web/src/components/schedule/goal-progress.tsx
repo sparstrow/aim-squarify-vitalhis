@@ -13,6 +13,7 @@ import {
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
 import { api } from '@/lib/api';
+import { counted } from '@/lib/calendar';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 
@@ -42,7 +43,7 @@ export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessio
     const out = new Map<string, ClientGoalProgress[]>();
     if (!goals) return out;
     const minutes = new Map<string, number[]>();
-    for (const s of sessions ?? []) {
+    for (const s of counted(sessions ?? [])) {
       if (!s.clientId || !s.serviceName || !s.endAt) continue;
       const key = `${s.clientId}:${serviceKey(s.serviceName)}`;
       const m = Math.round((new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 60_000);

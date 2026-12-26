@@ -27,6 +27,7 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { buildWorkbook, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -177,6 +178,7 @@ export async function roomOccupancy(
     `SELECT e.start_at, e.end_at, e.room, e.clockify_user_id AS staff, e.clockify_project_id AS client
        FROM clockify_time_entries e
       WHERE ${SESSION_WHERE}
+        AND NOT ${cancelledSql('e', await loadNameRules(db))}
         AND e.id <> $2
         AND e.room IS NOT NULL
         AND lower(regexp_replace(btrim(e.location), '[[:space:]]+', ' ', 'g')) = $3
@@ -563,7 +565,7 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
       `SELECT e.start_at, e.end_at, to_char((e.start_at AT TIME ZONE $4)::date, 'YYYY-MM-DD') AS day,
               e.location, e.room, e.clockify_user_id AS staff, e.clockify_project_id AS client
          FROM clockify_time_entries e
-        WHERE ${SESSION_WHERE}
+        WHERE ${SESSION_WHERE} AND NOT ${cancelledSql('e', await loadNameRules(db))}
           AND e.location IS NOT NULL
           AND e.start_at >= ($2::date)::timestamp AT TIME ZONE $4
           AND e.start_at < ($3::date + 1)::timestamp AT TIME ZONE $4`,
