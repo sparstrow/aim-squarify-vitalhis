@@ -78,6 +78,10 @@ export const SCHEDULE_HELP = {
     body: 'Days, or part of one day, the family says the client is away. New drafts leave out the sessions that fall then, the week views show the client as Away, and a goal that week reads Away instead of short.',
     note: 'Booking or adding a draft session then still works, with a warning, so a make-up can be booked. Past time off isn’t listed.',
   },
+  sessionLength: {
+    title: 'Start, end and length',
+    body: 'These move together. Type the length in hours and minutes and the end moves; change the start and the length stays; change the end and the length follows. Times go in steps of 5 minutes, up to 12 hours, and the session must end by midnight.',
+  },
   sessionShape: {
     title: 'Session shape',
     body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',

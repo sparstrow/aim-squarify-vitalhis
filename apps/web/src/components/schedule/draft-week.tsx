@@ -7,11 +7,9 @@ import {
   CLIENT_AWAY_REASON_LABELS,
   DRAFT_SOURCES,
   DRAFT_SOURCE_LABELS,
-  GOAL_SESSION_LENGTHS,
   draftSessionCreateSchema,
   draftToCheck,
   draftSessionUpdateSchema,
-  minutesText,
   publishErrorText,
   weekDates,
   type CalendarSession,
@@ -46,11 +44,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { Combobox } from '@/components/appointment-panel';
+import { Combobox, durationTo, endTimeOf } from '@/components/appointment-panel';
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
+import { DurationField } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
 import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
@@ -681,7 +680,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   const [staffId, setStaffId] = useState(s?.staffId ?? state.defaults?.staffId ?? '');
   const [date, setDate] = useState(s?.date ?? (state.defaults?.date && dates.includes(state.defaults.date) ? state.defaults.date : dates[0]!));
   const [start, setStart] = useState(s?.start ?? state.defaults?.start ?? '09:00');
-  const [minutes, setMinutes] = useState(String(s?.minutes ?? 60));
+  const [minutes, setMinutes] = useState<number | null>(s?.minutes ?? 60);
   const [location, setLocation] = useState(s?.location ?? '');
   const [room, setRoom] = useState(s?.room ?? '');
   const [scope, setScope] = useState<DraftScope>('week');
@@ -704,9 +703,6 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
       ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [], serviceDates: [] }]
       : data.staff
     : [];
-  const lengths = [
-    ...new Set([...GOAL_SESSION_LENGTHS, ...(s ? [s.minutes] : []), ...(data?.goals.flatMap((g) => (g.sessionMinutes ? [g.sessionMinutes] : [])) ?? [])]),
-  ].sort((a, b) => a - b);
 
   // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
   const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, [], rules), staff.find((x) => x.id === staffId)?.workSettings);
@@ -719,12 +715,13 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   const showOffer = liveOffer && !s?.warnings.some((w) => w.kind === 'service_not_offered' && serviceId === s.serviceId && staffId === s.staffId && date === s.date);
   const showSetting = liveSetting && !s?.warnings.some((w) => w.kind === 'wrong_setting' && w.setting === liveSetting && serviceId === s.serviceId && staffId === s.staffId);
 
-  const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };
+  const fields = { serviceId, staffId, date, start, minutes: minutes ?? 0, location: location.trim() || null, room: room.trim() || null };
   const check = s ? draftSessionUpdateSchema.safeParse({ ...fields, scope }) : draftSessionCreateSchema.safeParse({ clientId, ...fields });
   const issue = !check.success ? check.error.issues.find((i) => i.path[0] === 'minutes' || i.path[0] === 'start' || i.path[0] === 'room')?.message : undefined;
+  const lengthBad = !check.success && check.error.issues.some((i) => i.path[0] === 'minutes');
 
   const begin = /^\d\d:\d\d$/.test(start) ? new Date(`${date}T${start}:00`) : null;
-  const end = begin && Number(minutes) > 0 ? new Date(begin.getTime() + Number(minutes) * 60_000) : null;
+  const end = begin && minutes ? new Date(begin.getTime() + minutes * 60_000) : null;
 
   const done = (next: DraftWeek, message: string) => {
     queryClient.setQueryData(draftWeekKey(weekStart), next);
@@ -826,7 +823,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 onChange={(id) => {
                   setServiceId(id);
                   const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
-                  if (!s && agreed) setMinutes(String(agreed));
+                  if (!s && agreed) setMinutes(agreed);
                 }}
               />
             </div>
@@ -877,8 +874,8 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <div className="col-span-2 space-y-2 md:col-span-3">
                 <Label htmlFor={`${ids}-day`}>Day</Label>
                 <Select value={date} onValueChange={setDate}>
                   <SelectTrigger id={`${ids}-day`} className="w-full">
@@ -894,7 +891,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor={`${ids}-start`}>Start</Label>
+                <Label htmlFor={`${ids}-start`} className="min-h-6">Start</Label>
                 <TimeField
                   id={`${ids}-start`}
                   stepMinutes={5}
@@ -904,20 +901,33 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                   aria-describedby={issue ? `${ids}-time-error` : undefined}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${ids}-length`}>Length</Label>
-                <Select value={minutes} onValueChange={setMinutes}>
-                  <SelectTrigger id={`${ids}-length`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {lengths.map((m) => (
-                      <SelectItem key={m} value={String(m)}>
-                        {minutesText(m)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor={`${ids}-end`} className="min-h-6">End</Label>
+                <TimeField
+                  id={`${ids}-end`}
+                  stepMinutes={5}
+                  value={endTimeOf(start, minutes)}
+                  disabled={!start}
+                  onChange={(v) => {
+                    const next = durationTo(start, v);
+                    if (next !== null) setMinutes(next);
+                  }}
+                  aria-invalid={lengthBad || undefined}
+                  aria-describedby={lengthBad ? `${ids}-time-error` : undefined}
+                />
+              </div>
+              <div className="min-w-0 space-y-2 max-md:col-span-2">
+                <HelpTarget help={SCHEDULE_HELP.sessionLength} label="Start, end and length">
+                  <Label htmlFor={`${ids}-length`}>Length</Label>
+                </HelpTarget>
+                <DurationField
+                  id={`${ids}-length`}
+                  label="Length"
+                  value={minutes}
+                  onChange={setMinutes}
+                  aria-invalid={lengthBad}
+                  aria-describedby={lengthBad ? `${ids}-time-error` : undefined}
+                />
               </div>
             </div>
             {issue && (

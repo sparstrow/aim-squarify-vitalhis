@@ -256,6 +256,36 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'session-length',
+    area: 'Scheduling',
+    title: 'Set a session’s start, end and duration',
+    summary: 'Type how long a session lasts in hours and minutes, and the end time follows. Start, end and duration always agree, so you only fill in the two you know.',
+    who: 'Owners, admins and schedulers',
+    steps: [
+      {
+        text: 'Open New session, or open a session and click Edit. Type the Start time, then the Duration: hours in the first box, minutes in the second. The End moves by itself.',
+        shot: { src: 'duration-booking.png', caption: 'Starts at 9:30, lasts 1 h 20 min: the end is filled in.' },
+      },
+      {
+        text: 'Know the end instead? Type the End and the Duration follows. Change the Start later and the Duration stays the same, so the End moves with it.',
+      },
+      {
+        text: 'Recurring sessions and draft sessions work the same way; there the box is called Length.',
+        shot: { src: 'duration-recurring.png', caption: 'A recurring session: day, start, end and length.' },
+      },
+      {
+        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Type it when the family agreed on one, or leave it empty when any length is fine.',
+        shot: { src: 'duration-goal.png', caption: 'A weekly goal of 9 h, in 3 h sessions.' },
+      },
+    ],
+    situations: [
+      { when: 'You type 90 minutes', shows: 'It becomes 1 h 30 min when you leave the box. The up and down arrow keys add or take away an hour, or 5 minutes.' },
+      { when: 'The duration is empty or zero', shows: 'The box turns red with “Enter how long it lasts”, and you can’t book or save until it’s filled in.' },
+      { when: 'The end is before the start', shows: 'In New session and Edit it means the next day, and “Next day” shows under the End. A recurring or draft session must end by midnight and says so.' },
+      { when: 'A recurring or draft session, or a weekly goal', shows: 'Lengths go in whole 5 minutes, up to 12 hours. Anything else shows what to change.' },
+    ],
+  },
+  {
     id: 'service-locations',
     area: 'Clients',
     title: 'Set a different location for each service',
@@ -890,7 +920,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'standing-pane.png', caption: 'A session that still needs a therapist assistant.' },
       },
       {
-        text: 'Click New recurring session, pick the client, then the service, therapist, day, time and place, and click Add recurring session. Nothing is booked in Clockify.',
+        text: 'Click New recurring session, pick the client, then the service, therapist, day, start, length (hours and minutes) and place, and click Add recurring session. Nothing is booked in Clockify.',
         shot: { src: 'standing-new.png', caption: 'A new weekly session for a client.' },
       },
       {

@@ -6,7 +6,6 @@ import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-re
 import { toast } from 'sonner';
 import {
   CLIENT_AWAY_REASON_LABELS,
-  GOAL_SESSION_LENGTHS,
   NEEDS_ASSISTANT_TEXT,
   isAssistantService,
   notOfferedText,
@@ -38,11 +37,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Combobox } from '@/components/appointment-panel';
+import { Combobox, durationTo, endTimeOf } from '@/components/appointment-panel';
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
+import { DurationField } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
@@ -324,7 +324,7 @@ export function StandingForm({
   const [staffId, setStaffId] = useState(standing?.staffId ?? '');
   const [weekday, setWeekday] = useState(String(standing?.weekday ?? 1));
   const [start, setStart] = useState(standing?.start ?? '09:00');
-  const [minutes, setMinutes] = useState(String(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60));
+  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60);
   /** Where the client has a service (locations per service). */
   const usualFor = (id: string) => {
     const { enabled, services: set, options } = schedule.serviceLocations;
@@ -341,7 +341,7 @@ export function StandingForm({
     staffId,
     weekday: Number(weekday),
     start,
-    minutes: Number(minutes),
+    minutes: minutes ?? 0,
     location: location.trim() || null,
     room: room.trim() || null,
     startsOn,
@@ -360,10 +360,10 @@ export function StandingForm({
   const onDay = day ? format(day, 'yyyy-MM-dd') : today;
   const first =
     day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
-  const firstEnd = first && Number(minutes) > 0 ? new Date(first.getTime() + Number(minutes) * 60_000) : null;
+  const firstEnd = first && minutes ? new Date(first.getTime() + minutes * 60_000) : null;
   const ignoreBlocked = useCallback(() => {}, []);
   const moving =
-    !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || Number(minutes) !== standing.minutes);
+    !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || minutes !== standing.minutes);
 
   const canTouchMade = useCanTouchMade('update');
   const madePrompt = useMadePrompt(onDone);
@@ -389,13 +389,6 @@ export function StandingForm({
     e.preventDefault();
     if (check.success && !save.isPending) save.mutate();
   };
-  const lengths = [
-    ...new Set([
-      ...GOAL_SESSION_LENGTHS,
-      ...(standing ? [standing.minutes] : []),
-      ...schedule.goals.flatMap((g) => (g.sessionMinutes ? [g.sessionMinutes] : [])),
-    ]),
-  ].sort((a, b) => a - b);
   const notBookable = staff.filter((s) => s.bookingStatus === 'not_bookable');
   // Clients to avoid: can't be picked (the server refuses); one already on this row stays.
   const avoid = new Map<string, string>();
@@ -431,7 +424,7 @@ export function StandingForm({
               }
               // A new one takes the agreed session length of that service's current goal.
               const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
-              if (!standing && agreed) setMinutes(String(agreed));
+              if (!standing && agreed) setMinutes(agreed);
             }}
           />
         </div>
@@ -465,7 +458,7 @@ export function StandingForm({
         </div>
 
         <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
-          <div className="min-w-0 space-y-2 max-md:col-span-2">
+          <div className="col-span-3 min-w-0 space-y-2 max-md:col-span-2">
             <Label htmlFor={`${ids}-day`}>Day</Label>
             <Select value={weekday} onValueChange={setWeekday}>
               <SelectTrigger id={`${ids}-day`} className="w-full">
@@ -481,7 +474,7 @@ export function StandingForm({
             </Select>
           </div>
           <div className="min-w-0 space-y-2">
-            <Label htmlFor={`${ids}-start`}>Start</Label>
+            <Label htmlFor={`${ids}-start`} className="min-h-6">Start</Label>
             <TimeField
               id={`${ids}-start`}
               stepMinutes={5}
@@ -492,19 +485,32 @@ export function StandingForm({
             />
           </div>
           <div className="min-w-0 space-y-2">
-            <Label htmlFor={`${ids}-length`}>Length</Label>
-            <Select value={minutes} onValueChange={setMinutes}>
-              <SelectTrigger id={`${ids}-length`} className="w-full" aria-invalid={!!lengthBad || undefined}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {lengths.map((m) => (
-                  <SelectItem key={m} value={String(m)}>
-                    {minutesText(m)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor={`${ids}-end`} className="min-h-6">End</Label>
+            <TimeField
+              id={`${ids}-end`}
+              stepMinutes={5}
+              value={endTimeOf(start, minutes)}
+              disabled={!start}
+              onChange={(v) => {
+                const next = durationTo(start, v);
+                if (next !== null) setMinutes(next);
+              }}
+              aria-invalid={!!lengthBad || undefined}
+              aria-describedby={lengthBad ? `${ids}-time-error` : undefined}
+            />
+          </div>
+          <div className="min-w-0 space-y-2 max-md:col-span-2">
+            <HelpTarget help={SCHEDULE_HELP.sessionLength} label="Start, end and length">
+              <Label htmlFor={`${ids}-length`}>Length</Label>
+            </HelpTarget>
+            <DurationField
+              id={`${ids}-length`}
+              label="Length"
+              value={minutes}
+              onChange={setMinutes}
+              aria-invalid={!!lengthBad}
+              aria-describedby={lengthBad ? `${ids}-time-error` : undefined}
+            />
           </div>
         </div>
         {(startBad || lengthBad) && (

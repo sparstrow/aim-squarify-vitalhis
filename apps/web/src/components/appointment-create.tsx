@@ -43,8 +43,9 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { DurationField, sessionMinutes } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
-import { Combobox, TagPicker, durationChoices, durationTo, hhmmOf } from '@/components/appointment-panel';
+import { Combobox, TagPicker, durationTo, hhmmOf } from '@/components/appointment-panel';
 import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
@@ -91,7 +92,8 @@ interface Form {
   serviceId: string | null;
   date: string;
   startTime: string;
-  durationMinutes: number;
+  /** Null while blank. */
+  durationMinutes: number | null;
   repeat: boolean;
   weekdays: number[];
   endMode: 'never' | 'count' | 'date';
@@ -258,9 +260,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const later = form.repeat && (form.endMode === 'never' || series.length > all.length);
   const tooMany = all.length > APPOINTMENT_CREATE_MAX;
   const unskippedStarts = all.slice(0, APPOINTMENT_CREATE_MAX).filter((d) => !skipped.has(key(d)));
-  const checkedSessions = unskippedStarts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + form.durationMinutes * 60_000).toISOString() }));
+  const minutes = sessionMinutes(form.durationMinutes);
+  const checkedSessions = minutes === null ? [] : unskippedStarts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + minutes * 60_000).toISOString() }));
   const first = all[0] ?? null;
-  const firstEnd = first ? new Date(first.getTime() + form.durationMinutes * 60_000) : null;
+  const firstEnd = first && minutes !== null ? new Date(first.getTime() + minutes * 60_000) : null;
 
   const location = form.location.trim() || null;
   // Clinic, In-home, Online… from the service and tags: checked against where the therapist works.
@@ -301,8 +304,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   };
   const serviceRateCents = needsAssistant ? rateFor(serviceName) : null;
   const assistantRateCents = needsAssistant ? rateFor(assistantTask?.name ?? rules.assistantService) : null;
-  const serviceChargeCents = serviceRateCents !== null ? Math.round((serviceRateCents * form.durationMinutes) / 60) : null;
-  const assistantChargeCents = assistantRateCents !== null ? Math.round((assistantRateCents * form.durationMinutes) / 60) : null;
+  const serviceChargeCents = serviceRateCents !== null && minutes !== null ? Math.round((serviceRateCents * minutes) / 60) : null;
+  const assistantChargeCents = assistantRateCents !== null && minutes !== null ? Math.round((assistantRateCents * minutes) / 60) : null;
 
   const check = useQuery({
     queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, serviceName, checkedSessions],
@@ -707,7 +710,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               {(serviceChargeCents !== null || assistantChargeCents !== null) && (
                 <div className="rounded-md border bg-background/80 px-2.5 py-2 text-xs tabular-nums">
                   <p className="mb-1 text-[11px] font-medium text-muted-foreground">
-                    Estimated charges per session ({formatDuration(form.durationMinutes * 60)})
+                    Estimated charges per session ({formatDuration(minutes === null ? null : minutes * 60)})
                   </p>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-muted-foreground">{serviceName}</span>
@@ -766,11 +769,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
 
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-start`}>Start</Label>
+              <Label htmlFor={`${ids}-start`} className="min-h-6">Start</Label>
               <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-end`}>End</Label>
+              <Label htmlFor={`${ids}-end`} className="min-h-6">End</Label>
               <TimeField
                 id={`${ids}-end`}
                 stepMinutes={1}
@@ -788,18 +791,20 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
                 <Label htmlFor={`${ids}-duration`}>Duration</Label>
               </HelpTarget>
-              <Select value={String(form.durationMinutes)} onValueChange={(v) => set({ durationMinutes: Number(v) })} disabled={locked}>
-                <SelectTrigger id={`${ids}-duration`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {durationChoices(form.durationMinutes).map((m) => (
-                    <SelectItem key={m} value={String(m)}>
-                      {formatDuration(m * 60)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DurationField
+                id={`${ids}-duration`}
+                label="Duration"
+                value={form.durationMinutes}
+                onChange={(durationMinutes) => set({ durationMinutes })}
+                disabled={locked}
+                aria-invalid={minutes === null}
+                aria-describedby={minutes === null ? `${ids}-duration-error` : undefined}
+              />
+              {minutes === null && (
+                <p id={`${ids}-duration-error`} className="text-xs text-destructive">
+                  {form.durationMinutes ? 'At most 24 hours' : 'Enter how long it lasts'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -900,10 +905,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         </fieldset>
 
         {/* Every session it will book, with what we know about the therapist (and assistant) then; after saving, what happened to each. */}
-        {(form.staffId || assistantChecks.size > 0) && all.length > 0 && (form.repeat || bookingOutcome || checks.size > 0 || assistantChecks.size > 0) && (
+        {minutes !== null && (form.staffId || assistantChecks.size > 0) && all.length > 0 && (form.repeat || bookingOutcome || checks.size > 0 || assistantChecks.size > 0) && (
           <SessionList
             starts={all.slice(0, APPOINTMENT_CREATE_MAX)}
-            durationMinutes={form.durationMinutes}
+            durationMinutes={minutes}
             skipped={skipped}
             onToggle={
               locked || !form.repeat
@@ -1016,6 +1021,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   ? `At most ${APPOINTMENT_CREATE_MAX} sessions at once`
                   : singleClosed
                     ? `The clinic is closed then: ${singleClosed}.`
+                    : minutes === null
+                      ? 'Check the duration'
                     : !sessions.length
                       ? closedStarts.size > 0
                         ? 'The clinic is closed on every date'

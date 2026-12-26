@@ -187,6 +187,7 @@ describe('standing weekly sessions', () => {
     expect((await post(row({ staffId: '00000000-0000-4000-8000-000000000000' }))).statusCode).toBe(400);
     expect((await post(row({ location: null, room: 'Room 1' }))).statusCode).toBe(400);
     expect((await post(row({ start: '23:30', minutes: 60 }))).statusCode).toBe(400);
+    for (const minutes of [0, 47, 725]) expect((await post(row({ minutes }))).statusCode).toBe(400);
     expect((await post(row({ start: '09:07' }))).statusCode).toBe(400);
   });
 
