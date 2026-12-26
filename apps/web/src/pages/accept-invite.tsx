@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { LogoMark } from '@/components/logo';
 import { api, ApiRequestError } from '@/lib/api';
 import { forgetEverything, sessionQuery } from '@/lib/session';
+import { announceSessionChange } from '@/lib/return-to';
 import { useTabTitle } from '@/lib/tab-title';
 
 /**
@@ -66,6 +67,7 @@ export function AcceptInvitePage() {
       setConfirm('');
       forgetEverything(queryClient);
       queryClient.setQueryData(sessionQuery.queryKey, session);
+      announceSessionChange();
       await navigate({ to: '/' });
     },
   });

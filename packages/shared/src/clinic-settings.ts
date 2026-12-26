@@ -12,6 +12,13 @@ export const REGULAR_WEEKS_OF = 4;
 /** Most accounts the group program list can hold. */
 export const GROUP_ACCOUNTS_MAX = 20;
 
+/** Minutes without activity before someone is signed out: the default, and the least and most allowed. 0 = off. */
+export const DEFAULT_IDLE_SIGN_OUT = 15;
+export const IDLE_SIGN_OUT_MIN = 15;
+export const IDLE_SIGN_OUT_MAX = 720;
+/** What the Settings page offers. */
+export const IDLE_SIGN_OUT_CHOICES = [15, 30, 60, 120, 240, 480, 720] as const;
+
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
   /** "Where they work": the staff profile card and its setting checks in booking, calendars and drafts. */
@@ -71,6 +78,14 @@ export const clinicSettingsSchema = z.object({
     .array(z.string().uuid())
     .max(GROUP_ACCOUNTS_MAX)
     .refine((ids) => new Set(ids).size === ids.length, { message: 'The same account is listed twice' }),
+  /**
+   * Minutes without activity before everyone's sign-in ends (automatic logoff). 0 = off: no time limit, so
+   * the server's longest sign-in (SESSION_MAX_HOURS) doesn't apply either. Closing the browser still ends it.
+   */
+  idleSignOutMinutes: z
+    .number()
+    .int()
+    .refine((n) => n === 0 || (n >= IDLE_SIGN_OUT_MIN && n <= IDLE_SIGN_OUT_MAX), { message: `Pick ${IDLE_SIGN_OUT_MIN} to ${IDLE_SIGN_OUT_MAX} minutes, or 0 for off` }),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
   /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */

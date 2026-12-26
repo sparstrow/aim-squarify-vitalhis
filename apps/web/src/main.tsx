@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/lib/theme';
 import { setUnauthorizedHandler } from '@/lib/api';
+import { leaveForSignIn } from '@/lib/return-to';
 import { makeRouter } from './router';
 import './index.css';
 
@@ -16,8 +17,7 @@ const router = makeRouter(queryClient);
 // The server ended the session (timeout, revoked): drop all cached data so no
 // PHI stays in memory, and go to sign-in.
 setUnauthorizedHandler(() => {
-  queryClient.clear();
-  void router.navigate({ to: '/login', search: { reason: 'expired' } });
+  void leaveForSignIn(router, queryClient, 'expired');
 });
 
 createRoot(document.getElementById('root')!).render(

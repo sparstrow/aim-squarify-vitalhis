@@ -4,8 +4,18 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles, sign-in security, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
+  },
+  signIn: {
+    title: 'Sign-in security',
+    body: 'How long a sign-in lasts when nobody is using it. It protects client information on a computer someone has walked away from.',
+    note: 'Owners and admins can change it, for everyone at once. Every change is in the audit log.',
+  },
+  idleSignOut: {
+    title: 'Sign out after inactivity',
+    body: 'After this long without moving the mouse, typing or touching the screen, everyone is signed out. They get a warning one minute before. Activity in one tab counts for all the tabs open in that browser.',
+    note: 'With a time set, a sign-in also ends after 12 hours. Off: there is no time limit, and only signing out or closing the browser ends it.',
   },
   page: {
     title: 'Scheduling rules',

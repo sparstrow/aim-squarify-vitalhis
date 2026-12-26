@@ -30,6 +30,7 @@ import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
 import { GroupAccountsCard } from '@/components/settings/group-accounts-card';
 import { HolidaysCard } from '@/components/settings/holidays-card';
+import { IdleSignOutCard } from '@/components/settings/idle-sign-out-card';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import type { HelpEntry } from '@/components/help/types';
@@ -436,6 +437,20 @@ export function CancellationsSettingsPage() {
         help={SETTINGS_HELP.cancellations}
       />
       <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling) => save.mutate({ statusBilling })} />
+    </div>
+  );
+}
+
+/** Settings → Organization → Sign-in security. */
+export function SignInSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Sign-in security" description="When the app signs people out on its own, for everyone in the clinic." help={SETTINGS_HELP.signIn} />
+      <IdleSignOutCard settings={settings} disabled={save.isPending} onSave={(idleSignOutMinutes) => save.mutate({ idleSignOutMinutes })} />
     </div>
   );
 }
