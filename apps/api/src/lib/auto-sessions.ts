@@ -1,6 +1,7 @@
 import {
   closedAt,
   draftToCheck,
+  type DraftPerson,
   type DraftSource,
   type PublishError,
   type WeekStatus,
@@ -69,6 +70,9 @@ export async function editableWeek(q: DbClient, weekStart: string, allowed: read
   }
   return week;
 }
+
+/** For the audit log: whose part of the week it was. */
+const personMeta = (p: DraftPerson | undefined) => (p ? { [p.kind === 'client' ? 'clientId' : 'staffId']: p.id } : {});
 
 /** The type of an entry (`ty`) and the therapist it covered for when they still work here (`cv`). */
 const typeJoin = (e: string, rules: NameRules) => `CROSS JOIN LATERAL (SELECT CASE WHEN ${e}.id IS NOT NULL THEN ${sessionTypeSql(e, rules)} END AS type, CASE WHEN ${e}.id IS NOT NULL THEN ${coveredStaffSql(e)} END AS covered) ty
@@ -153,13 +157,14 @@ export interface FillCounts {
  * `recordLinked` (the job): a candidate already in Clockify is kept as a published row linked to that
  * session, so the job remembers it: if the session is later deleted or cancelled in Clockify, the next
  * run doesn't make it again. Without it (a person's New draft) it's only left out, as before.
+ * `person`: only that client's, or that therapist's, sessions.
  */
 export async function fillWeek(
   tx: DbClient,
   config: Config,
   week: { id: string; weekStart: string },
   source: Exclude<DraftSource, 'empty'>,
-  opts: { copyFrom?: string | null; userId: string | null; topUp?: boolean; recordLinked?: boolean },
+  opts: { copyFrom?: string | null; userId: string | null; topUp?: boolean; recordLinked?: boolean; person?: DraftPerson },
 ): Promise<FillCounts> {
   const rules = await loadNameRules(tx);
   const closedDays = await loadClosedDays(tx, week.weekStart, addDaysIso(week.weekStart, 6));
@@ -169,6 +174,10 @@ export async function fillWeek(
   const only = [
     `NOT EXISTS (SELECT 1 FROM draft_sessions l WHERE l.week_id IS NULL AND l.standing_session_id = cand.standing_session_id AND l.on_date BETWEEN $1::date AND $1::date + 6)`,
   ];
+  if (opts.person) {
+    params.push(opts.person.id);
+    only.push(`cand.${opts.person.kind === 'client' ? 'client_id' : 'staff_id'} = $${params.length}::uuid`);
+  }
   if (opts.topUp) {
     params.push(week.id);
     // A standing session falls on one day a week, so one row of it in the week (of any state) is enough.
@@ -298,7 +307,7 @@ export async function fillWeek(
 export async function createDraftWeek(
   tx: DbClient,
   config: Config,
-  input: { weekStart: string; source: DraftSource; copyFrom?: string | null },
+  input: { weekStart: string; source: DraftSource; copyFrom?: string | null; person?: DraftPerson },
   ctx: AuditCtx,
   opts: { madeByJob?: boolean } = {},
 ): Promise<{ weekId: string } & FillCounts> {
@@ -316,7 +325,7 @@ export async function createDraftWeek(
   const counts: FillCounts =
     input.source === 'empty'
       ? { created: 0, linked: 0, away: 0, closed: 0, oneOff: 0, givenBack: 0 }
-      : await fillWeek(tx, config, { id: weekId, weekStart: input.weekStart }, input.source, { copyFrom: input.copyFrom, userId, recordLinked: opts.madeByJob ?? false });
+      : await fillWeek(tx, config, { id: weekId, weekStart: input.weekStart }, input.source, { copyFrom: input.copyFrom, userId, recordLinked: opts.madeByJob ?? false, person: input.person });
   await writeAudit(tx, {
     ...ctx,
     action: 'schedule.week_created',
@@ -327,6 +336,7 @@ export async function createDraftWeek(
       weekStart: input.weekStart,
       source: input.source,
       ...(input.copyFrom ? { copyFrom: input.copyFrom } : {}),
+      ...personMeta(input.person),
       sessions: counts.created,
       linked: counts.linked,
       away: counts.away,
@@ -346,9 +356,9 @@ export async function topUpWeek(
   week: { id: string; weekStart: string },
   ctx: AuditCtx,
   via: 'job' | null,
-  opts: { recordLinked?: boolean } = {},
+  opts: { recordLinked?: boolean; person?: DraftPerson } = {},
 ): Promise<FillCounts> {
-  const counts = await fillWeek(tx, config, week, 'standing', { userId: ctx.actorUserId ?? null, topUp: true, recordLinked: opts.recordLinked });
+  const counts = await fillWeek(tx, config, week, 'standing', { userId: ctx.actorUserId ?? null, topUp: true, recordLinked: opts.recordLinked, person: opts.person });
   if (counts.created > 0) {
     await writeAudit(tx, {
       ...ctx,
@@ -356,7 +366,7 @@ export async function topUpWeek(
       outcome: 'success',
       entityType: 'schedule_weeks',
       entityId: week.id,
-      metadata: { weekStart: week.weekStart, added: counts.created, linked: counts.linked, away: counts.away, closed: counts.closed, ...(via ? { via } : {}) },
+      metadata: { weekStart: week.weekStart, added: counts.created, linked: counts.linked, away: counts.away, closed: counts.closed, ...personMeta(opts.person), ...(via ? { via } : {}) },
     });
   }
   return counts;
@@ -397,6 +407,8 @@ export interface PublishOutcome {
  * a session already in Clockify with the same therapist, client and times is matched instead of created
  * again. A retry creates only what's still missing. Warnings don't stop it. One publish at a time per
  * week (`409 publish_running`). The week becomes published when anything was created or matched.
+ * `person`: only that client's, or that therapist's, sessions. The week keeps its status, so the others
+ * can still be planned, until nothing is left to publish.
  */
 export async function publishWeek(
   db: Db,
@@ -404,7 +416,7 @@ export async function publishWeek(
   api: ClockifyClient,
   weekStart: string,
   ctx: AuditCtx,
-  opts: { allowed: readonly WeekStatus[]; via?: 'job' },
+  opts: { allowed: readonly WeekStatus[]; via?: 'job'; person?: DraftPerson },
 ): Promise<PublishOutcome & { weekId: string }> {
   const userId = ctx.actorUserId ?? null;
   const week = await withTransaction(db, async (tx) => {
@@ -436,8 +448,9 @@ export async function publishWeek(
          JOIN clients c ON c.id = d.client_id
          JOIN services sv ON sv.id = d.service_id
         WHERE d.week_id = $1 AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL
+          AND ($3::uuid IS NULL OR d.client_id = $3) AND ($4::uuid IS NULL OR d.staff_id = $4)
         ORDER BY d.on_date, d.start_time, d.id`,
-      [week.id, config.timeZone],
+      [week.id, config.timeZone, opts.person?.kind === 'client' ? opts.person.id : null, opts.person?.kind === 'staff' ? opts.person.id : null],
     );
 
     // Clockify's lists, once per workspace / project for this publish.
@@ -589,7 +602,8 @@ export async function publishWeek(
 
   const failed = [...errors.values()].reduce((a, b) => a + b, 0);
   await withTransaction(db, async (tx) => {
-    if (week.status !== 'published' && created + matched > 0) {
+    const unfinished = opts.person && (await tx.query(`SELECT 1 FROM draft_sessions WHERE week_id = $1 AND deleted_at IS NULL AND clockify_entry_id IS NULL LIMIT 1`, [week.id])).rowCount;
+    if (week.status !== 'published' && created + matched > 0 && !unfinished) {
       await tx.query(`UPDATE schedule_weeks SET status = 'published', published_by = $2, published_at = now(), updated_by = $2 WHERE id = $1`, [week.id, userId]);
     }
     await writeAudit(tx, {
@@ -598,7 +612,7 @@ export async function publishWeek(
       outcome: created + matched > 0 || failed === 0 ? 'success' : 'failure',
       entityType: 'schedule_weeks',
       entityId: week.id,
-      metadata: { weekStart, created, matched, failed, ...(markedOff ? { timeOff: markedOff } : {}), ...(opts.via ? { via: opts.via } : {}) },
+      metadata: { weekStart, created, matched, failed, ...personMeta(opts.person), ...(markedOff ? { timeOff: markedOff } : {}), ...(opts.via ? { via: opts.via } : {}) },
     });
   });
   return { weekId: week.id, created, matched, failed, errors };

@@ -3,11 +3,13 @@ import { z } from 'zod';
 import {
   DRAFT_SCOPES,
   draftToCheck,
+  draftScopeOfPeopleSchema,
   draftSessionCreateSchema,
   draftSessionUpdateSchema,
   draftWeekCreateSchema,
   weekDates,
   weekStartSchema,
+  type DraftPerson,
   type DraftSession,
   type DraftWeek,
   type DraftWarning,
@@ -29,7 +31,7 @@ import type { Jobs } from '../jobs/index.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
-import { createDraftWeek, editableWeek, findWeek, publishWeek, type WeekRow } from '../lib/auto-sessions.ts';
+import { createDraftWeek, editableWeek, findWeek, publishWeek, topUpWeek, type WeekRow } from '../lib/auto-sessions.ts';
 
 /**
  * Scheduling assistant step 5: draft weeks. A week (Monday–Sunday) is planned here before it goes to
@@ -197,6 +199,13 @@ export async function draftWeekRoutes(
     if (!weekDates(weekStart).includes(date)) throw new HttpError(400, 'date_outside_week', 'Pick a day in this week.');
   };
 
+  /** The one person asked for must be in this clinic. */
+  async function checkPerson(tx: DbClient, person: DraftPerson | undefined) {
+    if (!person) return;
+    const { rowCount } = await tx.query(`SELECT 1 FROM ${person.kind === 'client' ? 'clients' : 'staff'} WHERE id = $1 AND workspace_id = ANY($2::text[]) AND deleted_at IS NULL`, [person.id, ws]);
+    if (!rowCount) throw new HttpError(404, 'person_not_found', 'This person is no longer in VitalHIS. Reload the page.');
+  }
+
   /** The draft weeks there are, newest first, with session counts (no client data). */
   app.get('/api/schedule/weeks', { preHandler: plan }, async (): Promise<DraftWeekList> => {
     const { rows } = await db.query<{ week_start: string; status: WeekStatus; sessions: number }>(
@@ -229,6 +238,7 @@ export async function draftWeekRoutes(
   app.post('/api/schedule/weeks', { preHandler: plan }, async (req, reply) => {
     const input = draftWeekCreateSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
+      await checkPerson(tx, input.person);
       const made = await createDraftWeek(tx, config, input, auditContext(req));
       const { payload } = await loadWeek(tx, config, input.weekStart);
       return { ...payload, linked: made.linked, away: made.away, closed: made.closed, oneOff: made.oneOff, givenBack: made.givenBack };
@@ -236,18 +246,47 @@ export async function draftWeekRoutes(
     return reply.code(201).send(result);
   });
 
-  /** Throw a draft away (soft delete). Standing sessions are untouched. */
+  /**
+   * Add the recurring sessions a week doesn't have yet, for one person or everyone: how a draft started
+   * for one person grows. One that was removed from the week stays removed.
+   */
+  app.post('/api/schedule/weeks/:weekStart/fill', { preHandler: plan }, async (req) => {
+    const { weekStart } = weekParams.parse(req.params);
+    const { person } = draftScopeOfPeopleSchema.parse(req.body ?? {});
+    return withTransaction(db, async (tx) => {
+      const week = await editableWeek(tx, weekStart);
+      await checkPerson(tx, person);
+      const { created, linked, away, closed } = await topUpWeek(tx, config, { id: week.id, weekStart }, auditContext(req), null, { person });
+      return { ...(await loadWeek(tx, config, weekStart)).payload, added: created, linked, away, closed };
+    });
+  });
+
+  /**
+   * Throw a draft away (soft delete). Standing sessions are untouched. When some people's sessions were
+   * published already, those stay: they carry on as a published week, so they keep their link to
+   * Clockify, and what was thrown away can be drafted again.
+   */
   app.delete('/api/schedule/weeks/:weekStart', { preHandler: plan }, async (req) => {
     const { weekStart } = weekParams.parse(req.params);
     return withTransaction(db, async (tx) => {
       // A published week stays: its sessions are in Clockify.
       const week = await editableWeek(tx, weekStart, ['draft', 'ready']);
-      const { rowCount } = await tx.query(`UPDATE draft_sessions SET deleted_at = now(), updated_by = $2 WHERE week_id = $1 AND deleted_at IS NULL`, [
-        week.id,
-        req.auth!.user.id,
-      ]);
-      await tx.query(`UPDATE schedule_weeks SET deleted_at = now(), updated_by = $2 WHERE id = $1`, [week.id, req.auth!.user.id]);
-      await audit(req, tx, 'schedule.week_discarded', week.id, { weekStart, sessions: rowCount ?? 0 });
+      const userId = req.auth!.user.id;
+      // A publish in progress would go on creating sessions of a draft that's gone.
+      const { rowCount: running } = await tx.query(`SELECT 1 FROM schedule_weeks WHERE id = $1 AND publishing_at > now() - interval '10 minutes'`, [week.id]);
+      if (running) throw new HttpError(409, 'publish_running', 'This week is being published. Wait a moment, then reload.');
+      const { rowCount } = await tx.query(`UPDATE draft_sessions SET deleted_at = now(), updated_by = $2 WHERE week_id = $1 AND deleted_at IS NULL AND clockify_entry_id IS NULL`, [week.id, userId]);
+      await tx.query(`UPDATE schedule_weeks SET deleted_at = now(), updated_by = $2 WHERE id = $1`, [week.id, userId]);
+      const { rows: kept } = await tx.query<{ id: string }>(`SELECT id FROM draft_sessions WHERE week_id = $1 AND deleted_at IS NULL`, [week.id]);
+      if (kept.length) {
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO schedule_weeks (week_start, status, source, made_by_job, created_by, updated_by, published_by, published_at)
+           SELECT week_start, 'published', source, made_by_job, created_by, $2, $2, now() FROM schedule_weeks WHERE id = $1 RETURNING id`,
+          [week.id, userId],
+        );
+        await tx.query(`UPDATE draft_sessions SET week_id = $2 WHERE id = ANY($1::uuid[])`, [kept.map((k) => k.id), rows[0]!.id]);
+      }
+      await audit(req, tx, 'schedule.week_discarded', week.id, { weekStart, sessions: rowCount ?? 0, ...(kept.length ? { kept: kept.length } : {}) });
       return (await loadWeek(tx, config, weekStart)).payload;
     });
   });
@@ -483,13 +522,16 @@ export async function draftWeekRoutes(
 
   /**
    * Publish: create the week's draft sessions in Clockify (a ready week, or a published one with
-   * sessions still missing). See `publishWeek`. One publish at a time per week.
+   * sessions still missing). See `publishWeek`. One publish at a time per week. With `person`, only their
+   * sessions, also while the week is still a draft: the others go on being planned.
    */
   app.post('/api/schedule/weeks/:weekStart/publish', { preHandler: publishPerm }, async (req) => {
     const { weekStart } = weekParams.parse(req.params);
     if (!clockify) throw new HttpError(409, 'not_configured', 'Clockify isn’t connected, so the week can’t be published.');
+    const { person } = draftScopeOfPeopleSchema.parse(req.body ?? {});
+    await checkPerson(db, person);
     const userId = req.auth!.user.id;
-    const { created, matched, failed, errors } = await publishWeek(db, config, clockify, weekStart, auditContext(req), { allowed: ['ready', 'published'] });
+    const { created, matched, failed, errors } = await publishWeek(db, config, clockify, weekStart, auditContext(req), { allowed: person ? ['draft', 'ready', 'published'] : ['ready', 'published'], person });
     const result = await withTransaction(db, async (tx) => (await loadWeek(tx, config, weekStart)).payload);
     if (created && jobs) {
       await jobs.requestClockifySync(userId, { delaySeconds: 20 }).catch((err: Error) => req.log.warn({ err: { message: err.message } }, 'clockify: could not queue a sync after publishing'));

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { addDays, addMonths, format, startOfDay, startOfMonth } from 'date-fns';
 import { CalendarX2, Link2Off, SearchX, TriangleAlert } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay, type DraftPerson } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -29,7 +29,7 @@ import { useCan, useCanAny } from '@/lib/session';
 import { useNameRules } from '@/lib/clinic-settings';
 import { RecurringWeek } from '@/components/schedule/person-recurring';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftPerson, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 

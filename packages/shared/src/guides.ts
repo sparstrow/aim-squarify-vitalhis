@@ -915,6 +915,42 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'publish-one-by-one',
+    area: 'Scheduling',
+    title: 'Plan and publish a week one person at a time',
+    summary:
+      'You don’t have to finish the whole week before anything goes to Clockify. Look over one therapist or one client, publish only their sessions, then go on to the next. Everyone else stays in the draft.',
+    who: 'Scheduling team, admins and owners (Plan schedules; publishing also needs Publish weeks to Clockify)',
+    prereqs: [{ text: 'Recurring sessions, on each client’s Agreed schedule tab: a draft is usually built from them.' }],
+    steps: [
+      {
+        text: 'Open Calendar, Staff view or Client view, switch on Draft and go to the week. If it has no draft yet, click New draft. The Draft week bar shows how many sessions are still a draft and how many are published.',
+        shot: { src: 'one-by-one-bar.png', caption: 'The Draft week bar, with some people published already.' },
+      },
+      {
+        text: 'Click Publish one by one. Everyone with sessions still in the draft is listed: choose Therapists or Clients. Click a name to see their sessions, with anything to check in red.',
+        shot: { src: 'one-by-one-list.png', caption: 'One therapist’s sessions, before publishing.' },
+      },
+      { text: 'Click Publish … sessions to Clockify. Only theirs are created, and they leave the list. Go on with the next person, now or another day.' },
+      {
+        text: 'You can also do it from a profile: on the Schedule tab, switch on Draft, check their week and click Publish.',
+        shot: { src: 'one-by-one-profile.png', caption: 'Publishing one client from their profile.' },
+      },
+      {
+        text: 'To plan only one person, click New draft on their profile and keep Only this client (or therapist). Later, Add missing recurring adds the others: from a profile only that person, from the Calendar everyone.',
+        shot: { src: 'one-by-one-new.png', caption: 'A draft with only one client’s sessions.' },
+      },
+    ],
+    situations: [
+      { when: 'You publish a therapist, then one of their clients', shows: 'Only the client’s sessions with other therapists are left to publish. Nothing is created twice.' },
+      { when: 'A session can’t be created, for example because the clinic is closed that day', shows: 'It stays in the draft with the reason in red. Fix or remove it, then publish that person again.' },
+      { when: 'Everyone is published', shows: 'The week changes to Published by itself. Mark ready and Publish week are still there for doing the rest in one go.' },
+      { when: 'You discard the draft after publishing some people', shows: 'Only what isn’t in Clockify is thrown away. The published sessions stay.' },
+      { when: 'Make sessions ahead runs while the week is a draft', shows: 'It adds missing recurring sessions to your draft and books nothing. That goes for everyone, also when you started the draft for one person.' },
+      { when: 'You click Add missing recurring and a session you removed doesn’t come back', shows: 'That’s on purpose. Use Add session to put it back.' },
+    ],
+  },
+  {
     id: 'draft-on-profile',
     area: 'Scheduling',
     title: 'See and change the draft on a client or staff profile',
@@ -932,11 +968,11 @@ export const GUIDES: Guide[] = [
       },
       { text: 'To add a session, click an empty time in the calendar or Add session. The client or therapist is already filled in.' },
       { text: 'Press Next in the top bar to go to the next person. The tab, the week and Draft stay as they are.' },
-      { text: 'When the week is done, click Whole clinic’s draft to open the Calendar, go to that week, then mark it ready and publish it there.' },
+      { text: 'When their week is right, click Publish to create only their sessions in Clockify. To publish everyone in one go, click Whole clinic’s draft to open the Calendar, go to that week, then mark it ready and publish it there.' },
     ],
     situations: [
-      { when: 'The week has no draft yet', shows: '“No draft for this week yet” and New draft. It starts the draft for everyone at the clinic, not only this person.' },
-      { when: 'The week is marked ready', shows: 'The draft sessions show, but can’t be changed. Move the week back to draft in the Staff or Client view first.' },
+      { when: 'The week has no draft yet', shows: '“No draft for this week yet” and New draft. Choose only this person’s sessions, or everyone at the clinic.' },
+      { when: 'The week is marked ready', shows: 'The draft sessions show and can be published, but can’t be changed. Move the week back to draft in the Staff or Client view first.' },
       { when: 'You look at Month or Agenda', shows: '“Drafts show in the Day and Week views” with a button to go to Week.' },
       { when: 'You give a draft session to another therapist', shows: 'It leaves this therapist’s profile and shows on the other one’s.' },
       { when: 'You can’t plan schedules', shows: 'No Draft switch. Therapists never see drafts.' },

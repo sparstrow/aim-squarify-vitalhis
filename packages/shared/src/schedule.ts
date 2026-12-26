@@ -638,6 +638,8 @@ export const draftWeekSchema = z.object({
     .nullable(),
   /** By date then start time. */
   sessions: z.array(draftSessionSchema),
+  /** Only after adding missing recurring sessions: how many were added. */
+  added: z.number().int().optional(),
   /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
   linked: z.number().int().optional(),
   /** Only when just created by copying: sessions that were only for their day, left out; and coverage given back to who was covered. */
@@ -684,9 +686,17 @@ export const draftWeekListSchema = z.object({
 });
 export type DraftWeekList = z.infer<typeof draftWeekListSchema>;
 
+/** One client's or one therapist's part of the clinic-wide draft: to plan and publish people one by one. */
+export const draftPersonSchema = z.object({ kind: z.enum(['client', 'staff']), id: z.string().uuid() }).strict();
+export type DraftPerson = z.infer<typeof draftPersonSchema>;
+/** Body of .../fill and .../publish. Left out: everyone. */
+export const draftScopeOfPeopleSchema = z.object({ person: draftPersonSchema.optional() }).strict();
+
 export const draftWeekCreateSchema = z
   .object({
     weekStart: weekStartSchema,
+    /** Only this person's sessions of the source. Left out: everyone's. */
+    person: draftPersonSchema.optional(),
     source: z.enum(DRAFT_SOURCES),
     /** With source 'draft': the draft week to copy. */
     copyFrom: weekStartSchema.optional(),

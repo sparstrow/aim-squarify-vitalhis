@@ -328,7 +328,7 @@ export function ClientViewPage() {
         {booking.sheet}
         {agreed.sheet}
         {draftOn && (
-          <DraftBar weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ session: null, defaults: { date: from } })} />
+          <DraftBar listBy="client" weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ session: null, defaults: { date: from } })} />
         )}
         <DraftSessionSheet weekStart={from} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 

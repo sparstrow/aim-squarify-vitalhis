@@ -47,7 +47,17 @@ export const SCHEDULE_HELP = {
   draftWeekPerson: {
     title: 'Draft week',
     body: 'This person’s sessions in the week’s draft. The draft is one plan for the whole clinic, kept in VitalHIS until it’s published to Clockify; here you see and change only their part.',
-    note: 'Marking the week ready, publishing and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
+    note: 'You can publish this person’s sessions on their own, also while the rest of the week is still being planned. Marking the week ready, publishing it all and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
+  },
+  publishOneByOne: {
+    title: 'Publish one by one',
+    body: 'Everyone who still has sessions in this week’s draft, by therapist or by client. Publishing someone creates only their sessions in Clockify; the week doesn’t have to be marked ready first.',
+    note: 'A session has a client and a therapist, so publishing a therapist also publishes those sessions for their clients. Nothing is created twice.',
+  },
+  addMissing: {
+    title: 'Add missing recurring',
+    body: 'Adds the recurring sessions this week’s draft doesn’t have yet, such as people you left out when you started it, or a recurring session added since. On a profile it adds only that person’s.',
+    note: 'A session you removed from this draft isn’t added again.',
   },
   newDraft: {
     title: 'New draft',
@@ -125,7 +135,7 @@ export const SCHEDULE_HELP = {
   },
   weekStatus: {
     title: 'Week status',
-    body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',
+    body: 'Draft: still being planned; some people may be published already. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',
     note: 'Sessions added to a published week stay drafts until they’re published on their own. Published sessions are changed from the calendar’s session details, like any other.',
   },
   publishError: {
