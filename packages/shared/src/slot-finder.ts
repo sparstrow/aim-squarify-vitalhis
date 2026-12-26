@@ -106,6 +106,8 @@ export const slotCandidateSchema = z.object({
   maxWeekHours: z.number().nullable(),
   /** Sick-day cover: times they covered this client before, in the last year, and the last day. */
   coveredBefore: z.object({ count: z.number().int(), lastOn: z.string() }).optional(),
+  /** Sick-day cover: they had this session and cancelled it. Still free then: only time off says they aren't. */
+  cancelledThis: z.literal(true).optional(),
   /** Booked with one other client then, and both can be in a dyad: the scheduler's call. */
   dyadWith: z.object({ clientName: z.string(), start: z.string(), end: z.string() }).optional(),
 });

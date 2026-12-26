@@ -223,14 +223,14 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'The covering therapist can’t come',
             therapist: [
-              'If they’re off that day, add their time off too.',
+              'Sick or away? Add their time off too. Without it, they show as free then.',
             ],
             schedule: [
               'No time off entered: set the covering session’s status to **Therapist Cancellation**.',
-              'Then click **Decide** on the amber tile again.',
+              'Then click **Find cover again** on that session, or **Decide** on the amber tile.',
             ],
             tile: { text: 'Cover fell through, needs a decision', tone: 'waiting' },
-            app: 'If you entered time off for the covering therapist, their session is the one that asks for the decision.',
+            app: 'Whoever cancelled is still offered, last in the list, unless they have time off. If their session was marked as time off, that one asks for the decision.',
             next: 'decide',
           },
           {

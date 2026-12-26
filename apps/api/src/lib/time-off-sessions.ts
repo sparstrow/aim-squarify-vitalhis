@@ -1,4 +1,4 @@
-import { isTherapistOff, type InsteadOf, type NameRules, type TimeOffInfo, type TimeOffState } from '@vitalhis/shared';
+import { isTherapistOff, type InsteadOf, type NameRules, type TimeOffInfo, type TimeOffSession, type TimeOffState } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { cancelledSql, nameLiteral, normNameSql, startsWithAnySql } from './clinic-settings.ts';
 import { coveredStaffSql, sessionTypeSql } from './session-type.ts';
@@ -19,7 +19,7 @@ export const therapistOffSql = (e: string, rules: NameRules) => {
  * SQL text: did the therapist (not the family) cancel this one? Then the client still needs someone. When they
  * are on time off themselves, their session is marked and asks for the decision, so this one doesn't as well.
  */
-const byTherapistSql = (r: string, rules: NameRules) =>
+export const byTherapistSql = (r: string, rules: NameRules) =>
   `(${startsWithAnySql(`${r}.session_status`, rules.therapistCancelStatuses)}
      OR EXISTS (SELECT 1 FROM unnest(${r}.tags) AS tt(name) WHERE ${startsWithAnySql('tt.name', rules.therapistCancelStatuses)}))`;
 
@@ -54,12 +54,12 @@ export const timeOffStateSql = (e: string, rules: NameRules) =>
 /** SQL text: is this entry in the place of a session that is still marked? A copied week must leave it out: the original comes back. */
 export const inPlaceSql = (r: string, rules: NameRules) => `(EXISTS (
       SELECT 1 FROM session_time_off_decisions pd JOIN clockify_time_entries pe ON pe.id = pd.entry_id AND pe.deleted_in_source_at IS NULL
-       WHERE pd.replacement_id = ${r}.id AND pd.deleted_at IS NULL AND ${therapistOffSql('pe', rules)})
+       WHERE ((pd.replacement_id = ${r}.id AND pd.deleted_at IS NULL) OR pd.fell_ids @> ARRAY[${r}.id]) AND ${therapistOffSql('pe', rules)})
     OR EXISTS (SELECT 1 FROM clockify_time_entries pe WHERE pe.deleted_in_source_at IS NULL AND ${therapistOffSql('pe', rules)} AND ${coverThenSql('pe', r, rules)}))`;
 
-/** What each of these sessions shows about time off. Sessions with nothing to say are left out. */
-export async function loadTimeOffInfo(q: DbClient, ids: readonly string[], rules: NameRules): Promise<Map<string, TimeOffInfo>> {
-  const out = new Map<string, TimeOffInfo>();
+/** What was decided for each of these that is marked as its therapist's time off. */
+async function loadOutcomes(q: DbClient, ids: readonly string[], rules: NameRules): Promise<Map<string, TimeOffSession>> {
+  const out = new Map<string, TimeOffSession>();
   if (!ids.length) return out;
   const { rows: marked } = await q.query<{ id: string; start_at: Date; state: TimeOffState | null; fell: boolean | null; rid: string | null; away: string | null; r_start: Date | null; r_end: Date | null; r_staff: string | null }>(
     `SELECT e.id, e.start_at, ow.id AS away, o.state, o.fell, r.id AS rid, r.start_at AS r_start, r.end_at AS r_end, coalesce(st.name, r.user_name, '') AS r_staff
@@ -77,21 +77,31 @@ export async function loadTimeOffInfo(q: DbClient, ids: readonly string[], rules
       m.rid && m.r_start && m.r_end && state !== 'undecided' && state !== 'declined' && state !== 'clinic_cancelled'
         ? { id: m.rid, staffName: m.r_staff ?? '', startAt: m.r_start.toISOString(), endAt: m.r_end.toISOString(), sameTime: m.r_start.getTime() === m.start_at.getTime() }
         : null;
-    out.set(m.id, { timeOff: { state, staffId: m.away, ...(by ? { by } : {}), ...(m.fell ? { fellThrough: true } : {}) } });
+    out.set(m.id, { state, staffId: m.away, ...(by ? { by } : {}), ...(m.fell ? { fellThrough: true } : {}) });
   }
-  const { rows: placed } = await q.query<{ rid: string; id: string; action: InsteadOf['kind']; start_at: Date; r_start: Date; staff: string }>(
-    `SELECT d.replacement_id AS rid, e.id, d.action, e.start_at, r.start_at AS r_start, coalesce(st.name, e.user_name, '') AS staff
+  return out;
+}
+
+/** What each of these sessions shows about time off. Sessions with nothing to say are left out. */
+export async function loadTimeOffInfo(q: DbClient, ids: readonly string[], rules: NameRules): Promise<Map<string, TimeOffInfo>> {
+  if (!ids.length) return new Map();
+  const out = new Map<string, TimeOffInfo>([...(await loadOutcomes(q, ids, rules))].map(([id, timeOff]) => [id, { timeOff }]));
+  // `gone`: its therapist cancelled it, so the original needed somebody again.
+  const { rows: placed } = await q.query<{ rid: string; id: string; action: InsteadOf['kind']; start_at: Date; r_start: Date; staff: string; gone: boolean }>(
+    `SELECT r.id AS rid, e.id, CASE WHEN d.action = 'move' AND d.replacement_id = r.id THEN 'move' ELSE 'cover' END AS action, ${byTherapistSql('r', rules)} AS gone, e.start_at, r.start_at AS r_start, coalesce(st.name, e.user_name, '') AS staff
        FROM session_time_off_decisions d
        JOIN clockify_time_entries e ON e.id = d.entry_id AND e.deleted_in_source_at IS NULL
-       JOIN clockify_time_entries r ON r.id = d.replacement_id
+       JOIN clockify_time_entries r ON r.id = ANY(d.fell_ids) OR (r.id = d.replacement_id AND d.deleted_at IS NULL)
        LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
-      WHERE d.replacement_id = ANY($1::uuid[]) AND d.deleted_at IS NULL AND ${therapistOffSql('e', rules)}`,
+      WHERE (d.replacement_id = ANY($1::uuid[]) OR d.fell_ids && $1::uuid[]) AND r.id = ANY($1::uuid[]) AND ${therapistOffSql('e', rules)}`,
     [ids],
   );
+  const originals = await loadOutcomes(q, placed.filter((p) => p.gone).map((p) => p.id), rules);
   for (const p of placed) {
+    const now = originals.get(p.id);
     out.set(p.rid, {
       ...out.get(p.rid),
-      insteadOf: { id: p.id, kind: p.action, staffName: p.staff, startAt: p.start_at.toISOString(), sameTime: p.start_at.getTime() === p.r_start.getTime() },
+      insteadOf: { id: p.id, kind: p.action, staffName: p.staff, startAt: p.start_at.toISOString(), sameTime: p.start_at.getTime() === p.r_start.getTime(), ...(now ? { now } : {}) },
     });
   }
   return out;
@@ -105,14 +115,23 @@ export async function saveTimeOffDecision(q: DbClient, entryId: string, d: { act
   }
   await q.query(
     `INSERT INTO session_time_off_decisions (entry_id, action, replacement_id, decided_by) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (entry_id) DO UPDATE SET action = EXCLUDED.action, replacement_id = EXCLUDED.replacement_id, decided_by = EXCLUDED.decided_by, deleted_at = NULL`,
+     ON CONFLICT (entry_id) DO UPDATE SET
+       fell_ids = array_remove(CASE WHEN session_time_off_decisions.replacement_id IS NULL THEN session_time_off_decisions.fell_ids
+                                    ELSE array_append(array_remove(session_time_off_decisions.fell_ids, session_time_off_decisions.replacement_id), session_time_off_decisions.replacement_id) END,
+                               EXCLUDED.replacement_id),
+       action = EXCLUDED.action, replacement_id = EXCLUDED.replacement_id, decided_by = EXCLUDED.decided_by, deleted_at = NULL`,
     [entryId, d.action, 'replacementId' in d ? d.replacementId : null, userId],
   );
 }
 
 /** A new therapist makes Clockify replace the entry: the session it stands in for follows it. */
 export const followReplacement = (q: DbClient, oldEntryId: string, newEntryId: string) =>
-  q.query(`UPDATE session_time_off_decisions SET replacement_id = $2 WHERE replacement_id = $1 AND deleted_at IS NULL`, [oldEntryId, newEntryId]);
+  q.query(
+    `UPDATE session_time_off_decisions
+        SET replacement_id = CASE WHEN replacement_id = $1 AND deleted_at IS NULL THEN $2 ELSE replacement_id END, fell_ids = array_replace(fell_ids, $1::uuid, $2::uuid)
+      WHERE (replacement_id = $1 AND deleted_at IS NULL) OR fell_ids @> ARRAY[$1::uuid]`,
+    [oldEntryId, newEntryId],
+  );
 
 /** Sessions whose status was changed in Clockify aren't time off any more: nothing is decided for them. */
 export async function dropStaleTimeOff(q: DbClient, workspaceId: string, rules: NameRules): Promise<void> {

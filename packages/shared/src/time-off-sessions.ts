@@ -25,8 +25,11 @@ export const timeOffSessionSchema = z.object({
 });
 export type TimeOffSession = z.infer<typeof timeOffSessionSchema>;
 
-/** On the session booked in its place: whose and when the original was. */
-export const insteadOfSchema = z.object({ id: z.string().uuid(), kind: z.enum(['cover', 'move']), staffName: z.string(), startAt: z.string(), sameTime: z.boolean() });
+/**
+ * On the session booked in its place: whose and when the original was. `now`: this one fell through (its
+ * therapist cancelled), and how the original stands since.
+ */
+export const insteadOfSchema = z.object({ id: z.string().uuid(), kind: z.enum(['cover', 'move']), staffName: z.string(), startAt: z.string(), sameTime: z.boolean(), now: timeOffSessionSchema.optional() });
 export type InsteadOf = z.infer<typeof insteadOfSchema>;
 
 /** What a session shows about its therapist's time off; left out when there's nothing to say. */

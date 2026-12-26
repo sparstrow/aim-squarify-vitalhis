@@ -18,6 +18,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 
 **Who can take it** is the [Slot Finder](../slot-finder/README.md) check for that day, time, service, location and client:
 - **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.
+- Someone who had this session and cancelled it is still listed when they're free, after the others, marked **Cancelled this session**. Their time off is what takes them off the list.
 - Someone who covered this client in the last year shows **Covered them 3 times, last Dec 8**.
 - **Almost fits** (closed until opened): one kind of thing in the way, said in words.
 - Everyone else is only counted.

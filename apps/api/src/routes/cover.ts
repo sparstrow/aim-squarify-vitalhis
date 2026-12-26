@@ -22,7 +22,7 @@ import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { loadGrouping } from '../lib/client-grouping.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { coveredStaffSql, sessionTypeSql } from '../lib/session-type.ts';
-import { inPlaceSql, loadTimeOffInfo, timeOffStateSql } from '../lib/time-off-sessions.ts';
+import { byTherapistSql, inPlaceSql, loadTimeOffInfo, timeOffStateSql } from '../lib/time-off-sessions.ts';
 import { evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { clinicInstant } from '../lib/clinic-time.ts';
 import { norm, roomOccupancy } from './locations.ts';
@@ -159,6 +159,18 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       [therapist.workspace_id, [...new Set(found.map((s) => s.client_id))], date, tz],
     );
 
+    // Who had one of these sessions that day and cancelled it: still free, but good to know before asking again.
+    const { rows: backedOut } = await db.query<{ client_id: string; staff_id: string; from: number; to: number }>(
+      `SELECT c.id AS client_id, st.id AS staff_id,
+              (extract(epoch FROM (e.start_at AT TIME ZONE $4) - $3::date::timestamp) / 60)::int AS "from", (extract(epoch FROM (e.end_at AT TIME ZONE $4) - $3::date::timestamp) / 60)::int AS "to"
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.id = ANY($2::uuid[])
+         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+        WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = $1 AND e.end_at IS NOT NULL AND ${byTherapistSql('e', rules)}
+          AND e.start_at >= ($3::date::timestamp AT TIME ZONE $4) AND e.start_at < (($3::date + 1)::timestamp AT TIME ZONE $4)`,
+      [therapist.workspace_id, [...new Set(found.map((s) => s.client_id))], date, tz],
+    );
+
     const { rows: off } = await db.query<CoverTimeOff & { staffId: string; name: string }>(
       `SELECT st.id AS "staffId", st.name, t.status, ${timeOffHoursSql('t')} AS hours
          FROM staff_time_off t
@@ -287,8 +299,11 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
           .filter((c) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist'))
           .map((c) => {
             const had = before.find((b) => b.clientId === s.client_id && b.staffId === c.staffId);
-            return had ? { ...c, coveredBefore: { count: had.count, lastOn: had.lastOn } } : c;
-          });
+            const cancelledThis = backedOut.some((b) => b.client_id === s.client_id && b.staff_id === c.staffId && b.from < endMin && startMin < b.to);
+            return { ...c, ...(had ? { coveredBefore: { count: had.count, lastOn: had.lastOn } } : {}), ...(cancelledThis ? { cancelledThis: true as const } : {}) };
+          })
+          // Last of their group: the others haven't been asked yet.
+          .sort((a, b) => Number(!!a.cancelledThis) - Number(!!b.cancelledThis));
         cantCount = others.length - candidates.length;
         if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, others, s);
       }

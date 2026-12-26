@@ -66,6 +66,7 @@ import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { SessionTypeBadge, SessionTypeField } from '@/components/session-type';
+import { TherapistCancelHint } from '@/components/time-off-sessions/cancelled-hint';
 import { TimeOffPanel } from '@/components/time-off-sessions/outcome';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
@@ -821,6 +822,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             >
               {statusPreviewNote?.text ?? ''}
             </p>
+            {form.status && <TherapistCancelHint status={form.status} staffId={a.staffId} staffName={a.staffName} />}
           </div>
         )}
 

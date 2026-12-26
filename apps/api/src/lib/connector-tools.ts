@@ -185,7 +185,7 @@ const shownSession = (config: Config, a: Appointment) => ({
       }
     : {}),
   // Booked in place of a session whose therapist is away.
-  ...(a.insteadOf ? { insteadOf: { sessionId: a.insteadOf.id, therapist: a.insteadOf.staffName, ...when(config, a.insteadOf.startAt, null) } } : {}),
+  ...(a.insteadOf ? { insteadOf: { sessionId: a.insteadOf.id, therapist: a.insteadOf.staffName, ...when(config, a.insteadOf.startAt, null), ...(a.insteadOf.now ? { fellThrough: true, originalIsNow: a.insteadOf.now.state } : {}) } } : {}),
 });
 
 // ─── Warnings that hold a save back ───
@@ -803,6 +803,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
             ...(c.preferred ? { preferred: true } : {}),
             ...(c.seesClient ? { seesClient: true } : {}),
             ...(c.coveredBefore ? { coveredBefore: c.coveredBefore } : {}),
+            ...(c.cancelledThis ? { cancelledThisSession: true } : {}),
           })),
           ...(s.dyads.length ? { dyads: s.dyads } : {}),
         })),

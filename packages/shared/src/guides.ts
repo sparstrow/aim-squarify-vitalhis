@@ -1793,6 +1793,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'off-decide.png', caption: 'Booking Leo to cover the session at the same time.' },
       },
       {
+        text: 'If whoever covers cancels, set their session’s status to Therapist Cancellation. A note reminds you to add their time off if they’re away. Then click Find cover again and pick somebody else.',
+        shot: { src: 'off-cover-again.png', caption: 'Tess cancelled the cover: find someone again from her session.' },
+      },
+      {
         text: 'If the family would rather wait, choose Move it to another day and pick the new time with their own therapist. If they don’t want cover at all, choose The family doesn’t want cover: nothing is booked and there’s no fee.',
       },
       {
@@ -1806,7 +1810,9 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'The cover is moved, or given to someone else', shows: 'The away therapist’s tile shows the new time or name by itself.' },
-      { when: 'The covering therapist can’t come (status Therapist Cancellation), or their session is deleted', shows: '“Cover fell through, needs a decision”: the tile turns amber again.' },
+      { when: 'The covering therapist cancels (status Therapist Cancellation), or their session is deleted', shows: '“Cover fell through, needs a decision”: the original tile turns amber again. The cancelled session has a Find cover again button too, and later says who has it now.' },
+      { when: 'You look for cover again after someone cancelled', shows: 'They’re still listed, after the others and marked as having cancelled this session: a cancellation alone leaves their time open. Enter their time off, for example when they’re sick, and they aren’t offered.' },
+      { when: 'The one who cancelled can come after all', shows: 'Pick them again: their own session goes ahead, and nothing is booked twice.' },
       { when: 'The family cancels after agreeing to cover', shows: '“Family cancelled the cover”. Your usual cancellation rules apply to the covering session.' },
       { when: 'Someone booked the cover as a normal Coverage session at the same time', shows: 'It’s found by itself: the tile says who covers.' },
       { when: 'The time off is removed, shortened or moved back to waiting', shows: 'A pop-up offers to put the marked sessions back to normal, billing included. Ones somebody else already has start unticked; if you put one back, cancel the other.' },

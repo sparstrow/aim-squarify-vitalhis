@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
 import { StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { TherapistCancelHint } from '@/components/time-off-sessions/cancelled-hint';
 import { SessionTypeField } from '@/components/session-type';
 import { api, ApiRequestError } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
@@ -408,6 +409,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   >
                     {statusPreviewNote?.text ?? ''}
                   </p>
+                  {form.on.status && <TherapistCancelHint status={form.status} />}
                 </FieldBlock>
               )}
 

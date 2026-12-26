@@ -89,8 +89,8 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
     const found = sameTime ? cover.data?.sessions.find((s) => s.id === a.id)?.candidates : undefined;
     if (!found) return { options: everyone, groups: undefined };
     const listed = new Set(found.map((c) => c.staffId));
-    const fits = found.filter((c) => c.group === 'fits').map((c) => ({ id: c.staffId, name: c.name, note: c.coveredBefore ? 'covered them before' : c.preferred ? 'preferred' : c.seesClient ? 'sees this client' : undefined }));
-    const almost = found.filter((c) => c.group === 'almost').map((c) => ({ id: c.staffId, name: c.name, note: c.problems.map((p) => problemText(p, 1).toLowerCase()).join(', ') }));
+    const fits = found.filter((c) => c.group === 'fits').map((c) => ({ id: c.staffId, name: c.name, note: c.cancelledThis ? 'cancelled this session' : c.coveredBefore ? 'covered them before' : c.preferred ? 'preferred' : c.seesClient ? 'sees this client' : undefined }));
+    const almost = found.filter((c) => c.group === 'almost').map((c) => ({ id: c.staffId, name: c.name, note: [...(c.cancelledThis ? ['cancelled this session'] : []), ...c.problems.map((p) => problemText(p, 1).toLowerCase())].join(', ') }));
     return {
       options: [] as ComboOption[],
       groups: [
