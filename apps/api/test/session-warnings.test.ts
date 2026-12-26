@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { multiLocationDays, travelBlockGaps, type DraftWarning, type SessionWarnings, type AgreedSchedule, type SessionWarningsList, type UpcomingWarnings } from '@vitalhis/shared';
+import { multiLocationDays, travelBlockGaps, type DraftWarning, type SessionWarnings, type AgreedSchedule, type SessionWarningsList, type UpcomingWarnings, type AppointmentsFacetsResponse, type AppointmentsQuery, type AppointmentsResponse } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -348,6 +348,103 @@ describe('upcoming warnings on a profile', () => {
     await t.db.query(`DELETE FROM clockify_time_entries WHERE id = ANY($1::uuid[])`, [[s1, s2]]);
     await t.db.query(`DELETE FROM standing_sessions WHERE id = ANY($1::uuid[])`, [[early, elsewhere]]);
     await t.db.query(`DELETE FROM client_availability WHERE client_id = $1`, [client]);
+  });
+});
+
+describe('warnings on the appointments list', () => {
+  const instant = async (date: string) => (await t.db.query<{ at: Date }>(`SELECT $1::date::timestamp AT TIME ZONE $2 AS at`, [date, t.config.timeZone])).rows[0]!.at.toISOString();
+  const post = async (url: string, from: string, to: string, body: Partial<AppointmentsQuery>, headers: Record<string, string>) =>
+    t.app.inject({ method: 'POST', url, headers, payload: { from: await instant(from), to: await instant(addDays(to, 1)), ...body } });
+  const query = async (from: string, to: string, body: Partial<AppointmentsQuery>) => {
+    const res = await post('/api/appointments/query', from, to, body, h.scheduler!);
+    expect(res.statusCode).toBe(200);
+    return res.json() as AppointmentsResponse;
+  };
+  const only = (field: 'warnings', op: 'is' | 'is_not' | 'is_empty' | 'is_not_empty', values: string[] = []): Partial<AppointmentsQuery> => ({ filter: { match: 'all', items: [{ field, op, values }] } });
+  // Clockify's names, which the sessions above were made without.
+  beforeAll(() => t.db.query(`UPDATE clockify_time_entries e SET project_name = c.name FROM clients c WHERE c.clockify_project_id = e.clockify_project_id`));
+  const idsOf = (r: AppointmentsResponse) => r.appointments.map((a) => a.id).sort();
+
+  it('shows each session’s warnings and counts the sessions that have one', async () => {
+    const r = await query(day(0), day(4), { warnings: 'show' });
+    expect(r.summary).toMatchObject({ count: 8, withWarnings: 7 });
+    for (const a of r.appointments) expect(a.warnings).toEqual(await warnings(a.id));
+    expect(r.appointments.find((a) => a.id === ids.clean)!.warnings).toEqual([]);
+    // Not asked for: nothing is checked or sent.
+    const plain = await query(day(0), day(4), {});
+    expect(plain.summary.withWarnings).toBeUndefined();
+    expect(plain.appointments.every((a) => a.warnings === undefined)).toBe(true);
+  });
+
+  it('follows the dates, search and filters, in the number and the list', async () => {
+    expect((await query(day(2), day(2), { warnings: 'show' })).summary).toMatchObject({ count: 2, withWarnings: 2 });
+    expect((await query(day(0), day(4), { warnings: 'show', search: 'Client Two' })).summary).toMatchObject({ count: 3, withWarnings: 2 });
+    const three: Partial<AppointmentsQuery> = { filter: { match: 'all', items: [{ field: 'client', op: 'is', values: ['Client Three'] }] } };
+    expect((await query(day(0), day(4), { warnings: 'show', ...three })).summary).toMatchObject({ count: 1, withWarnings: 1 });
+    const flagged = await query(day(0), day(4), { warnings: 'only' });
+    expect(flagged.summary).toMatchObject({ count: 7, withWarnings: 7 });
+    expect(flagged.tabCounts.all).toBe(7);
+    expect(idsOf(flagged)).toEqual([ids.outside, ids.off, ids.dbl1, ids.dbl2, ids.room1, ids.room2, ids.holiday].sort());
+  });
+
+  it('checks past sessions too, and leaves cancelled ones unchecked', async () => {
+    const past = addDays(M, -28);
+    const early = await session('p1', 'u-ann', past, '06:00', 60);
+    const cancelled = await session('p1', 'u-ann', past, '07:00', 60);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Cancellation - 24hr' WHERE id = $1`, [cancelled]);
+    const r = await query(past, past, { warnings: 'show' });
+    expect(r.summary).toMatchObject({ count: 2, withWarnings: 1 });
+    expect(kinds(r.appointments.find((a) => a.id === early)!.warnings!)).toEqual(['outside_hours']);
+    expect(r.appointments.find((a) => a.id === cancelled)!.warnings).toBeUndefined();
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = ANY($1::uuid[])`, [[early, cancelled]]);
+  });
+
+  it('filters by kind and sorts by how many, also in groups and with a clock-time sort', async () => {
+    const on = (body: Partial<AppointmentsQuery>) => query(day(0), day(4), body);
+    expect(idsOf(await on(only('warnings', 'is', ['room_full'])))).toEqual([ids.room1, ids.room2].sort());
+    expect(idsOf(await on(only('warnings', 'is', ['room_full', ''])))).toEqual([ids.room1, ids.room2, ids.clean].sort());
+    expect((await on(only('warnings', 'is_not', ['room_full']))).summary.count).toBe(6);
+    expect(idsOf(await on(only('warnings', 'is_empty')))).toEqual([ids.clean]);
+    expect((await on(only('warnings', 'is_not_empty'))).summary.count).toBe(7);
+    // The closed day gets a second problem: most first, none last, whichever way it is sorted.
+    const second = await session('p3', 'u-bob', day(4), '18:00', 60);
+    const asc = (await on({ sort: { key: 'warnings', dir: 'asc' } })).appointments.map((a) => a.id);
+    expect(asc[0]).toBe(second);
+    expect(asc.at(-1)).toBe(ids.clean);
+    expect((await on({ sort: { key: 'warnings', dir: 'desc' } })).appointments.at(-1)!.id).toBe(ids.clean);
+    const grouped = await on({ warnings: 'only', groupBy: 'date', sort: { key: 'warnings', dir: 'asc' } });
+    expect(grouped.groups!.map((g) => g.count)).toEqual([2, 2, 2, 1, 1]);
+    expect(grouped.appointments).toHaveLength(8);
+    expect((await on({ warnings: 'only', groupBy: 'date', sort: { key: 'startTime', dir: 'asc' } })).appointments).toHaveLength(8);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = $1`, [second]);
+  });
+
+  it('counts each kind for the filter menu', async () => {
+    const f = (await post('/api/appointments/facets', day(0), day(4), {}, h.scheduler!)).json() as AppointmentsFacetsResponse;
+    expect(Object.fromEntries(f.warnings!.map((b) => [b.value ?? '', b.count]))).toEqual({ outside_hours: 1, time_off: 1, staff_booked: 2, room_full: 2, clinic_closed: 1, '': 1 });
+  });
+
+  it('exports the warnings, and only the sessions that have one', async () => {
+    const all = await t.app.inject({ method: 'POST', url: '/api/appointments/export', headers: h.admin!, payload: { scope: 'all', columns: ['date', 'warnings'], query: { from: await instant(day(0)), to: await instant(day(5)), warnings: 'only', sort: { key: 'warnings', dir: 'asc' } } } });
+    expect(all.statusCode).toBe(200);
+    expect((await lastAudit('appointments.exported')).metadata).toMatchObject({ count: 7, warnings: 'only', columns: ['date', 'warnings'] });
+    const picked = await t.app.inject({ method: 'POST', url: '/api/appointments/export', headers: h.admin!, payload: { scope: 'selected', columns: ['date', 'warnings'], ids: [ids.dbl1] } });
+    expect(picked.statusCode).toBe(200);
+  });
+
+  it('is refused without schedule.plan, and audited with counts only', async () => {
+    expect((await post('/api/appointments/query', day(0), day(4), { warnings: 'show' }, h.staff!)).statusCode).toBe(403);
+    expect((await post('/api/appointments/query', day(0), day(4), { warnings: 'only' }, h.staff!)).statusCode).toBe(403);
+    expect((await post('/api/appointments/query', day(0), day(4), only('warnings', 'is_not_empty'), h.staff!)).statusCode).toBe(403);
+    // Sorting by them falls back to the usual order, and the filter menu leaves them out.
+    const sorted = await post('/api/appointments/query', day(0), day(4), { sort: { key: 'warnings', dir: 'asc' } }, h.staff!);
+    expect(sorted.statusCode).toBe(200);
+    expect(sorted.body).not.toMatch(/"warnings"/);
+    expect((await post('/api/appointments/facets', day(0), day(4), {}, h.staff!)).json().warnings).toBeUndefined();
+    await query(day(0), day(4), { warnings: 'only' });
+    const a = await lastAudit('appointments.viewed');
+    expect(a.metadata).toMatchObject({ warnings: 'only', withWarnings: 7, count: 7 });
+    expect(JSON.stringify(a)).not.toMatch(/Client|Ann|Bob/);
   });
 });
 

@@ -880,11 +880,11 @@ export const GUIDES: Guide[] = [
     steps: [
       {
         text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those whose Until date has passed. Narrow the list with Search, Filter and Group by.',
-        shot: { src: 'standing-list.png', caption: 'One therapist’s weekly sessions, filtered and grouped.' },
+        shot: { src: 'standing-list.png', caption: 'Every client’s weekly sessions, with how many have a warning.' },
       },
       {
-        text: 'Open To check to work through what needs attention. The Checks column says why each row is there.',
-        shot: { src: 'standing-check.png', caption: 'Sessions with a warning.' },
+        text: 'To work through what needs attention, click Has warnings. The number on it is how many of the listed sessions have a warning; it follows the tab, Search and Filter. The Warnings column shows how many problems each one has and what they are.',
+        shot: { src: 'standing-check.png', caption: 'Has warnings on: only the sessions with a warning.' },
       },
       {
         text: 'Click a row to see all its details. Edit changes it, Remove is for one entered by mistake, and Open the client’s agreed schedule goes to the client.',
@@ -1042,7 +1042,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'jobs-auto-sessions.png', caption: 'After a run: 5 weeks, 124 created, 38 with warnings.' },
       },
       {
-        text: 'Click “with warnings” (or turn on Has warnings on the Appointments page) to list the upcoming sessions that have a problem, such as time off, a double booking or a closed day.',
+        text: 'Click “with warnings” to list the next 12 weeks’ sessions that have a problem, such as time off, a double booking or a closed day. Or open Appointments, pick the dates and click Has warnings. The number on it is how many of the listed sessions have a problem, and it follows the dates, Search and Filter. The Warnings column says what each one is.',
         shot: { src: 'appointments-has-warnings.png', caption: 'Appointments with Has warnings on.' },
       },
       {
@@ -1828,7 +1828,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'gender-rule-booking.png', caption: 'The therapists who can’t be picked are listed last, with the reason.' },
       },
       {
-        text: 'To fix sessions that were already booked, open Appointments and click Has warnings. Open a session that says “Male therapist with a female client”, click Edit and pick another therapist.',
+        text: 'To fix sessions that were already booked, open Appointments, pick the dates (such as Next 12 weeks) and click Has warnings. Open a session that says “Male therapist with a female client”, click Edit and pick another therapist.',
         shot: { src: 'gender-rule-warning.png', caption: 'The warning on a session booked before the rule.' },
       },
     ],

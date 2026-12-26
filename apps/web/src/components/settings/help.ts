@@ -70,7 +70,7 @@ export const SETTINGS_HELP = {
   },
   groupAccountRemove: {
     title: 'Taking an account off',
-    body: 'The app checks this account like any therapist again, so sessions with different clients at the same time can show as double-booked. They stay as they are; find them with the Has warnings filter on Appointments and under To check on Weekly recurring sessions.',
+    body: 'The app checks this account like any therapist again, so sessions with different clients at the same time can show as double-booked. They stay as they are; find them with the Has warnings filter on Appointments and on Weekly recurring sessions.',
   },
   timeWindows: {
     title: 'Limits and reminders',

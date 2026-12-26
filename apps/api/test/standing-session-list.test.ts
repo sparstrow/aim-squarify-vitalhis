@@ -84,7 +84,7 @@ describe('standing sessions page', () => {
       ['Client Two', 2],
     ]);
     expect(res.tabCounts).toEqual({ current: 2, to_check: 1, ended: 1, all: 3 });
-    expect(res.summary).toEqual({ count: 2, minutes: 180 });
+    expect(res.summary).toEqual({ count: 2, minutes: 180, withWarnings: 1 });
     expect(res.rows[1]!.warnings).toContainEqual({ kind: 'client_excluded' });
     expect((await query({ tab: 'to_check' })).rows.map((r) => r.id)).toEqual([tue]);
     expect((await query({ tab: 'ended' })).rows.map((r) => r.id)).toEqual([ended]);
@@ -106,6 +106,18 @@ describe('standing sessions page', () => {
       { value: 'Bob', count: 1 },
     ]);
     expect(JSON.stringify(await audits('standing_sessions.viewed'))).not.toMatch(/"two"|"ann"|Client One|Client Two/i);
+  });
+
+  it('shows only the ones with a warning, following the tab, search and filters', async () => {
+    const flagged = await query({ tab: 'all', onlyWarnings: true });
+    expect(flagged.rows.map((r) => r.id)).toEqual([tue]);
+    expect(flagged.summary).toMatchObject({ count: 1, withWarnings: 1 });
+    expect(flagged.tabCounts).toEqual({ current: 1, to_check: 1, ended: 0, all: 1 });
+    expect((await audits('standing_sessions.viewed')).at(-1)).toMatchObject({ onlyWarnings: true, count: 1 });
+    // The number follows what is listed, with the button off too.
+    expect((await query({ search: 'one' })).summary).toMatchObject({ count: 1, withWarnings: 0 });
+    expect((await query({ search: 'one', onlyWarnings: true })).rows).toEqual([]);
+    expect((await query({ tab: 'ended' })).summary.withWarnings).toBe(0);
   });
 
   it('lists one therapist’s or one client’s, for their profile', async () => {

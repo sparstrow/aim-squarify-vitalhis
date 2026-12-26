@@ -18,6 +18,8 @@ import {
   PICKABLE_SESSION_TYPES,
   SESSION_TYPES,
   SESSION_TYPE_LABELS,
+  SESSION_WARNING_LABELS,
+  isWarningNote,
   WORK_SETTING_LABELS,
   ageText,
   can,
@@ -168,6 +170,8 @@ const shownSession = (config: Config, a: Appointment) => ({
   ...(a.billable === null ? {} : { billable: a.billable }),
   ...(a.amountCents === null ? {} : { amount: a.amountCents / 100 }),
   ...(a.recurring ? { recurring: true } : {}),
+  // Problems to look at, without the notes.
+  ...(a.warnings?.some((w) => !isWarningNote(w)) ? { warnings: a.warnings.filter((w) => !isWarningNote(w)).map((w) => SESSION_WARNING_LABELS[w.kind]) } : {}),
   ...(a.type ? { sessionType: SESSION_TYPE_LABELS[a.type] } : {}),
   ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
   // Its therapist is away: what was decided, and who has it instead.
@@ -584,7 +588,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'find_sessions',
     title: 'Find sessions',
-    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet. totals gives the hours of every session that matches, cancelled ones included, split into billable and non-billable, and the billable amount.`,
+    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet. Each session shows its warnings (time off, double booking…), withWarnings counts them, and onlyWarnings lists only those. totals gives the hours of every session that matches, cancelled ones included, split into billable and non-billable, and the billable amount.`,
     needs: ['appointments.read'],
     readOnly: true,
     input: z.object({
@@ -593,8 +597,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       search: z.string().trim().min(1).max(100).optional(),
       sessionType: z.enum(SESSION_TYPES).optional(),
       needsDecision: z.boolean().optional(),
+      onlyWarnings: z.boolean().optional(),
     }),
-    run: async (ctx, { from, to, search, sessionType, needsDecision }) => {
+    run: async (ctx, { from, to, search, sessionType, needsDecision, onlyWarnings }) => {
       if (to < from) throw new ToolError('The last date must not be before the first.');
       if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > MAX_DAYS_SEARCHED) throw new ToolError(`Search at most ${MAX_DAYS_SEARCHED} days at a time.`);
       const next = new Date(Date.parse(to) + 86_400_000).toISOString().slice(0, 10);
@@ -608,6 +613,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ...(search ? { search } : {}),
         ...(items.length ? { filter: { match: 'all', items } } : {}),
         ...(needsDecision ? { pageSize: 500 } : {}),
+        // Without schedule.plan there are no warnings to show; asking for only those is refused by the route.
+        ...(onlyWarnings ? { warnings: 'only' } : can(ctx.req.auth!.user.permissions, 'schedule.plan') ? { warnings: 'show' } : {}),
         sort: { key: 'start', dir: 'asc' },
       });
       if (needsDecision) {
@@ -624,6 +631,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           ...(billableSeconds === null ? {} : { billableHours: hours(billableSeconds), nonBillableHours: hours(totalSeconds - billableSeconds) }),
           ...(can(ctx.req.auth!.user.permissions, 'billing.read') ? { billableAmount: billableAmountCents / 100, currency } : {}),
         },
+        ...(r.summary.withWarnings === undefined ? {} : { withWarnings: r.summary.withWarnings }),
         shown: r.appointments.length,
         sessions: r.appointments.map((a) => shownSession(ctx.config, a)),
       };

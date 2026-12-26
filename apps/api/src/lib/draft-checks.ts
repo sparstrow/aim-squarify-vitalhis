@@ -73,6 +73,24 @@ interface EntryRow {
   room: string | null;
 }
 
+/** Remembers the answer for the last list asked about: the checks ask about the same one again and again. */
+function oncePerList<T>(make: (drafts: readonly DraftToCheck[]) => T) {
+  let last: { list: readonly DraftToCheck[]; made: T } | null = null;
+  return (list: readonly DraftToCheck[]): T => {
+    if (last?.list !== list) last = { list, made: make(list) };
+    return last.made;
+  };
+}
+function byClientId<T>(rows: readonly { client: string; session: T }[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const r of rows) {
+    const had = out.get(r.client);
+    if (had) had.push(r.session);
+    else out.set(r.client, [r.session]);
+  }
+  return out;
+}
+
 /**
  * Grouping issues of a draft: each client's week is their drafts plus what's in Clockify for them and
  * their siblings, not cancelled. Loaded once for `clientIds` between two days.
@@ -96,16 +114,17 @@ async function prepareGrouping(q: DbClient, ws: readonly string[], timeZone: str
         }`,
     ignore.length ? [groupedIds(grouping), ws, timeZone, first, last, ignore] : [groupedIds(grouping), ws, timeZone, first, last],
   );
-  const live = booked.map((b) => ({ client: b.client_id, session: groupSession(rules, b.day, b.start, b.start + b.minutes, b.location, b.task_name) }));
+  const live = byClientId(booked.map((b) => ({ client: b.client_id, session: groupSession(rules, b.day, b.start, b.start + b.minutes, b.location, b.task_name) })));
   const asSession = (d: DraftToCheck) => groupSession(rules, d.date, toMin(d.start), toMin(d.start) + d.minutes, d.location, d.serviceName, d.discipline);
+  // Each session of a list keeps one object, so it's never compared with itself.
+  const planOf = oncePerList((drafts: readonly DraftToCheck[]) => {
+    const own = new Map(drafts.map((d) => [d.id, { client: d.clientId, session: asSession(d) }]));
+    return { own, perClient: byClientId([...own.values()]) };
+  });
   const issues = (d: DraftToCheck, drafts: readonly DraftToCheck[]): DraftWarning[] => {
     if (!grouping.has(d.clientId)) return [];
-    // The same object as in the list: a session is never compared with itself.
-    const me = asSession(d);
-    return groupingOf(grouping, d.clientId, me, (client) => [
-      ...live.filter((l) => l.client === client).map((l) => l.session),
-      ...drafts.filter((o) => o.clientId === client).map((o) => (o.id === d.id ? me : asSession(o))),
-    ]);
+    const { own, perClient } = planOf(drafts);
+    return groupingOf(grouping, d.clientId, own.get(d.id)!.session, (client) => [...(live.get(client) ?? []), ...(perClient.get(client) ?? [])]);
   };
   return { siblings, issues };
 }
@@ -242,6 +261,23 @@ export async function prepareDraftChecks(
   const { siblings, issues: groupingWarnings } = await prepareGrouping(q, ws, timeZone, clientIds, dates[0]!, dates[dates.length - 1]!, [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))]);
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
+  // A long range has thousands of entries: look them up by the (UTC) days they touch, not one by one per session.
+  const dayOf = (ms: number) => Math.floor(ms / 86_400_000);
+  const entriesByDay = new Map<number, EntryRow[]>();
+  for (const x of entries) {
+    for (let day = dayOf(x.start_at.getTime()); day <= dayOf(entryEnd(x)); day++) {
+      const list = entriesByDay.get(day);
+      if (list) list.push(x);
+      else entriesByDay.set(day, [x]);
+    }
+  }
+  const entriesOn = (firstDay: number, lastDay: number) => {
+    const found = new Set<EntryRow>();
+    for (let day = firstDay; day <= lastDay; day++) for (const x of entriesByDay.get(day) ?? []) found.add(x);
+    return [...found];
+  };
+  // Real drafts only: sessions already in Clockify are among the entries.
+  const plainOf = oncePerList((list) => list.filter((d) => !d.entryId));
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
   const draftSide = (d: DraftToCheck): DyadSide => ({
     client: `${d.workspaceId}|${d.projectId}`,
@@ -311,8 +347,9 @@ export async function prepareDraftChecks(
 
     // Double-booking: the therapist (any other session), the client (with someone else).
     // Sessions already in Clockify are among `entries`; only real drafts are "others".
-    const others = drafts.filter((o) => o.id !== d.id && !o.entryId && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
-    const live = entries.filter((x) => x.id !== d.entryId && x.start_at.getTime() < e && entryEnd(x) > s);
+    const plain = plainOf(drafts);
+    const others = plain.filter((o) => o.id !== d.id && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
+    const live = entriesOn(dayOf(s), dayOf(e)).filter((x) => x.id !== d.entryId && x.start_at.getTime() < e && entryEnd(x) > s);
     const group = groupAccounts.has(d.staffId);
     const mineDrafts = clashingSessions(group, d.clientId, others.filter((o) => o.staffId === d.staffId), (o) => o.clientId);
     const mineClockify = d.clockifyUserId
@@ -328,11 +365,11 @@ export async function prepareDraftChecks(
     const prefersOne = oneLocation.has(d.staffId);
     if ((travelGap > 0 || prefersOne) && d.location) {
       const near = [
-        ...drafts
-          .filter((o) => o.id !== d.id && !o.entryId && o.staffId === d.staffId && o.date === d.date)
+        ...plain
+          .filter((o) => o.id !== d.id && o.staffId === d.staffId && o.date === d.date)
           .map((o) => ({ start: toMin(o.start), end: toMin(o.start) + o.minutes, location: o.location })),
         ...(d.clockifyUserId
-          ? entries
+          ? entriesOn(dayOf(s) - 1, dayOf(e) + 1)
               .filter((x) => x.id !== d.entryId && x.end_at && x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId)
               .map((x) => ({
                 start: span.startMin + Math.round((x.start_at.getTime() - s) / 60_000),

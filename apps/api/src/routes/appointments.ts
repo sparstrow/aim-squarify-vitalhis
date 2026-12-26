@@ -21,6 +21,9 @@ import {
   type NameRules,
   type SyncStatus,
   SESSION_TYPE_LABELS,
+  SESSION_WARNING_LABELS,
+  isWarningNote,
+  type DraftWarning,
   type SessionType,
   type SessionTypeInfo,
 } from '@vitalhis/shared';
@@ -28,7 +31,7 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { ownSessionsSql, ownSessionsUserId, seesBillable, seesMoney } from '../auth/scope.ts';
+import { ownSessionsSql, ownSessionsUserId, seesBillable, seesMoney, seesWarnings } from '../auth/scope.ts';
 import { tagsFor, tagsSql } from '../lib/billing-tags.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import { rowStatus, shownStatusSql } from '../lib/session-status.ts';
@@ -36,6 +39,7 @@ import { coveredNameSql, loadSessionTypes, sessionTypeSql } from '../lib/session
 import { loadTimeOffInfo } from '../lib/time-off-sessions.ts';
 import { missingAssistantIds } from '../lib/assistant.ts';
 import { seriesKinds } from '../lib/booked-series.ts';
+import { sessionWarnings } from '../lib/session-warnings.ts';
 import { sessionPeople } from '../lib/session-people.ts';
 import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -84,11 +88,34 @@ const tagsFilter = (tags: string): SqlCustomBuilder => (op, values, bind, field)
   return op === 'is' ? `(${any})` : `(NOT (${any}))`;
 };
 
+/** What the scheduling checks found, by session id. A session that isn't checked has no entry. */
+type Warned = ReadonlyMap<string, DraftWarning[]>;
+
+/** The kinds of problem of a session, without the notes (no hours set, a dyad). */
+const problemKinds = (warnings: readonly DraftWarning[] | undefined) => [...new Set((warnings ?? []).filter((w) => !isWarningNote(w)).map((w) => w.kind))];
+
+/** The sessions with something to check, and how many problems each has. */
+const problemCounts = (warned: Warned) => [...warned].flatMap(([id, list]) => { const n = problemKinds(list).length; return n ? [{ id, n }] : []; });
+
+/** Warnings are worked out, not stored, so their filter is a list of the ids that have them. */
+const warningsFilter = (warned: Warned): SqlCustomBuilder => (op, values, bind, field) => {
+  const having = (test: (kinds: string[]) => boolean) => bind([...warned].flatMap(([id, list]) => (test(problemKinds(list)) ? [id] : [])));
+  const any = () => `e.id = ANY(${having((k) => k.length > 0)}::uuid[])`;
+  if (op === 'is_empty') return `(NOT (${any()}))`;
+  if (op === 'is_not_empty') return `(${any()})`;
+  if (op !== 'is' && op !== 'is_not') throw invalidFilter(field);
+  if (values.length === 0) return null;
+  const has = [`e.id = ANY(${having((k) => k.some((kind) => values.includes(kind)))}::uuid[])`, ...(values.includes('') ? [`NOT (${any()})`] : [])].join(' OR ');
+  return op === 'is' ? `(${has})` : `(NOT (${has}))`;
+};
+
 /** A column's clinic clock time, "HH:MM". */
 const clockSql = (column: 'start_at' | 'end_at', timeZoneParam: string) => `to_char(${column} AT TIME ZONE ${timeZoneParam}, 'HH24:MI')`;
 
-function appointmentFieldMap(timeZone: string, billable: boolean, statusExpr: string, rules: NameRules): SqlFieldMap<AppointmentFilterField> {
+function appointmentFieldMap(timeZone: string, billable: boolean, statusExpr: string, rules: NameRules, warned: Warned): SqlFieldMap<AppointmentFilterField> {
   return {
+    // Only reached with schedule.plan: loadWarned refuses it otherwise.
+    warnings: { kind: 'custom', build: warningsFilter(warned) },
     tags: { kind: 'custom', build: tagsFilter(tagsSql(billable)) },
     startTime: { kind: 'text', expr: (bind) => clockSql('start_at', bind(timeZone)) },
     endTime: { kind: 'text', expr: (bind) => clockSql('end_at', bind(timeZone)) },
@@ -168,6 +195,9 @@ function sortSql(sort: AppointmentSort | undefined, tz: string, tags: string, st
       return `NULLIF(lower(array_to_string(${tags}, ', ')), '') ${dir} NULLS LAST, start_at DESC, id DESC`;
     case 'duration':
       return `duration_seconds ${dir} NULLS LAST, start_at DESC, id DESC`;
+    case 'warnings':
+      // Ascending puts the ones with the most warnings first; none go last either way.
+      return `w.problems ${sort.dir === 'asc' ? 'DESC' : 'ASC'} NULLS LAST, start_at DESC, id DESC`;
     case 'amount':
       return `(CASE WHEN billable THEN amount_cents ELSE NULL END) ${dir} NULLS LAST, start_at DESC, id DESC`;
   }
@@ -179,6 +209,23 @@ const APPOINTMENT_SELECT_COLUMNS = `id, workspace_id, start_at, end_at, duration
 const billingOnly = () => new HttpError(403, 'billing_only', 'Session amounts need billing access.');
 const billableOnly = () => new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');
 
+const warningsOnly = () => new HttpError(403, 'plan_only', 'Your access doesn’t include session warnings.');
+
+/**
+ * Runs the scheduling checks on every session in the query's dates, when the query needs them: to show,
+ * count, filter or sort by. All of them, not one page, as the count and the filter are over the whole
+ * list. Null when they weren't asked for.
+ */
+async function loadWarned(db: Db, config: Config, q: z.output<typeof appointmentsQuerySchema>, allowed: boolean): Promise<Warned | null> {
+  const filtered = filterFieldNames(q.filter).includes('warnings');
+  if (!allowed) {
+    if (q.warnings || filtered) throw warningsOnly();
+    return null;
+  }
+  if (!q.warnings && !filtered && q.sort?.key !== 'warnings') return null;
+  return sessionWarnings(db, config.clockify.workspaceIds, config.timeZone, { startingFrom: q.from, startingBefore: q.to });
+}
+
 /** Shared WHERE / ORDER BY builder for both /api/appointments/query and /api/appointments/export ('all'). Expects alias `e`. */
 function buildAppointmentsQuery(
   q: z.output<typeof appointmentsQuerySchema>,
@@ -187,17 +234,19 @@ function buildAppointmentsQuery(
   money: boolean,
   billable: boolean,
   rules: NameRules,
+  warned: Warned | null,
 ) {
+  const problems = warned ? problemCounts(warned) : [];
   const search = q.search ? likePattern(q.search) : null;
   // location / room: undefined = all, null = not set, a name = that one.
-  const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId, q.ids ?? null];
+  const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId, q.warnings === 'only' ? problems.map((p) => p.id) : null];
   // Filtering by amount would reveal amounts, so it needs billing access like the column does.
   if (!money && filterFieldNames(q.filter).includes('amount')) throw billingOnly();
   // The same for whether a session is billable.
   if (!billable && (q.tab !== 'all' || q.groupBy === 'billable' || filterFieldNames(q.filter).includes('billable'))) throw billableOnly();
   const statusExpr = shownStatusSql('e', rules, billable);
   const typeExpr = sessionTypeSql('e', rules);
-  const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone, billable, statusExpr, rules), baseParams.length + 1);
+  const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone, billable, statusExpr, rules, warned ?? new Map()), baseParams.length + 1);
   const filterParams = [...baseParams, ...compiled.params];
 
   // Only workspaces that are still configured: dropping one from the config hides its data.
@@ -220,17 +269,24 @@ function buildAppointmentsQuery(
   const groupParams = needsTz ? [...filterParams, config.timeZone] : filterParams;
   const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy, tzParamIdx, statusExpr, typeExpr) : null;
   // Sorting by amount would reveal amounts: without billing.read it falls back to the default order.
-  const sort = (q.sort?.key === 'amount' && !money) || (q.sort?.key === 'billable' && !billable) ? undefined : q.sort;
+  // The same without what the checks found.
+  const sort = (q.sort?.key === 'amount' && !money) || (q.sort?.key === 'billable' && !billable) || (q.sort?.key === 'warnings' && !warned) ? undefined : q.sort;
   const clockSort = sort?.key === 'startTime' || sort?.key === 'endTime';
   // The group queries don't sort, so they mustn't get a time zone only the sort uses.
-  const orderParams = clockSort && !needsTz ? [...groupParams, config.timeZone] : groupParams;
+  const orderParams = clockSort && !needsTz ? [...groupParams, config.timeZone] : [...groupParams];
+  // How many problems each session has, joined only to sort by it.
+  let sortJoin = '';
+  if (sort?.key === 'warnings') {
+    orderParams.push(problems.map((p) => p.id), problems.map((p) => p.n));
+    sortJoin = `LEFT JOIN unnest($${orderParams.length - 1}::uuid[], $${orderParams.length}::int[]) AS w(session_id, problems) ON w.session_id = e.id`;
+  }
   const sorted = sortSql(sort, `$${tzParamIdx}`, tagsSql(billable), statusExpr, typeExpr);
   const orderBy = groupDef ? `${groupDef.orderExpr}, ${sorted}` : sorted;
 
-  return { filterParams, baseWhere, tabWhere, groupParams, orderParams, groupDef, orderBy, filterFields: filterFieldNames(q.filter) };
+  return { filterParams, baseWhere, tabWhere, groupParams, orderParams, sortJoin, groupDef, orderBy, problemIds: problems.map((p) => p.id), filterFields: filterFieldNames(q.filter) };
 }
 
-function appointmentExportColumns(keys: readonly AppointmentExportColumn[], timeZone: string, billable: boolean, rules: NameRules, types: Map<string, SessionTypeInfo>): XlsxColumn<Row>[] {
+function appointmentExportColumns(keys: readonly AppointmentExportColumn[], timeZone: string, billable: boolean, rules: NameRules, types: Map<string, SessionTypeInfo>, warned: Warned): XlsxColumn<Row>[] {
   const cols: XlsxColumn<Row>[] = [];
   for (const key of keys) {
     switch (key) {
@@ -295,6 +351,9 @@ function appointmentExportColumns(keys: readonly AppointmentExportColumn[], time
           cell: (r) => (r.billable && r.amount_cents !== null ? moneyCell(Number(r.amount_cents), r.currency) : null),
         });
         break;
+      case 'warnings':
+        cols.push({ header: 'Warnings', width: 48, cell: (r) => textCell(problemKinds(warned.get(r.id)).map((k) => SESSION_WARNING_LABELS[k]).join('; ') || null) });
+        break;
     }
   }
   return cols;
@@ -321,7 +380,8 @@ export async function appointmentRoutes(
     const money = seesMoney(req);
     const billable = seesBillable(req);
     const rules = await loadNameRules(db);
-    const built = buildAppointmentsQuery(q, config, ownUserId, money, billable, rules);
+    const warned = await loadWarned(db, config, q, seesWarnings(req));
+    const built = buildAppointmentsQuery(q, config, ownUserId, money, billable, rules, warned);
 
     const rowParams = [...built.orderParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
@@ -329,7 +389,7 @@ export async function appointmentRoutes(
 
     const { rows } = await db.query<Row>(
       `SELECT ${APPOINTMENT_SELECT_COLUMNS}
-         FROM clockify_time_entries e
+         FROM clockify_time_entries e ${built.sortJoin}
         WHERE ${built.tabWhere}
         ORDER BY ${built.orderBy}
         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -346,6 +406,14 @@ export async function appointmentRoutes(
       built.filterParams,
     );
     const t = totals[0]!;
+    let withWarnings: number | undefined;
+    if (q.warnings && warned) {
+      const { rows: n } = await db.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM clockify_time_entries e WHERE ${built.tabWhere} AND e.id = ANY($${built.filterParams.length + 1}::uuid[])`,
+        [...built.filterParams, built.problemIds],
+      );
+      withWarnings = n[0]!.n;
+    }
 
     const { rows: tabRows } = await db.query<{ all: number; billable: number; non_billable: number }>(
       `SELECT count(*)::int AS all,
@@ -419,6 +487,7 @@ export async function appointmentRoutes(
         scope: own ? 'own' : 'all',
         filterFields: built.filterFields,
         conditionCount: countFilterConditions(q.filter),
+        ...(q.warnings ? { warnings: q.warnings, withWarnings } : {}),
       },
     });
 
@@ -439,6 +508,7 @@ export async function appointmentRoutes(
         room: r.room,
         status: rowStatus(r, rules, billable),
         tags: tagsFor(r.tags ?? [], billable),
+        ...(q.warnings && warned?.has(r.id) ? { warnings: warned.get(r.id) } : {}),
         ...(missingAssistant.has(r.id) ? { assistantMissing: true } : {}),
         ...(inSeries.has(r.id) ? { recurring: inSeries.get(r.id) } : {}),
         ...people.get(r.id),
@@ -453,6 +523,7 @@ export async function appointmentRoutes(
         billableSeconds: billable ? Number(t.billable_seconds) : null,
         billableAmountCents: money ? Number(t.billable_cents) : 0,
         currency: t.currency,
+        ...(withWarnings === undefined ? {} : { withWarnings }),
       },
       tabCounts,
       ...(groups ? { groups } : {}),
@@ -473,18 +544,22 @@ export async function appointmentRoutes(
       if (!money && (body.columns.includes('amount') || (body.scope === 'all' && body.query.sort?.key === 'amount'))) {
         throw billingOnly();
       }
+      const wantsWarnings = body.columns.includes('warnings');
+      if (wantsWarnings && !seesWarnings(req)) throw warningsOnly();
 
       let rows: Row[];
+      let warned: Warned | null = null;
       let extraMetadata: Record<string, unknown> = {};
       const rules = await loadNameRules(db);
 
       if (body.scope === 'all') {
-        const built = buildAppointmentsQuery(body.query, config, ownUserId, money, billable, rules);
+        warned = await loadWarned(db, config, body.query, seesWarnings(req));
+        const built = buildAppointmentsQuery(body.query, config, ownUserId, money, billable, rules, warned);
         const params = [...built.orderParams, EXPORT_MAX_ROWS + 1];
         const limitIdx = params.length;
         const result = await db.query<Row>(
           `SELECT ${APPOINTMENT_SELECT_COLUMNS}
-             FROM clockify_time_entries e
+             FROM clockify_time_entries e ${built.sortJoin}
             WHERE ${built.tabWhere}
             ORDER BY ${built.orderBy}
             LIMIT $${limitIdx}`,
@@ -508,6 +583,7 @@ export async function appointmentRoutes(
           groupBy: body.query.groupBy,
           filterFields: built.filterFields,
           conditionCount: countFilterConditions(body.query.filter),
+          ...(body.query.warnings ? { warnings: body.query.warnings } : {}),
         };
       } else {
         const uniqueIds = [...new Set(body.ids)];
@@ -524,9 +600,10 @@ export async function appointmentRoutes(
         rows = uniqueIds.map((id) => byId.get(id)).filter((r): r is Row => r !== undefined);
       }
 
+      if (wantsWarnings && !warned) warned = await sessionWarnings(db, config.clockify.workspaceIds, config.timeZone, { ids: rows.map((r) => r.id) });
       const wantsType = body.columns.includes('type') || body.columns.includes('coveringFor');
       const types = wantsType ? await loadSessionTypes(db, rows.map((r) => r.id), rules, config.timeZone) : new Map<string, SessionTypeInfo>();
-      const columns = appointmentExportColumns(body.columns, config.timeZone, billable, rules, types);
+      const columns = appointmentExportColumns(body.columns, config.timeZone, billable, rules, types, warned ?? new Map());
       const buffer = await buildWorkbook('Appointments', columns, rows);
 
       // Audit before sending (fail closed). Never names, search text or filter values.
@@ -602,6 +679,17 @@ export async function appointmentRoutes(
       derived('', clockSql('end_at', '$5'), '1', [config.timeZone]),
     ]);
 
+    // Sessions per kind of warning, over the same dates; one with none counts under the empty value.
+    let warnings: FacetBucket[] | undefined;
+    if (seesWarnings(req)) {
+      const found = await sessionWarnings(db, config.clockify.workspaceIds, config.timeZone, { startingFrom: q.from, startingBefore: q.to });
+      const counts = new Map<string, number>();
+      for (const list of found.values()) for (const kind of problemKinds(list)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      const all = client.reduce((n, b) => n + b.count, 0);
+      const none = all - problemCounts(found).length;
+      warnings = [...[...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)), ...(none > 0 ? [{ value: null, count: none }] : [])];
+    }
+
     await writeAudit(db, {
       ...auditContext(req),
       action: 'appointments.facets_viewed',
@@ -610,7 +698,7 @@ export async function appointmentRoutes(
       metadata: { from: q.from, to: q.to, scope: ownUserId ? 'own' : 'all' },
     });
 
-    const body: AppointmentsFacetsResponse = { client, service, staff, location, room, status, type, coveringFor, tags, startTime, endTime };
+    const body: AppointmentsFacetsResponse = { client, service, staff, location, room, status, type, coveringFor, tags, startTime, endTime, ...(warnings ? { warnings } : {}) };
     return body;
   });
 
