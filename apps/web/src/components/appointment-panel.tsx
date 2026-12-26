@@ -44,11 +44,11 @@ import { Calendar } from '@/components/ui/calendar';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { DurationField, sessionMinutes } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
@@ -85,7 +85,8 @@ interface FormState {
   serviceId: string | null;
   date: string; // yyyy-mm-dd
   startTime: string; // HH:mm
-  durationMinutes: number;
+  /** Null while blank. */
+  durationMinutes: number | null;
   /** Null without billing.status: not shown, and kept as it is. */
   billable: boolean | null;
   tagIds: string[];
@@ -132,12 +133,13 @@ function startOf(f: FormState): Date | null {
 /** `typeOf`: the session as it was, when its type can be picked; null leaves the type to the server. */
 function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null {
   const start = startOf(f);
-  if (!start || !f.clientId) return null;
+  const minutes = sessionMinutes(f.durationMinutes);
+  if (!start || !f.clientId || minutes === null) return null;
   return {
     projectId: f.clientId,
     taskId: f.serviceId,
     start: start.toISOString(),
-    end: new Date(start.getTime() + f.durationMinutes * 60_000).toISOString(),
+    end: new Date(start.getTime() + minutes * 60_000).toISOString(),
     ...(f.billable === null ? {} : { billable: f.billable }),
     tagIds: f.tagIds,
     location: f.location.trim() || null,
@@ -165,11 +167,12 @@ export function durationTo(startTime: string, endTime: string): number | null {
   return (e - s + 1440) % 1440 || 1440;
 }
 
-export function durationChoices(current: number): number[] {
-  const list = Array.from({ length: 16 }, (_, i) => (i + 1) * 15); // 15 min ... 4 h
-  for (const extra of [300, 360, 420, 480]) list.push(extra);
-  if (!list.includes(current)) list.push(current);
-  return list.sort((a, b) => a - b);
+/** The end time that many minutes after the start ("HH:MM"), or "" while either is blank. */
+export function endTimeOf(startTime: string, minutes: number | null): string {
+  const s = minutesOf(startTime);
+  if (s === null || minutes === null) return '';
+  const e = (s + minutes) % 1440;
+  return `${pad(Math.floor(e / 60))}:${pad(e % 60)}`;
 }
 
 // ─── Small pieces ───
@@ -532,7 +535,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   });
 
   const start = startOf(form);
-  const end = start ? new Date(start.getTime() + form.durationMinutes * 60_000) : null;
+  const minutes = sessionMinutes(form.durationMinutes);
+  const end = start && minutes !== null ? new Date(start.getTime() + minutes * 60_000) : null;
   const statuses = options.data?.statuses ?? [];
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const manualBillingChange =
@@ -696,11 +700,11 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-start`}>Start</Label>
+            <Label htmlFor={`${ids}-start`} className="min-h-6">Start</Label>
             <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-end`}>End</Label>
+            <Label htmlFor={`${ids}-end`} className="min-h-6">End</Label>
             <TimeField
               id={`${ids}-end`}
               stepMinutes={1}
@@ -718,18 +722,19 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
               <Label htmlFor={`${ids}-duration`}>Duration</Label>
             </HelpTarget>
-            <Select value={String(form.durationMinutes)} onValueChange={(v) => set({ durationMinutes: Number(v) })}>
-              <SelectTrigger id={`${ids}-duration`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {durationChoices(form.durationMinutes).map((m) => (
-                  <SelectItem key={m} value={String(m)}>
-                    {formatDuration(m * 60)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <DurationField
+              id={`${ids}-duration`}
+              label="Duration"
+              value={form.durationMinutes}
+              onChange={(durationMinutes) => set({ durationMinutes })}
+              aria-invalid={minutes === null}
+              aria-describedby={minutes === null ? `${ids}-duration-error` : undefined}
+            />
+            {minutes === null && (
+              <p id={`${ids}-duration-error`} className="text-xs text-destructive">
+                {form.durationMinutes ? 'At most 24 hours' : 'Enter how long it lasts'}
+              </p>
+            )}
           </div>
         </div>
 
@@ -844,7 +849,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
         <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
           <span className={cn('size-1.5 rounded-full', closedBlocked ? 'bg-destructive' : dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
-          {!update ? 'Pick a client, date and time' : closedBlocked ? 'The clinic is closed then' : dirty ? 'Unsaved changes' : 'No changes'}
+          {minutes === null ? 'Check the duration' : !update ? 'Pick a client, date and time' : closedBlocked ? 'The clinic is closed then' : dirty ? 'Unsaved changes' : 'No changes'}
         </span>
         <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel

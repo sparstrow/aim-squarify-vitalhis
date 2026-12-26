@@ -118,6 +118,8 @@ describe('client goals (agreed schedule)', () => {
     await bad(goal({ amount: 6.1 }), 400);
     await bad(goal({ unit: 'sessions', amount: 1.5 }), 400);
     await bad(goal({ amount: 0 }), 400);
+    // The session length is typed: whole 5 minutes, 5 minutes to 12 hours.
+    for (const sessionMinutes of [0, 47, 725]) await bad(goal({ sessionMinutes }), 400);
     await bad(goal({ startsOn: '2027-02-01', endsOn: '2027-01-01' }), 400);
     await bad(goal({ note: 'x'.repeat(201) }), 400);
     await bad(goal({ serviceId: notTaken, startsOn: '2028-01-03' }), 400, 'service_not_taken');

@@ -5,11 +5,9 @@ import { CalendarCheck, Loader2, Pencil, Plus, Repeat, Target, Trash2 } from 'lu
 import { toast } from 'sonner';
 import {
   GOAL_NOTE_MAX,
-  GOAL_SESSION_LENGTHS,
   clientGoalInputSchema,
   goalText,
   isAssistantService,
-  minutesText,
   type AgreedSchedule,
   type ClientGoal,
   type ClientGoalInput,
@@ -26,7 +24,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
@@ -35,6 +32,7 @@ import { useCan } from '@/lib/session';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
 import { Combobox } from '@/components/appointment-panel';
+import { DurationField } from '@/components/duration-field';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 
@@ -360,8 +358,6 @@ function GoalCard({
   );
 }
 
-const FLEXIBLE = 'flexible';
-
 function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; defaultFrom?: string; onDone: () => void }) {
   const queryClient = useQueryClient();
   // A goal's service may no longer be taken; keep it selectable while editing that goal.
@@ -369,7 +365,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
   const [serviceId, setServiceId] = useState(goal?.serviceId ?? (services.length === 1 ? services[0]!.id : ''));
   const [unit, setUnit] = useState<GoalUnit>(goal?.unit ?? 'hours');
   const [amount, setAmount] = useState(goal ? String(goal.amount) : '');
-  const [length, setLength] = useState(goal?.sessionMinutes ? String(goal.sessionMinutes) : FLEXIBLE);
+  const [length, setLength] = useState<number | null>(goal?.sessionMinutes ?? null);
   const [startsOn, setStartsOn] = useState(goal?.startsOn ?? defaultFrom ?? today());
   const [endsOn, setEndsOn] = useState(goal?.endsOn ?? '');
   const [note, setNote] = useState(goal?.note ?? '');
@@ -378,13 +374,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
     serviceId,
     unit,
     amount: Number(amount),
-    sessionMinutes: length === FLEXIBLE ? null : Number(length),
+    sessionMinutes: length,
     startsOn,
     endsOn: endsOn || null,
     note: note.trim() || null,
   };
   const check = clientGoalInputSchema.safeParse(body);
   const amountBad = amount.trim() !== '' && !check.success && check.error.issues.some((i) => i.path[0] === 'amount');
+  const lengthBad = check.success ? undefined : check.error.issues.find((i) => i.path[0] === 'sessionMinutes')?.message;
   const datesBad = !check.success && check.error.issues.some((i) => i.path[0] === 'endsOn');
 
   // Adding a goal for a service that has an ongoing one from earlier: that one ends the day before.
@@ -469,23 +466,20 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
         </fieldset>
 
         <div className="space-y-2">
-          <Label htmlFor="goal-length">Session length</Label>
-          <Select value={length} onValueChange={setLength}>
-            <SelectTrigger id="goal-length" className="w-48 max-md:w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={FLEXIBLE}>Flexible</SelectItem>
-              {[...new Set([...GOAL_SESSION_LENGTHS, ...(goal?.sessionMinutes ? [goal.sessionMinutes] : [])])]
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <SelectItem key={m} value={String(m)}>
-                    {minutesText(m)}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">As agreed, e.g. 6 h as 2 h × 3. Sessions of another length are noted in the week views.</p>
+          <Label htmlFor="goal-length">Session length (optional)</Label>
+          <DurationField
+            id="goal-length"
+            label="Session length"
+            value={length}
+            onChange={setLength}
+            className="w-48 max-md:w-full"
+            aria-invalid={!!lengthBad}
+            aria-describedby="goal-length-note"
+          />
+          {lengthBad && <p className="text-xs text-destructive">{lengthBad}</p>}
+          <p id="goal-length-note" className="text-xs text-muted-foreground">
+            Leave it empty when any length is fine. As agreed, e.g. 6 h as 2 h × 3. Sessions of another length are noted in the week views.
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-1 max-md:gap-3">

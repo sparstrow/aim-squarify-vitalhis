@@ -5,7 +5,7 @@ Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Weeks can
 ## Overview
 Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
 - an amount, in **hours a week** ("6 h a week") or **sessions a week** ("2 sessions a week"), chosen per goal;
-- optionally the agreed **session length** ("2 h sessions", so 3 a week);
+- optionally the agreed **session length** ("2 h sessions", so 3 a week), typed in hours and minutes (whole 5 minutes, 5 minutes to 12 hours); empty means any length;
 - dates: **From**, and optionally **Until**;
 - a short note for the team. Never clinical details.
 
@@ -31,7 +31,7 @@ Each week's draft is built from them (step 5). Goals and recurring sessions are 
   - One card per recurring session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove; ended ones behind **Show ended recurring sessions**.
   - Each current goal shows what its recurring sessions add up to: "✓ Recurring sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the recurring sessions that apply in the week the goal is in effect from today.
   - **Checks**, run on each recurring session's next date: the therapist's hours and location (as in booking), before their first day, starts before the client's start date, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another recurring session of the therapist at that time (any client), and another recurring session of this client with someone else at that time. If the next date fits but the therapist's hours change later and it no longer does, it says from which date. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.
-  - The form: service, therapist (only those who offer the picked service, with Show all therapists for anyone else; those not taking sessions are listed last), day, start, length (defaults to the goal's agreed length), location and room (room space shown for the next date), from and until.
+  - The form: service, therapist (only those who offer the picked service, with Show all therapists for anyone else; those not taking sessions are listed last), day, start, end and length (hours and minutes, typed; defaults to the goal's agreed length; changing the start or the length moves the end, changing the end changes the length), location and room (room space shown for the next date), from and until.
   - **Remove** is for mistakes; to stop one, set an end date.
 - **Clients page details pane and client profile Overview:** "N recurring sessions a week", with the "to check" badge.
 - **Clients page details pane:** an **Agreed schedule** section lists the current goals, with **Edit** (or **Add goal**) opening the same panel.
@@ -54,7 +54,7 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
   - **empty**.
   A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify". Sessions that fall in a [clinic holiday](../holidays/README.md) are also left out (`closed` count), existing drafts show a `clinic_closed` warning, and publishing refuses closed sessions.
 - **Draft sessions** show with a dashed blue outline on top of the week's Clockify sessions (a **Draft** key joins the colour legend). **Only draft sessions** hides the Clockify ones. In Day mode (Staff view) only that day's drafts show.
-- Clicking a draft session opens the **Draft session** sheet (instead of the session details): service, therapist, day (within the week), start, length, location and room (same room picker as booking). **Add session** opens it empty, with a client picker.
+- Clicking a draft session opens the **Draft session** sheet (instead of the session details): service, therapist, day (within the week), start, end and length (kept in sync as in the recurring session form), location and room (same room picker as booking). **Add session** opens it empty, with a client picker.
 - **Just this week / From now on** on every change and on **Remove**:
   - *Just this week* changes only the draft.
   - *From now on* (only for a draft made from a recurring session) also changes the recurring session from that day. If the recurring session starts on or after that day, it's changed in place (or deleted on remove); otherwise it ends the day before and a new one starts on that day. Earlier weeks keep the old one.
