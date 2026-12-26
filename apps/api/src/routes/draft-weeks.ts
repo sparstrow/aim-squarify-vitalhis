@@ -15,8 +15,6 @@ import {
   type DraftWarning,
   type DraftWeekList,
   type DraftPublishResult,
-  type BookingStatus,
-  type WorkSetting,
   type WeekStatus,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -26,11 +24,12 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes, findClient, nextWeekday, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { checkDrafts } from '../lib/draft-checks.ts';
+import { draftToCheckRow, loadDraftRows, type DraftSessionRow } from '../lib/draft-rows.ts';
 import type { ClockifyClient } from '../clockify/client.ts';
 import type { Jobs } from '../jobs/index.ts';
-import { workSettingsSql } from '../lib/clinic-settings.ts';
-import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
+import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
+import { undoable } from '../lib/auto-schedule.ts';
 import { createDraftWeek, editableWeek, findWeek, publishWeek, topUpWeek, type WeekRow } from '../lib/auto-sessions.ts';
 
 /**
@@ -47,38 +46,7 @@ const weekParams = z.object({ weekStart: weekStartSchema });
 const sessionParams = z.object({ weekStart: weekStartSchema, sessionId: z.string().uuid() });
 const scopeQuery = z.object({ scope: z.enum(DRAFT_SCOPES).default('week') });
 
-interface SessionRow {
-  id: string;
-  standing_session_id: string | null;
-  client_id: string;
-  client_name: string;
-  service_id: string;
-  service_name: string;
-  discipline: string | null;
-  discipline_id: string | null;
-  staff_id: string;
-  staff_name: string;
-  date: string;
-  start: string;
-  minutes: number;
-  start_at: Date;
-  end_at: Date;
-  location: string | null;
-  room: string | null;
-  clockify_entry_id: string | null;
-  publish_error: string | null;
-  /** For the checks only; not returned. */
-  project_id: string;
-  workspace_id: string;
-  clockify_user_id: string | null;
-  staff_starts_on: string | null;
-  last_day: string | null;
-  booking_status: BookingStatus;
-  work_settings: WorkSetting[];
-  excluded: boolean;
-}
-
-const toSession = (r: SessionRow, warnings: DraftWarning[]): DraftSession => ({
+const toSession = (r: DraftSessionRow, warnings: DraftWarning[]): DraftSession => ({
   id: r.id,
   standingSessionId: r.standing_session_id,
   clientId: r.client_id,
@@ -107,54 +75,16 @@ const isoWeekday = (date: string) => {
 };
 
 /** The week and its draft sessions, with names for the calendars. */
-async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise<{ week: WeekRow | null; payload: DraftWeek }> {
+export async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise<{ week: WeekRow | null; payload: DraftWeek }> {
   const week = await findWeek(q, weekStart);
   if (!week) return { week, payload: { weekStart, week: null, sessions: [] } };
-  const { rows } = await q.query<SessionRow>(
-    `SELECT d.id, d.standing_session_id, d.client_id, c.name AS client_name, d.service_id, sv.name AS service_name, sv.discipline_id, dp.name AS discipline,
-            d.staff_id, st.name AS staff_name, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
-            (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
-            ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-            d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
-            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
-            ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
-       FROM draft_sessions d
-       JOIN clients c ON c.id = d.client_id
-       JOIN services sv ON sv.id = d.service_id
-       LEFT JOIN disciplines dp ON dp.id = sv.discipline_id AND dp.deleted_at IS NULL
-       JOIN staff st ON st.id = d.staff_id
-      WHERE d.week_id = $1 AND d.deleted_at IS NULL
-      ORDER BY d.on_date, d.start_time, lower(c.name), d.id`,
-    [week.id, config.timeZone],
-  );
+  const rows = await loadDraftRows(q, config.timeZone, week.id);
   // Published ones are real sessions now (in Clockify, and in the checks of the others).
   const warnings = await checkDrafts(
     q,
     config.clockify.workspaceIds,
     config.timeZone,
-    rows.filter((r) => r.clockify_entry_id === null).map((r) => ({
-      id: r.id,
-      clientId: r.client_id,
-      serviceId: r.service_id,
-      projectId: r.project_id,
-      staffId: r.staff_id,
-      workspaceId: r.workspace_id,
-      clockifyUserId: r.clockify_user_id,
-      staffStartsOn: r.staff_starts_on,
-      lastDay: r.last_day,
-      bookingStatus: r.booking_status,
-      serviceName: r.service_name,
-      discipline: r.discipline,
-      workSettings: r.work_settings,
-      excluded: r.excluded,
-      date: r.date,
-      start: r.start,
-      minutes: r.minutes,
-      startAt: r.start_at,
-      endAt: r.end_at,
-      location: r.location,
-      room: r.room,
-    })),
+    rows.filter((r) => r.clockify_entry_id === null).map(draftToCheckRow),
   );
   return {
     week,
@@ -167,9 +97,17 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
         readyAt: week.ready_at?.toISOString() ?? null,
         publishedAt: week.published_at?.toISOString() ?? null,
       },
+      undo: await undoable(q, week.id),
       sessions: rows.map((r) => toSession(r, warnings.get(r.id) ?? [])),
     },
   };
+}
+
+/** The one person asked for must be in this clinic. */
+export async function checkDraftPerson(tx: DbClient, workspaceIds: readonly string[], person: DraftPerson | undefined) {
+  if (!person) return;
+  const { rowCount } = await tx.query(`SELECT 1 FROM ${person.kind === 'client' ? 'clients' : 'staff'} WHERE id = $1 AND workspace_id = ANY($2::text[]) AND deleted_at IS NULL`, [person.id, workspaceIds]);
+  if (!rowCount) throw new HttpError(404, 'person_not_found', 'This person is no longer in VitalHIS. Reload the page.');
 }
 
 export async function draftWeekRoutes(
@@ -199,12 +137,7 @@ export async function draftWeekRoutes(
     if (!weekDates(weekStart).includes(date)) throw new HttpError(400, 'date_outside_week', 'Pick a day in this week.');
   };
 
-  /** The one person asked for must be in this clinic. */
-  async function checkPerson(tx: DbClient, person: DraftPerson | undefined) {
-    if (!person) return;
-    const { rowCount } = await tx.query(`SELECT 1 FROM ${person.kind === 'client' ? 'clients' : 'staff'} WHERE id = $1 AND workspace_id = ANY($2::text[]) AND deleted_at IS NULL`, [person.id, ws]);
-    if (!rowCount) throw new HttpError(404, 'person_not_found', 'This person is no longer in VitalHIS. Reload the page.');
-  }
+  const checkPerson = (tx: DbClient, person: DraftPerson | undefined) => checkDraftPerson(tx, ws, person);
 
   /** The draft weeks there are, newest first, with session counts (no client data). */
   app.get('/api/schedule/weeks', { preHandler: plan }, async (): Promise<DraftWeekList> => {

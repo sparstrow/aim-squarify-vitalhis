@@ -624,6 +624,9 @@ export const draftSessionSchema = z.object({
 });
 export type DraftSession = z.infer<typeof draftSessionSchema>;
 
+/** One client's or one therapist's part of the clinic-wide draft: to plan and publish people one by one. */
+export const draftPersonSchema = z.object({ kind: z.enum(['client', 'staff']), id: z.string().uuid() }).strict();
+export type DraftPerson = z.infer<typeof draftPersonSchema>;
 /** GET /api/schedule/weeks/:weekStart (and the result of every change). */
 export const draftWeekSchema = z.object({
   weekStart: isoDate,
@@ -636,6 +639,8 @@ export const draftWeekSchema = z.object({
       publishedAt: z.string().nullable(),
     })
     .nullable(),
+  /** The newest auto scheduling recommendation that can still be undone (auto-schedule.ts). */
+  undo: z.object({ id: z.string().uuid(), strategy: z.enum(['fewest_changes', 'familiar', 'even_hours']), changes: z.number().int(), person: draftPersonSchema.nullable() }).nullable().optional(),
   /** By date then start time. */
   sessions: z.array(draftSessionSchema),
   /** Only after adding missing recurring sessions: how many were added. */
@@ -680,15 +685,16 @@ export const draftPublishResultSchema = draftWeekSchema.extend({
 });
 export type DraftPublishResult = z.infer<typeof draftPublishResultSchema>;
 
+/** Undoing a recommendation: the week, how many sessions went back, and how many were left because they changed since. */
+export const draftUndoResultSchema = draftWeekSchema.extend({ restored: z.number().int(), kept: z.number().int() });
+export type DraftUndoResult = z.infer<typeof draftUndoResultSchema>;
+
 /** GET /api/schedule/weeks: the draft weeks there are (for "Copy of an earlier draft"). Counts only. */
 export const draftWeekListSchema = z.object({
   weeks: z.array(z.object({ weekStart: isoDate, status: z.enum(WEEK_STATUSES), sessions: z.number().int() })),
 });
 export type DraftWeekList = z.infer<typeof draftWeekListSchema>;
 
-/** One client's or one therapist's part of the clinic-wide draft: to plan and publish people one by one. */
-export const draftPersonSchema = z.object({ kind: z.enum(['client', 'staff']), id: z.string().uuid() }).strict();
-export type DraftPerson = z.infer<typeof draftPersonSchema>;
 /** Body of .../fill and .../publish. Left out: everyone. */
 export const draftScopeOfPeopleSchema = z.object({ person: draftPersonSchema.optional() }).strict();
 

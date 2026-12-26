@@ -49,6 +49,15 @@ export const SCHEDULE_HELP = {
     body: 'This person’s sessions in the week’s draft. The draft is one plan for the whole clinic, kept in VitalHIS until it’s published to Clockify; here you see and change only their part.',
     note: 'You can publish this person’s sessions on their own, also while the rest of the week is still being planned. Marking the week ready, publishing it all and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
   },
+  recommend: {
+    title: 'Recommend',
+    body: 'Works out up to three ways to fix this week’s draft. It looks only at sessions with a problem and at clients short of their weekly goal, and uses the same checks as the warnings, so a change never adds a new one. You see every change and the reason first.',
+    note: 'It changes the draft only. Undo recommendation, in this bar, puts the draft back in one click. It can only suggest therapists whose hours and services are filled in, and other times only when it knows when the client can come.',
+  },
+  recommendLeft: {
+    title: 'Still to check',
+    body: 'What this option doesn’t solve, and why. These need a person: for example, asking the family, approving time off, or filling in when the client can come.',
+  },
   publishOneByOne: {
     title: 'Publish one by one',
     body: 'Everyone who still has sessions in this week’s draft, by therapist or by client. Publishing someone creates only their sessions in Clockify; the week doesn’t have to be marked ready first.',

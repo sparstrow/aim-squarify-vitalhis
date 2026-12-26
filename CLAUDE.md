@@ -54,7 +54,7 @@ Any feature that changes data that can affect appointments (sessions, drafts, st
 - **Pop up the affected appointments while the change is being made**: before saving, list what is affected (counts, the late or risky ones called out, what will happen to each) and ask what to do (cancel, delete, keep). Check again when saving, because time passes. Reference: the pause/end pop-up in `apps/web/src/components/service-hold.tsx` and `apps/api/src/lib/service-hold.ts`.
 
 ## Auto scheduling: it learns every confirmed scenario (always)
-The goal is a schedule that plans itself. Auto scheduling (`docs/auto-scheduling-plan.md`) is kept up to date with how the clinic really schedules:
+The goal is a schedule that plans itself. Auto scheduling (`docs/auto-scheduling/README.md`) is kept up to date with how the clinic really schedules:
 - **Notice new scenarios.** Whenever the work or the user brings up a scheduling situation that isn't in its *Scenarios* table (a new rule, an exception, a warning, a fix somebody made by hand), say so and suggest what auto scheduling should do.
 - **Ask whether it's right.** Only what the user confirms becomes a rule. Never turn a one-off, or a guess, into one.
 - **Update it in the same change.** A confirmed scenario gets its row in the table, the rule in the auto scheduling code and a test. A new scheduling check or warning is used by auto scheduling too. Until the code exists, or if the rule can't be built yet, add the row as confirmed and not built, and tell the user.

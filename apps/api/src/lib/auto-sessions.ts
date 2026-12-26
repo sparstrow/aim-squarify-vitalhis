@@ -72,7 +72,7 @@ export async function editableWeek(q: DbClient, weekStart: string, allowed: read
 }
 
 /** For the audit log: whose part of the week it was. */
-const personMeta = (p: DraftPerson | undefined) => (p ? { [p.kind === 'client' ? 'clientId' : 'staffId']: p.id } : {});
+export const personMeta = (p: DraftPerson | undefined) => (p ? { [p.kind === 'client' ? 'clientId' : 'staffId']: p.id } : {});
 
 /** The type of an entry (`ty`) and the therapist it covered for when they still work here (`cv`). */
 const typeJoin = (e: string, rules: NameRules) => `CROSS JOIN LATERAL (SELECT CASE WHEN ${e}.id IS NOT NULL THEN ${sessionTypeSql(e, rules)} END AS type, CASE WHEN ${e}.id IS NOT NULL THEN ${coveredStaffSql(e)} END AS covered) ty

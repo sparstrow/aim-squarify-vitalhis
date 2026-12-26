@@ -88,6 +88,7 @@ Every draft session is checked whenever the week is opened, so time off approved
   - So a draft can hold published sessions. Everything that counts draft sessions leaves out those with a `clockify_entry_id`.
 - **Add missing recurring** (`schedule.plan`, not in a ready week) adds the recurring sessions the week has no row for yet: one person's on a profile, everyone's in the calendar. One removed from the week isn't added again.
 - **Discard draft** after some people were published throws away only the rest. The published sessions move to a new published week, so they keep their link to Clockify and to their recurring session, and the rest can be drafted again.
+- **Recommend** and **Undo recommendation**: see [auto scheduling](../auto-scheduling/README.md).
 - A draft started for one person is still the clinic's draft of that week: the Make sessions ahead job adds everyone's missing sessions to it and publishes none of them ([auto-sessions](../auto-sessions/README.md)).
 - The result shows as a toast and under the bar: "3 created, 1 already in Clockify, 1 failed: <reason>". Failed sessions stay as drafts with a red outline and a **Not published** box in the sheet; fix or remove them, then publish again.
 - Published sessions stop showing as drafts: they are normal sessions now (shown straight away from our copy, then from the sync) and are changed from the session details. A session added to a published week stays a draft until **Publish N sessions** publishes just the missing ones. A published week can't be discarded.

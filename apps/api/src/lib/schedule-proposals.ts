@@ -100,7 +100,7 @@ export async function loadWeekGoals(q: DbClient, clientId: string, weekOf: strin
 }
 
 /** Windows in effect on that date, for that weekday. */
-const windowsOn = (windows: readonly ClientAvailability[], date: string, weekday: number) =>
+export const windowsOn = (windows: readonly ClientAvailability[], date: string, weekday: number) =>
   windows.filter((w) => w.weekday === weekday && (w.startsOn === null || w.startsOn <= date) && (w.endsOn === null || date <= w.endsOn));
 
 export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow): Promise<ScheduleProposal> {

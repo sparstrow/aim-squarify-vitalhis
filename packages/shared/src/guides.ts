@@ -915,6 +915,45 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'recommend-draft',
+    area: 'Scheduling',
+    title: 'Let the app recommend changes to a draft week',
+    summary:
+      'Recommend looks at this week’s draft and works out up to three ways to fix it: sessions with a problem, such as a therapist on time off, and clients short of their weekly goal. You see every change first, and one click undoes it.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { text: 'Therapists’ weekly hours and the services they offer, on their profiles. Without them a therapist is never suggested.' },
+      { text: 'When each client can come, on their Availability tab. Without it, only another therapist at the same time is tried.' },
+      { text: 'Weekly goals, on each client’s Agreed schedule tab, to add sessions that are missing.' },
+    ],
+    steps: [
+      {
+        text: 'Open Calendar, Staff view or Client view, switch on Draft and go to the week. Click Recommend. For one person only, do the same on the Schedule tab of their profile.',
+        shot: { src: 'recommend-bar.png', caption: 'Recommend, on the Draft week bar.' },
+      },
+      {
+        text: 'Pick an option: Fewest changes, Familiar therapists or Even hours. Each says how many problems it solves, how many changes it makes and for how many families. Options that come to the same are shown once.',
+        shot: { src: 'recommend-options.png', caption: 'The options, with every change of the one picked.' },
+      },
+      { text: 'Read the changes. What is new is in blue, with the reason under it. Still to check, at the bottom, lists what the option doesn’t solve and why.' },
+      { text: 'Click Use this option. Only the draft changes: nothing goes to Clockify until you publish.' },
+      {
+        text: 'Changed your mind? Click Undo recommendation. The draft is as it was before.',
+        shot: { src: 'recommend-undo.png', caption: 'Undo recommendation shows after you use an option.' },
+      },
+    ],
+    situations: [
+      { when: 'A session has no problem', shows: 'It’s never changed.' },
+      { when: 'It says “Tell the family first”', shows: 'The client’s profile says the family wants notice before a change. Call them before you publish.' },
+      { when: 'A client is away, or the service is paused', shows: 'The session is marked Left out. It isn’t made up on another day.' },
+      { when: 'Only certain therapists may see the client and none is free', shows: 'Nobody else is suggested. It’s under Still to check, so you can tell the family.' },
+      { when: 'A client has two therapists at once, such as supervision during a session', shows: 'Neither is moved, because it may be on purpose. It’s listed for you to check.' },
+      { when: 'The schedule changed while you were looking', shows: 'The option isn’t used. New options are worked out, with a message.' },
+      { when: 'You changed or published one of the sessions before you undo', shows: 'That one stays as it is now, and the message says how many. The others go back.' },
+      { when: 'You used more than one recommendation', shows: 'Undo takes back the newest first. Click it again for the one before.' },
+    ],
+  },
+  {
     id: 'publish-one-by-one',
     area: 'Scheduling',
     title: 'Plan and publish a week one person at a time',

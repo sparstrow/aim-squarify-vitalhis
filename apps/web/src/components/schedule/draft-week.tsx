@@ -1,7 +1,7 @@
 import { serviceWarningText } from '@/components/service-hold';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Repeat, Send, Trash2, Undo2, Users } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Repeat, Send, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CLIENT_AWAY_REASON_LABELS,
@@ -31,6 +31,7 @@ import {
   type DraftWeek,
   type DraftWeekList,
   type DraftPublishResult,
+  type DraftUndoResult,
   GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   DYAD_TEXT,
@@ -57,6 +58,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { DraftSessionLines, PublishPeopleDialog } from '@/components/schedule/draft-people';
+import { RecommendDialog } from '@/components/schedule/recommend-dialog';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { Link } from '@tanstack/react-router';
 import { api } from '@/lib/api';
@@ -258,6 +260,7 @@ export function DraftBar({
   const [discarding, setDiscarding] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [oneByOne, setOneByOne] = useState(false);
+  const [recommending, setRecommending] = useState(false);
   const [lastResult, setLastResult] = useState<{ weekStart: string; text: string; failed: boolean } | null>(null);
   const onlyId = useId();
   const data = query.data?.weekStart === weekStart ? query.data : undefined;
@@ -301,6 +304,18 @@ export function DraftBar({
       toast.success([next.added ? `${count(next.added, 'recurring session', 'recurring sessions')} added` : 'No recurring sessions to add', ...leftOut].join(' · '));
     },
     onError: (err) => toast.error(err.message),
+  });
+  const undo = useMutation({
+    mutationFn: (id: string) => api<DraftUndoResult>(`/schedule/weeks/${weekStart}/recommend/${id}/undo`, { method: 'POST' }),
+    onSuccess: ({ restored, kept, ...next }) => {
+      settle(next);
+      const left = kept ? ` · ${count(kept, 'session', 'sessions')} left as ${kept === 1 ? 'it is' : 'they are'}: changed or published since` : '';
+      toast.success(`Recommendation undone: ${count(restored, 'session', 'sessions')} put back${left}`);
+    },
+    onError: (err) => {
+      toast.error(err.message);
+      void query.refetch();
+    },
   });
   const publish = useMutation<DraftPublishResult, Error, DraftPerson | undefined>({
     mutationFn: (who) => api<DraftPublishResult>(`/schedule/weeks/${weekStart}/publish`, { method: 'POST', body: who ? { person: who } : {} }),
@@ -395,6 +410,24 @@ export function DraftBar({
           </div>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2 max-md:ml-0 max-md:w-full">
+          {/* On a profile, only one made for that person: undoing the whole clinic's belongs in the calendar. */}
+          {st !== 'ready' && data.undo && (!person || data.undo.person?.id === person.id) && (
+            <Button size="sm" variant="outline" className="h-8" disabled={undo.isPending} onClick={() => undo.mutate(data.undo!.id)}>
+              {undo.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
+              Undo recommendation
+            </Button>
+          )}
+          {st !== 'ready' && (
+            <span className="flex items-center gap-1">
+              <Button size="sm" variant="outline" className="h-8 border-primary/50 text-primary hover:text-primary" onClick={() => setRecommending(true)}>
+                <Sparkles aria-hidden="true" />
+                Recommend
+              </Button>
+              <HelpTarget help={SCHEDULE_HELP.recommend} label="Recommend">
+                <span className="sr-only">Recommend</span>
+              </HelpTarget>
+            </span>
+          )}
           {st !== 'ready' && (
             <Button size="sm" variant="outline" className="h-8" onClick={onAdd}>
               <Plus aria-hidden="true" />
@@ -484,6 +517,7 @@ export function DraftBar({
       </span>
       {body}
       {creating && <NewDraftDialog weekStart={weekStart} person={person} onClose={() => setCreating(false)} />}
+      {recommending && <RecommendDialog weekStart={weekStart} week={weekLabel(weekStart)} person={person} onApplied={settle} onClose={() => setRecommending(false)} />}
       {oneByOne && <PublishPeopleDialog sessions={open} startWith={listBy} week={weekLabel(weekStart)} publish={publish} onClose={() => setOneByOne(false)} />}
       <Dialog open={publishing} onOpenChange={(o) => !o && !publish.isPending && setPublishing(false)}>
         <DialogContent className="sm:max-w-md">

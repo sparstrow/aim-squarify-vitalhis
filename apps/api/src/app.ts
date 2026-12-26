@@ -30,6 +30,7 @@ import { clientContactRoutes } from './routes/client-contacts.ts';
 import { standingSessionRoutes } from './routes/standing-sessions.ts';
 import { caseloadRoutes } from './routes/caseload.ts';
 import { standingSessionListRoutes } from './routes/standing-session-list.ts';
+import { autoScheduleRoutes } from './routes/auto-schedule.ts';
 import { draftWeekRoutes } from './routes/draft-weeks.ts';
 import { programRoutes } from './routes/programs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
@@ -177,6 +178,7 @@ export async function buildApp({
   await app.register(clientContactRoutes, { config, db });
   await app.register(standingSessionRoutes, { config, db });
   await app.register(standingSessionListRoutes, { config, db });
+  await app.register(autoScheduleRoutes, { config, db });
   await app.register(draftWeekRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(programRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(notificationRoutes, { config, db });
