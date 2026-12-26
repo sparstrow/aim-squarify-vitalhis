@@ -34,6 +34,7 @@ import { autoScheduleRoutes } from './routes/auto-schedule.ts';
 import { draftWeekRoutes } from './routes/draft-weeks.ts';
 import { programRoutes } from './routes/programs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
+import { myNotificationRoutes } from './routes/my-notifications.ts';
 import { amountsCheckRoutes } from './routes/amounts-check.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { calendarRoutes } from './routes/calendar.ts';
@@ -77,7 +78,7 @@ export async function buildApp({
   mailer?: Mailer | null;
   /** The AI behind Ask VitalHIS. Defaults to the configured provider; tests and the demo pass a stand-in. */
   ai?: Ai | null;
-  /** Sends phone alerts for Team chat. Defaults to web push when configured; tests pass a stand-in. */
+  /** Sends phone alerts. Defaults to web push when configured; tests pass a stand-in. */
   push?: PushSender | null;
 }) {
   const clockifyClient =
@@ -182,6 +183,7 @@ export async function buildApp({
   await app.register(draftWeekRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(programRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(notificationRoutes, { config, db });
+  await app.register(myNotificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(amountsCheckRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });

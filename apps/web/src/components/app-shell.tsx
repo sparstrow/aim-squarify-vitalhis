@@ -21,6 +21,7 @@ import { useCanAsk } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
 import { useChatLive, useUnreadChats } from '@/lib/chat';
 import { stopAlertsHere } from '@/lib/chat-alerts';
+import { usePhoneAlertTaps } from '@/lib/my-notifications';
 import { AlertsPrompt } from '@/components/chat/alerts-prompt';
 import { useIdleLogout } from '@/lib/idle';
 import { toggleAmountsHidden } from '@/lib/amounts';
@@ -219,6 +220,7 @@ export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useChatLive();
+  usePhoneAlertTaps();
   useIdleLogout(data ? data.idleTimeoutSeconds : DEFAULT_IDLE_SIGN_OUT * 60, (reason) => void signOut(reason));
   useRememberTabUser(data?.user.id);
   // Signed out in another tab: this one too. Someone else signed in there: nothing of the last person stays here.

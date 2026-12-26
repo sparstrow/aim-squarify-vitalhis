@@ -6,6 +6,8 @@
  */
 import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
+import { startMyNotifications } from '../lib/my-notifications.ts';
+import { createPushSender } from '../lib/push.ts';
 import { buildApp } from '../app.ts';
 import { demoClockify } from './clockify.ts';
 import { demoEnv } from './env.ts';
@@ -40,7 +42,9 @@ const jobs: Pick<Jobs, 'requestClockifySync' | 'applySchedules' | 'requestRun'> 
 };
 // The provider in apps/api/.env when there is one, else a stand-in.
 const app = await buildApp({ config, db, clockify, jobs, ...(createAi(config) ? {} : { ai: demoAi }) });
+const stopMyNotifications = startMyNotifications({ db, config, push: createPushSender(config), warn: (m) => app.log.warn(m) });
 const shutdown = async () => {
+  await stopMyNotifications();
   await app.close();
   await db.end();
   process.exit(0);

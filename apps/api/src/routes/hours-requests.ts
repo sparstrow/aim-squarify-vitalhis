@@ -6,6 +6,7 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { tellStaff } from '../lib/my-notifications.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { addDays, approvedSchedules, clearDates, dropUnusedPrimary, hoursBreaks, insertBlocks, loadHoursRequests, lockOn, type ReplacedHours } from '../lib/hours-requests.ts';
@@ -170,6 +171,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
         entityId: cur.staff_id,
         metadata: decision === 'approved' ? { scheduleId: id, ...changes } : { scheduleId: id },
       });
+      if (decision !== 'pending') await tellStaff(tx, cur.staff_id, req.auth!.user.id, { kind: 'hours', details: { action: decision, startsOn: cur.starts_on, endsOn: cur.ends_on } });
     });
     const [decided] = await loadHoursRequests(db, tz, `h.id = $2`, [ws, id]);
     return decided;
@@ -214,6 +216,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { scheduleId: sid, blocks: input.blocks.length, minutesPerWeek: availabilityMinutes(input.blocks), ...changes, warnings: warnings.length },
       });
+      await tellStaff(tx, id, req.auth!.user.id, { kind: 'hours', details: { action: 'changed', startsOn: input.startsOn, endsOn: input.endsOn } });
       return { schedules: after.map(({ staffId: _s, ...rest }) => rest), warnings };
     });
   });

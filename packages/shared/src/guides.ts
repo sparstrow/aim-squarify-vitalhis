@@ -2073,6 +2073,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'A request is approved or declined', shows: 'The therapist gets a notification in the bell and, if they want it, an alert on their phone. See Hear about changes to your schedule and time off.' },
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
       { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. When you approve, a pop-up lists them and marks the ticked ones; nothing is moved or cancelled.' },
       { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 not covered”, and green once none are left.' },
@@ -2610,8 +2611,8 @@ export const GUIDES: Guide[] = [
         text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the eye that hides dollar values (if you can see them), the light/dark button and the notification bell.',
       },
       {
-        text: 'Click your name on the far right to open your account menu, where you can change your name, switch between light and dark theme, hide amounts or sign out.',
-        shot: { src: 'top-bar-account.png', caption: 'The account menu, with Change name, theme, Hide amounts and Sign out.' },
+        text: 'Click your name on the far right to open your account menu, where you can change your name, open My notification settings, switch between light and dark theme, hide amounts or sign out.',
+        shot: { src: 'top-bar-account.png', caption: 'The account menu, with Change name, My notification settings, theme, Hide amounts and Sign out.' },
       },
       {
         text: 'To change how your name appears to everyone else, click Change name in the account menu, type it and click Save. Your email and your role stay the same.',
@@ -2624,6 +2625,45 @@ export const GUIDES: Guide[] = [
       { when: 'You open a client or staff profile', shows: 'Prev and Next buttons appear beside Search pages…. They open the next person on the same tab.' },
       { when: 'In a narrow computer window', shows: 'Search pages… shrinks to a magnifying glass icon and your name hides beside your initials so nothing overflows.' },
       { when: 'You type a client’s or therapist’s name in Search pages…', shows: 'It only finds pages, not clients or staff. Use the search box on Clients or Staff to find a person.' },
+    ],
+  },
+  {
+    id: 'my-notifications',
+    area: 'Getting started',
+    title: 'Hear about changes to your schedule and time off',
+    summary:
+      'VitalHIS tells therapists when their own sessions, time off or weekly hours change: in the bell at the top, on the Notifications page and as an alert on their phone. Each person chooses what they hear about.',
+    who: 'Therapists, and anyone else whose account is linked to a staff member. Everyone can choose whether Team chat alerts their phone.',
+    steps: [
+      {
+        text: 'A red number on the bell means something changed. Click the bell to see what is new. The X marks one as read.',
+        shot: { src: 'my-notifications-bell.png', caption: 'The bell, with what changed.' },
+      },
+      {
+        text: 'Click one, or View all, to open Notifications. A changed session also says what it was before. Click a session to open that day on your calendar.',
+        shot: { src: 'my-notifications.png', caption: 'A session taken off the schedule, one moved, three new ones, and time off approved.' },
+      },
+      {
+        text: 'To choose what you hear about, open the account menu (your name at the top right; on a phone, at the bottom of the menu) and click My notification settings. In VitalHIS is the bell and the Notifications page. On my phone also sends an alert. Each switch saves right away.',
+        shot: { src: 'my-notification-settings.png', caption: 'My notification settings: here, changes to weekly hours don’t alert the phone.' },
+      },
+      {
+        text: 'Under Alerts on this device, click Turn on on this device, then Allow. Do this once on each phone or computer you want alerts on.',
+      },
+      {
+        text: 'Under Quiet hours, set when your phone should stay quiet. It starts as 9:00 PM to 7:00 AM. Alerts about your sessions, time off and hours arrive when quiet hours end.',
+      },
+    ],
+    situations: [
+      { when: 'Several sessions change together', shows: 'One notification that lists them all, a minute or so after the last change.' },
+      { when: 'A change is undone straight away', shows: 'Nothing: your schedule is as it was.' },
+      { when: 'A session is changed in Clockify', shows: 'The notification comes after the next sync.' },
+      { when: 'A session goes to another therapist', shows: 'You see it under Session cancelled, “no longer on your schedule”. The other therapist sees a new session.' },
+      { when: 'Your sessions are marked as your time off', shows: 'No notification for each one. You hear that the time off was approved.' },
+      { when: 'You make the change yourself', shows: 'Nothing: you already know.' },
+      { when: 'An alert arrives on your phone', shows: '“Your schedule changed”, “News about your time off” or “News about your weekly hours”. It never says who, when or where. Tap it to see.' },
+      { when: 'A Team chat message comes in during quiet hours', shows: 'It still alerts you. Turn off New messages in My notification settings, or mute the chat.' },
+      { when: 'The page says your account isn’t linked to a staff member', shows: 'Only the Team chat choice. An owner or admin can link your account on the staff profile’s Access tab.' },
     ],
   },
   {
@@ -2780,7 +2820,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-menu.png', caption: 'The menu on a phone.' },
       },
       {
-        text: 'The first time you use VitalHIS on a device, it asks if you want alerts for new Team chat messages. Tap Turn on, then Allow when your phone or browser asks. On an iPhone, first add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen) and open it from there.',
+        text: 'The first time you use VitalHIS on a device, it asks if you want alerts: new Team chat messages and, for therapists, changes to your own schedule and time off. Tap Turn on, then Allow when your phone or browser asks. On an iPhone, first add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen) and open it from there.',
         shot: { src: 'alerts-ask.png', caption: 'The question about alerts, asked once on each device.' },
       },
       {
@@ -2800,7 +2840,7 @@ export const GUIDES: Guide[] = [
       { when: 'In Month view', shows: 'Dots for that day’s sessions. Tap a day to open it.' },
       { when: 'In the Schedule’s Day view', shows: 'One column per therapist. Swipe sideways inside the calendar to see the others.' },
       { when: 'On Roles & access', shows: 'A table you swipe sideways. The permission names stay in place.' },
-      { when: 'You tapped Not now and want alerts after all', shows: 'It doesn’t ask again on that device. Open Team chat, tap the bell above the list and turn them on.' },
+      { when: 'You tapped Not now and want alerts after all', shows: 'It doesn’t ask again on that device. Open the account menu, choose My notification settings and turn them on there.' },
       { when: 'It doesn’t ask about alerts', shows: 'They’re already on, you’ve been asked on this device before, notifications are blocked in its settings, or on an iPhone VitalHIS is open in Safari instead of from the home screen.' },
       { when: 'You turn the phone sideways', shows: 'Most phones are then wide enough for the computer layout.' },
     ],

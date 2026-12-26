@@ -217,9 +217,14 @@ export function SchedulePage() {
 export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = false }: { staffId?: string; clientId?: string; lastDay?: string | null; own?: boolean }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [view, setViewState] = useState<ScheduleView>(readView);
-  // Previous / Next on a profile keeps the week that was open.
+  // Previous / Next on a profile keeps the week that was open; a notification opens its session's day.
   const carriedDay = useRouterState({ select: (s) => s.location.state.scheduleDay });
-  const [date, setDate] = useState(() => ((staffId || clientId) && carriedDay ? new Date(`${carriedDay}T00:00:00`) : startOfDay(new Date())));
+  const [date, setDate] = useState(() => (carriedDay ? new Date(`${carriedDay}T00:00:00`) : startOfDay(new Date())));
+  // The same, with the calendar already open.
+  const visit = useRouterState({ select: (s) => s.location.state.__TSR_key });
+  useEffect(() => {
+    if (carriedDay) setDate(new Date(`${carriedDay}T00:00:00`));
+  }, [carriedDay, visit]);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<ScheduleFilters>(NO_FILTERS);
   const [openId, setOpenId] = useState<string | null>(null);

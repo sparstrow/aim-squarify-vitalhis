@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Bell, Eye, EyeOff, Keyboard, LogOut, Moon, PanelLeft, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
+import { Bell, BellRing, Eye, EyeOff, Keyboard, LogOut, Moon, PanelLeft, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -39,14 +39,15 @@ type NavPath =
   | '/knowledge';
 
 interface PageEntry {
-  to: NavPath | '/calendar/staff' | '/calendar/clients' | '/notifications' | SettingsPath;
+  to: NavPath | '/calendar/staff' | '/calendar/clients' | '/notifications' | '/notifications/settings' | SettingsPath;
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
 }
 
 const EXTRA_PAGES: PageEntry[] = [
-  { to: '/notifications', label: 'Notifications', icon: Bell, permission: ['clients.read', 'staff.read'] },
+  { to: '/notifications', label: 'Notifications', icon: Bell, permission: ['clients.read', 'staff.read', 'appointments.read_own', 'time_off.request'] },
+  { to: '/notifications/settings', label: 'My notification settings', icon: BellRing },
   // Every settings page (components/settings/nav.ts); configuration pages read "Settings: …".
   ...SETTINGS_AREAS.flatMap((a) =>
     a.groups.flatMap((g) => g.pages.map((pg) => ({ to: pg.to, label: a.id === 'configuration' ? `Settings: ${pg.label}` : pg.label, icon: pg.icon, permission: pg.permission }))),

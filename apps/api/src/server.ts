@@ -1,5 +1,7 @@
 import { loadConfig } from './config.ts';
 import { createPool } from './db/pool.ts';
+import { startMyNotifications } from './lib/my-notifications.ts';
+import { createPushSender } from './lib/push.ts';
 import { buildApp } from './app.ts';
 import { startJobs, type Jobs } from './jobs/index.ts';
 
@@ -18,8 +20,10 @@ const app = await buildApp({
   },
 });
 jobs = await startJobs({ config, db, log: app.log });
+const stopMyNotifications = startMyNotifications({ db, config, push: createPushSender(config), warn: (m) => app.log.warn(m) });
 
 const shutdown = async () => {
+  await stopMyNotifications();
   await app.close();
   await jobs?.stop();
   await db.end();

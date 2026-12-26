@@ -16,6 +16,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
+import { tellStaff } from '../lib/my-notifications.ts';
 import { timeOffColumns, TIME_OFF_JOINS, loadTimeOff, saveTimeOffHours, toTimeOff, type TimeOffRow } from './staff-profile.ts';
 
 /**
@@ -181,6 +182,10 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
         entityType: 'staff',
         entityId: cur.staff_id,
         metadata: decision === 'pending' ? { timeOffId: id, days: row.days, from: cur.status } : { timeOffId: id, days: row.days },
+      });
+      await tellStaff(tx, cur.staff_id, req.auth!.user.id, {
+        kind: 'time_off',
+        details: { action: decision === 'pending' ? 'reopened' : decision, kind: row.kind, startsOn: row.starts_on, endsOn: row.ends_on, status: row.status },
       });
       return toRequest({ ...row, staff_id: cur.staff_id, staff_name: cur.staff_name });
     });

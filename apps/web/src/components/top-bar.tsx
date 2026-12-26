@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { ChevronDown, ChevronRight, Command, Eye, EyeOff, LogOut, Monitor, Moon, Pencil, Search, Sun, type LucideIcon } from 'lucide-react';
+import { BellRing, ChevronDown, ChevronRight, Command, Eye, EyeOff, LogOut, Monitor, Moon, Pencil, Search, Sun, type LucideIcon } from 'lucide-react';
 import { allowedTo, ROLE_LABELS } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,7 +23,7 @@ import { openCommandPalette, openShortcutsDialog } from '@/lib/shortcuts';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-type CrumbTo = '/' | '/calendar' | '/programs' | '/clients' | '/staff' | '/settings';
+type CrumbTo = '/' | '/calendar' | '/programs' | '/clients' | '/staff' | '/settings' | '/notifications';
 
 interface Crumb {
   label: string;
@@ -58,6 +58,7 @@ function breadcrumbsFor(pathname: string, nav: readonly { to: string; label: str
     return page ? [root, { label: 'Settings', to: '/settings' }, { label: page.label }] : [root, { label: 'Settings' }];
   }
   if (path === '/notifications') return [root, { label: 'Notifications' }];
+  if (path === '/notifications/settings') return [root, { label: 'Notifications', to: '/notifications' }, { label: 'My settings' }];
 
   const exact = nav.find((n) => n.to === path);
   if (exact) return [root, { label: exact.label }];
@@ -136,6 +137,11 @@ export function UserMenu({
           </DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => setNaming(true)}>
             <Pencil aria-hidden="true" /> Change name
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/notifications/settings">
+              <BellRing aria-hidden="true" /> My notification settings
+            </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>
