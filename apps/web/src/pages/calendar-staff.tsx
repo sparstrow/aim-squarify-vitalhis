@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useStoredSwitch } from '@/lib/stored-switch';
 import { addDays, format, startOfDay } from 'date-fns';
-import { AlertTriangle, CalendarSearch, CalendarX2, Check, Link2Off, SearchX } from 'lucide-react';
+import { AlertTriangle, CalendarSearch, CalendarX2, SearchX } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
-import { weekHoursLabel, weekHoursStatus } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import {
   APPOINTMENT_READ_PERMISSIONS,
@@ -23,6 +22,7 @@ import { DisciplineLegend, type ChipField } from '@/components/calendar/session-
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
+import { WeekHoursGoal } from '@/components/calendar/week-hours-goal';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
@@ -89,33 +89,6 @@ function completedSeconds(sessions: CalendarSession[]): number {
     if (diff > 0) seconds += diff;
   }
   return seconds;
-}
-
-/**
- * Booked hours this week against the therapist's weekly hours goal: "20–30 h" with a tick inside
- * the range, "under" (grey) below it and "over" (amber) above it. Nothing when no goal is set.
- */
-function WeekHoursGoal({ seconds, min, max }: { seconds: number; min: number | null; max: number | null }) {
-  const label = weekHoursLabel(min, max);
-  const status = weekHoursStatus(seconds / 3600, min, max);
-  if (!label || !status) return null;
-  return (
-    <HelpTarget help={CALENDAR_HELP.weekHoursGoal} reveal="hover">
-      <span
-        className={cn(
-          'inline-flex items-center gap-0.5 rounded px-1 text-[11px] leading-4',
-          status === 'in' && 'text-emerald-700 dark:text-emerald-400',
-          status === 'under' && 'bg-muted text-muted-foreground',
-          status === 'over' && 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
-        )}
-      >
-        {status === 'in' && <Check className="size-3" aria-hidden="true" />}
-        <span>Goal {label}</span>
-        {status !== 'in' && <span className="font-medium">· {status}</span>}
-        <span className="sr-only">{status === 'in' ? ', met' : ''}</span>
-      </span>
-    </HelpTarget>
-  );
 }
 
 function formatSessionSummary(sessions: CalendarSession[]): string {
@@ -310,7 +283,6 @@ export function StaffViewPage() {
   useCalendarKeys(keyHandlers, canRead);
 
   const data = query.data;
-  const isOwn = Boolean(data?.own);
   const trimmedSearch = search.trim();
   const searchNeedle = trimmedSearch.toLowerCase();
   const targetDayKey = dayKey(date);
@@ -318,7 +290,7 @@ export function StaffViewPage() {
 
   // Draft mode (schedule.plan): the week's draft sessions with those in Clockify; in Day mode, that day's.
   const draftWeekStart = format(weekStart(date), 'yyyy-MM-dd');
-  const draftOn = canPlan && !isOwn && draftMode;
+  const draftOn = canPlan && draftMode;
   const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
   const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
   const drafts = useMemo(
@@ -423,15 +395,13 @@ export function StaffViewPage() {
     return rows;
   }, [data, sessionsInView, discipline]);
 
-  const effectiveOnlyWithSessions = !isOwn && onlyWithSessions;
-
   const visibleStaffRows = useMemo(() => {
     return allStaffRows.filter((row) => {
-      if (effectiveOnlyWithSessions && row.sessions.length === 0) return false;
+      if (onlyWithSessions && row.sessions.length === 0) return false;
       if (searchNeedle && !row.name.toLowerCase().includes(searchNeedle)) return false;
       return true;
     });
-  }, [allStaffRows, effectiveOnlyWithSessions, searchNeedle]);
+  }, [allStaffRows, onlyWithSessions, searchNeedle]);
 
   const visibleSessions = useMemo(
     () => visibleStaffRows.flatMap((r) => r.sessions),
@@ -502,7 +472,6 @@ export function StaffViewPage() {
 
   const heading = mode === 'week' ? weekHeadingFmt.formatRange(days[0]!, days[6]!) : dayHeadingFmt.format(date);
   const rangeLabel = mode === 'week' ? 'this week' : 'this day';
-  const unlinkedOwn = data?.own?.linkedStaff === 0;
   const isEmptyRange = Boolean(data && !query.isPlaceholderData && sessionsInView.length === 0);
   const isRefetching = Boolean(data && (query.isPlaceholderData || query.isFetching));
 
@@ -531,21 +500,19 @@ export function StaffViewPage() {
           searchRef={searchRef}
         >
           <PhoneMore label="Options">
-            {!isOwn && (
-              <div className="flex items-center gap-2 pr-1">
-                <Switch
-                  id={onlyWithSessionsId}
-                  size="sm"
-                  checked={onlyWithSessions}
-                  onCheckedChange={setOnlyWithSessions}
-                />
-                <HelpTarget help={CALENDAR_HELP.onlyStaff}>
-                  <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
-                    Only staff with sessions
-                  </Label>
-                </HelpTarget>
-              </div>
-            )}
+            <div className="flex items-center gap-2 pr-1">
+              <Switch
+                id={onlyWithSessionsId}
+                size="sm"
+                checked={onlyWithSessions}
+                onCheckedChange={setOnlyWithSessions}
+              />
+              <HelpTarget help={CALENDAR_HELP.onlyStaff}>
+                <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
+                  Only staff with sessions
+                </Label>
+              </HelpTarget>
+            </div>
             <div className="flex items-center gap-1 max-md:w-full md:contents">
               <Select value={discipline} onValueChange={setDiscipline}>
                 <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Discipline">
@@ -565,8 +532,8 @@ export function StaffViewPage() {
                 <span className="sr-only">Discipline filter</span>
               </HelpTarget>
             </div>
-            {canPlan && !isOwn && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
-            {canPlan && !isOwn && (
+            {canPlan && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+            {canPlan && (
               <Button
                 variant="outline"
                 size="sm"
@@ -598,7 +565,7 @@ export function StaffViewPage() {
         )}
         <DraftSessionSheet weekStart={draftWeekStart} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
-        {!unlinkedOwn && !query.isError && (
+        {!query.isError && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
             {data ? (
               <PhoneMore label="Key" className="max-md:order-last">
@@ -628,7 +595,7 @@ export function StaffViewPage() {
           </div>
         )}
 
-        {data?.truncated && !unlinkedOwn && (
+        {data?.truncated && (
           <Alert className="py-2.5">
             <AlertTriangle className="text-warning" aria-hidden="true" />
             <AlertTitle>Showing the first {CALENDAR_SESSION_LIMIT.toLocaleString()} sessions</AlertTitle>
@@ -640,14 +607,10 @@ export function StaffViewPage() {
           </Alert>
         )}
 
-        {mode === 'day' && !unlinkedOwn && !query.isError && dayClosed.length > 0 && <ClosedDayBanner closed={dayClosed} />}
+        {mode === 'day' && !query.isError && dayClosed.length > 0 && <ClosedDayBanner closed={dayClosed} />}
 
         {query.isError ? (
           <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
-        ) : unlinkedOwn ? (
-          <EmptyState icon={<Link2Off />} title="Your account isn’t linked to Clockify yet">
-            Ask a clinic owner or admin to link your account to your name on the Staff page. Your sessions will show here after that.
-          </EmptyState>
         ) : (
           /* contain:size pins the grid to the remaining viewport height on md+ so only the matrix / time grid scrolls. */
           <div className="flex flex-1 flex-col max-md:min-h-0 md:min-h-80 md:[contain:size]">
@@ -676,7 +639,7 @@ export function StaffViewPage() {
                             All disciplines
                           </Button>
                         )}
-                        {effectiveOnlyWithSessions && (
+                        {onlyWithSessions && (
                           <Button variant="outline" size="sm" onClick={() => setOnlyWithSessions(false)}>
                             Show everyone
                           </Button>
@@ -684,7 +647,7 @@ export function StaffViewPage() {
                       </div>
                     }
                   >
-                    {trimmedSearch && effectiveOnlyWithSessions
+                    {trimmedSearch && onlyWithSessions
                       ? 'No staff with sessions match your search in this range.'
                       : trimmedSearch
                         ? 'No staff match your search.'

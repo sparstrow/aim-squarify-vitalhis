@@ -1060,6 +1060,42 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'my-calendar',
+    area: 'Calendar and sessions',
+    title: 'See your own sessions on My calendar',
+    summary:
+      'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to filter or look up first.',
+    who: 'Therapists (accounts that see only their own sessions)',
+    prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
+    steps: [
+      {
+        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the time, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week. On Monday three clients share the same time.' },
+      },
+      {
+        text: 'Look at the line above the calendar for the session you are in now and the next one. Click a name to open it.',
+        shot: { src: 'my-calendar-next.png', caption: 'The next session, with two clients.' },
+      },
+      {
+        text: 'Click a session for its details: location, room, status and conversations about it.',
+        shot: { src: 'my-calendar-details.png', caption: 'The details of a session.' },
+      },
+      {
+        text: 'Pick Day, Week, Month or Agenda at the top right. Agenda is a plain list of the month. The app remembers your choice. The arrows and Today move through the dates.',
+        shot: { src: 'my-calendar-agenda.png', caption: 'Agenda: the month as a list.' },
+      },
+    ],
+    situations: [
+      { when: 'Several clients at the same time', shows: 'Their cards are listed under each other when side by side would cut the names short. Each one says its own time.' },
+      { when: 'Hours outside your weekly hours', shows: 'Grey hatching, and “Not working” on days you don’t work. Your time off is a red band, or amber while it waits for an answer.' },
+      { when: 'A session has a red outline', shows: 'It is in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and tell the scheduling team.' },
+      { when: 'A session is cancelled', shows: 'It stays on the calendar, crossed out and marked Cancelled. It is never shown as the next one.' },
+      { when: 'Nothing is left this week', shows: '“No more sessions this week”, with a link to the next one.' },
+      { when: 'You have sessions in more than one discipline or location', shows: 'A Filter button for them.' },
+      { when: 'The page says your account isn’t linked to Clockify yet', shows: 'No sessions. Ask an owner or admin to link it.' },
+    ],
+  },
+  {
     id: 'recurring-appointments',
     area: 'Calendar and sessions',
     title: 'Repeat a session every week, and change or delete the series',

@@ -17,6 +17,8 @@ import { ClosedDayBadges, ClosedDayBanner, ClosedDaysLegend, closedOnDay } from 
 import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
+import { NextUp } from '@/components/calendar/schedule/next-up';
+import { WeekHoursGoal } from '@/components/calendar/week-hours-goal';
 import { PhoneMore } from '@/components/phone-more';
 import { counted, SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
@@ -25,12 +27,12 @@ import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
-import { useCan, useCanAny } from '@/lib/session';
+import { useCan, useCanAny, useOwnSessionsOnly } from '@/lib/session';
 import { useNameRules } from '@/lib/clinic-settings';
 import { RecurringWeek } from '@/components/schedule/person-recurring';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftPerson, type DraftSheetState } from '@/components/schedule/draft-week';
-import { usePhone } from '@/lib/use-media';
+import { useMedia, usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 const VIEWS = [
@@ -130,6 +132,16 @@ function staffColumns(day: Date, sessions: CalendarSession[], dayClosed: readonl
   }));
 }
 
+/** Hours of these sessions, in seconds; a timer still running adds none. */
+const finishedSeconds = (sessions: readonly CalendarSession[]) =>
+  sessions.reduce((sum, s) => sum + (s.endAt ? (sessionEnd(s).getTime() - new Date(s.startAt).getTime()) / 1000 : 0), 0);
+
+/** Under a day's date on My calendar: "2 sessions · 3 h". */
+function daySummary(sessions: readonly CalendarSession[] = []): string {
+  const list = counted(sessions);
+  return list.length ? `${list.length} ${list.length === 1 ? 'session' : 'sessions'} · ${formatHours(finishedSeconds(list))}` : 'No sessions';
+}
+
 const STEP_LABEL: Record<ScheduleView, string> = { day: 'day', week: 'week', month: 'month', agenda: 'month' };
 const EMPTY_TITLE: Record<ScheduleView, string> = { day: 'No sessions this day', week: 'No sessions this week', month: 'No sessions this month', agenda: 'No sessions this month' };
 
@@ -186,10 +198,11 @@ function ScheduleSkeleton() {
 
 /** Schedule: sessions by day, week, month or agenda. Read-only; a click opens the appointment details. */
 export function SchedulePage() {
+  const own = useOwnSessionsOnly();
   return (
     <>
       <CalendarHeader description="Sessions from Clockify by day, week or month. Click a session for details." />
-      <ScheduleCalendar />
+      <ScheduleCalendar own={own} />
     </>
   );
 }
@@ -199,9 +212,10 @@ export function SchedulePage() {
  * tab of a profile; a client's sessions are filtered in the browser) it shows only that person's
  * sessions, the Day view is a single column, and with `schedule.plan` the Draft switch adds their
  * sessions of the week's draft to the Day and Week views, and the Recurring sessions choice shows
- * their usual week instead.
+ * their usual week instead. `own`: the reader sees only their own sessions (My calendar), so it is laid
+ * out for one person: cards at every hour, times and places on them, and what is on now and next.
  */
-export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffId?: string; clientId?: string; lastDay?: string | null }) {
+export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = false }: { staffId?: string; clientId?: string; lastDay?: string | null; own?: boolean }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [view, setViewState] = useState<ScheduleView>(readView);
   // Previous / Next on a profile keeps the week that was open.
@@ -213,15 +227,16 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
-  const single = !!staffId || !!clientId;
+  const single = !!staffId || !!clientId || own;
   const phone = usePhone();
+  const wide = useMedia('(min-width: 1600px)');
   const canPlan = useCan('schedule.plan');
   const [showRecurring, setShowRecurring] = useState(false);
   useEffect(() => {
-    if (!single) return;
+    if (!staffId && !clientId) return;
     setShownScheduleDay(dayKey(date));
     return () => setShownScheduleDay(null);
-  }, [single, date]);
+  }, [staffId, clientId, date]);
   const week = useMemo(() => weekDays(date), [date]);
   const [selectedDay, setSelectedDay, resetSelectedDay] = useWeekDay(week);
 
@@ -243,7 +258,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
 
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
   const rules = useNameRules();
-  const canDraft = canPlan && single && !data?.own;
+  const canDraft = canPlan && single && !own;
   const recurring = canDraft && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
@@ -307,7 +322,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   const client = useMemo<ClientDays | undefined>(() => (clientId ? { lastDay, away: (data?.clientAway ?? []).filter((a) => a.clientId === clientId) } : undefined), [data, clientId, lastDay]);
   const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
   const counts = counted(sessions);
-  const seconds = counts.reduce((sum, s) => sum + (s.endAt ? (sessionEnd(s).getTime() - new Date(s.startAt).getTime()) / 1000 : 0), 0);
+  const seconds = finishedSeconds(counts);
   const narrowed = !!search.trim() || activeFilterCount(filters) > 0;
   const clearNarrowing = () => {
     setSearch('');
@@ -327,6 +342,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   }
 
   const closed = data?.closed ?? [];
+  // Whose hours and time off are marked. An account linked to several Clockify users has no one set of hours.
+  const me = own && data?.staff.length === 1 ? data.staff[0] : undefined;
+  const hoursOf = staffId ?? me?.id;
   const dayColumn = (d: Date): TimeColumn => {
     const dayClosed = closedOnDay(closed, d);
     return {
@@ -336,13 +354,14 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         <span className="flex min-w-0 flex-col items-center leading-tight">
           <span className="text-[11px] text-muted-foreground">{format(d, 'EEE')}</span>
           <span className={cn('text-sm font-medium', isToday(d) && 'text-primary')}>{format(d, 'MMM d')}</span>
+          {own && <span className="max-w-full truncate text-[11px] font-normal text-muted-foreground tabular-nums">{daySummary(byDay.get(dayKey(d)))}</span>}
           <ClosedDayBadges closed={dayClosed} align="center" />
         </span>
       ),
       sessions: byDay.get(dayKey(d)) ?? [],
       highlight: isToday(d),
       day: d,
-      staffId,
+      staffId: hoursOf,
       client,
       closed: dayClosed,
     };
@@ -382,8 +401,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
       </EmptyState>
     );
   else if (view === 'agenda' && agendaGroups.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
-  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} closed={closed} />;
-  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} closed={closed} />;
+  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} closed={closed} own={own} />;
+  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={hoursOf} client={client} closed={closed} />;
   else {
     const personField = clientId ? 'staff' : 'client';
     const timeGrid = (
@@ -392,14 +411,19 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         key={`${view}:${phone && view === 'week' ? dayKey(selectedDay) : dayKey(date)}:${focusHour ?? ''}`}
         columns={columns}
         disciplines={disciplines}
-        fields={view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
+        fields={own ? ['range', 'client', 'service', 'place'] : view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
         // One column for a staff profile's Day view: give it room (full width on phones).
         minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
         onOpen={openSession}
         selectedId={openId}
         emptyColumnHint={view === 'day' ? 'No sessions' : undefined}
         // Week: a day with more than 3 sessions at once shows hourly counts; a click opens the day there.
-        maxLanes={view === 'week' ? 3 : undefined}
+        maxLanes={view === 'week' && !own ? 3 : undefined}
+        // My calendar: a therapist needs every name, so sessions at the same time are listed where two
+        // cards side by side would cut the names short.
+        stackLanes={own ? (phone ? 2 : view === 'day' ? 4 : wide ? 2 : 1) : undefined}
+        hourHeight={own ? 64 : undefined}
+        scrollToFirst={own}
         onBucketOpen={(c, hour) => openDay(c.day, hour)}
         scrollToHour={view === 'day' ? focusHour : undefined}
         onSlotOpen={
@@ -432,7 +456,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className={cn('flex min-h-0 flex-1 flex-col gap-3', own && '[--unavailable:var(--muted-foreground)]')}>
         <CalendarToolbar
           heading={headingFor(view, date)}
           date={date}
@@ -448,7 +472,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
             {canDraft && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
-            <FilterPopover data={data} filters={filters} onChange={setFilters} />
+            <FilterPopover data={data} filters={filters} onChange={setFilters} own={own} />
             {canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
             <ViewSwitch view={view} onChange={setView} />
           </div>
@@ -485,23 +509,27 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         )}
         {showSummary && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 md:gap-y-1">
-            <p className="text-xs text-muted-foreground" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.weekSummary}>
                 {scoped.length === 0 ? EMPTY_TITLE[view] : `${counts.length.toLocaleString()} ${counts.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
                 {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft).length} draft`}
                 {sessions.some((s) => s.warnings?.length) && ` · ${sessions.filter((s) => s.warnings?.length).length} to check`}
                 {narrowed && scoped.length > 0 && ' (filtered)'}
               </HelpTarget>
-            </p>
+              {me && view === 'week' && !query.isPlaceholderData && <WeekHoursGoal seconds={finishedSeconds(counted(scoped))} min={me.minWeekHours} max={me.maxWeekHours} />}
+            </div>
             <PhoneMore label="Key">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <DisciplineLegend disciplines={disciplines} draft={!!draftData?.week} />
-                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+                <DisciplineLegend disciplines={disciplines} draft={!!draftData?.week} only={own ? scoped : undefined} />
+                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend only={own ? data : undefined} />}
                 {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
                 {closed.length > 0 && <ClosedDaysLegend />}
               </div>
             </PhoneMore>
           </div>
+        )}
+        {own && showSummary && !query.isPlaceholderData && (
+          <NextUp sessions={scoped} disciplines={disciplines} from={from} to={to} rangeText={STEP_LABEL[view] === 'day' ? 'today' : `this ${STEP_LABEL[view]}`} onOpen={setOpenId} onLater={() => step(1)} laterText={`Next ${STEP_LABEL[view]}`} />
         )}
         <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
           <AvailabilityProvider data={data}>

@@ -196,7 +196,7 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
         .map(([a, b]) => (
           <div key={a} className="pointer-events-none absolute inset-x-0 bg-unavailable" style={{ top: px(a), height: px(b) - px(a) }}>
             {status.dayOff && a === Math.max(0, lo) && (
-              <span className="mx-auto mt-8 block w-fit rounded-full border border-destructive/30 bg-background/90 px-2 py-0.5 text-[10.5px] font-medium text-destructive">
+              <span className="mx-auto mt-8 block w-fit rounded-full border border-current/30 bg-background/90 px-2 py-0.5 text-[10.5px] font-medium text-[var(--unavailable,var(--destructive))]">
                 {dayOffText(status)}
               </span>
             )}
@@ -243,25 +243,33 @@ export function dayStatusText(status: DayStatus | null): string | null {
   return null;
 }
 
-/** Key for the marks above. */
-export function AvailabilityLegend({ className }: { className?: string }) {
+/** Key for the marks above; with `only`, just the ones that data has (one person's calendar). */
+export function AvailabilityLegend({ className, only }: { className?: string; only?: Pick<CalendarResponse, 'availability' | 'timeOff'> }) {
+  const hours = !only || only.availability.length > 0;
+  const off = (status: 'approved' | 'pending') => !only || only.timeOff.some((t) => t.status === status);
   return (
     <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Availability key">
-      <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-sm border border-destructive/30 bg-unavailable" aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.unavailable}>Unavailable</HelpTarget>
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-sm bg-destructive/60" aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.timeOff}>Time off</HelpTarget>
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-sm border border-dashed border-warning bg-warning/15" aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.timeOffRequested}>Time off requested</HelpTarget>
-      </li>
+      {hours && (
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm border border-[color-mix(in_oklab,var(--unavailable,var(--destructive))_30%,transparent)] bg-unavailable" aria-hidden="true" />
+          <HelpTarget help={only ? CALENDAR_HELP.myHours : CALENDAR_HELP.unavailable}>{only ? 'Not working' : 'Unavailable'}</HelpTarget>
+        </li>
+      )}
+      {off('approved') && (
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-destructive/60" aria-hidden="true" />
+          <HelpTarget help={only ? CALENDAR_HELP.myTimeOff : CALENDAR_HELP.timeOff}>Time off</HelpTarget>
+        </li>
+      )}
+      {off('pending') && (
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm border border-dashed border-warning bg-warning/15" aria-hidden="true" />
+          <HelpTarget help={only ? CALENDAR_HELP.myTimeOff : CALENDAR_HELP.timeOffRequested}>Time off requested</HelpTarget>
+        </li>
+      )}
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm ring-2 ring-destructive" aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.bookedUnavailable}>Booked when unavailable</HelpTarget>
+        <HelpTarget help={only ? CALENDAR_HELP.myBookedUnavailable : CALENDAR_HELP.bookedUnavailable}>Booked when unavailable</HelpTarget>
       </li>
     </ul>
   );

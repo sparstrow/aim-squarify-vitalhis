@@ -17,6 +17,7 @@ export function Agenda({
   selectedId,
   client,
   closed,
+  own,
 }: {
   groups: { day: Date; sessions: CalendarSession[] }[];
   disciplines: CalendarResponse['disciplines'];
@@ -26,6 +27,8 @@ export function Agenda({
   client?: ClientDays;
   /** Clinic or location closures in the shown month. */
   closed?: readonly ClosedDay[];
+  /** Only the reader's own sessions: their name isn't repeated on each. */
+  own?: boolean;
 }) {
   return (
     <div className="rounded-lg border bg-card md:min-h-0 md:flex-1 md:overflow-y-auto">
@@ -94,7 +97,7 @@ export function Agenda({
                     s.insteadOf && <span className="text-xs text-muted-foreground">{insteadText(s.insteadOf, s.startAt)}</span>
                   )}
                   <span className="min-w-0 break-words text-muted-foreground">{s.serviceName ?? 'No service'}</span>
-                  {!client && s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
+                  {!client && !own && s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
                   {place && <span className="min-w-0 break-words text-xs text-muted-foreground md:ml-auto">{place}</span>}
                 </button>
               </li>
