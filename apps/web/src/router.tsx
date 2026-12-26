@@ -83,7 +83,7 @@ const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', compo
 const appointmentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/appointments',
-  // ?warnings=1 opens the list on the upcoming sessions that have warnings.
+  // ?warnings=1 opens the list on the next 12 weeks' sessions that have warnings.
   validateSearch: z.object({ warnings: z.coerce.number().pipe(z.literal(1)).optional().catch(undefined) }),
   component: AppointmentsPage,
 });

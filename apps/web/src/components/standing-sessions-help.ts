@@ -13,9 +13,14 @@ export const STANDING_HELP = {
   },
   day: { title: 'Day', body: 'The weekday it repeats on, every week.' },
   checks: {
-    title: 'Checks',
-    body: 'What may not work on the next date it falls on: the therapist’s hours, location and last day, clashes (Dyad means two clients who can share the therapist in a service that allows dyads, such as ABA Direct), the client’s time off and times, and whether an assistant is needed.',
+    title: 'Warnings',
+    body: 'How many problems it has, then what they are; OK means nothing was found. It checks what may not work on the next date it falls on: the therapist’s hours, location and last day, clashes (Dyad means two clients who can share the therapist in a service that allows dyads, such as ABA Direct), the client’s time off and times, and whether an assistant is needed.',
     note: 'Warnings only. They never stop a save.',
+  },
+  hasWarnings: {
+    title: 'Has warnings',
+    body: 'The number is how many of the listed recurring sessions have a problem to look at. Click to show only those.',
+    note: 'It follows the tab, search and filters you picked. “No hours set” and “Dyad” are notes, so they don’t count.',
   },
   from: { title: 'From', body: 'The first date the weekly session applies.' },
   until: { title: 'Until', body: 'The last date it applies. “Ongoing” means no end date.' },

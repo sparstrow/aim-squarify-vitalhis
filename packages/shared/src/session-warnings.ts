@@ -1,10 +1,24 @@
 import { z } from 'zod';
-import { draftWarningSchema } from './schedule.ts';
+import { draftWarningSchema, type DraftWarning } from './schedule.ts';
+import { STANDING_WARNING_LABELS } from './standing-sessions.ts';
 
 /** The warnings list covers sessions from today on, at most this many weeks (12) in one request. */
 export const WARNINGS_MAX_WEEKS = 12;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-03-01.');
+
+/** Short names for a session's warnings, for the filter and the export (the table words them in full). */
+export const SESSION_WARNING_LABELS: Record<DraftWarning['kind'], string> = {
+  ...STANDING_WARNING_LABELS,
+  staff_booked: 'Therapist double-booked',
+  client_booked: 'Client double-booked',
+  room_full: 'Room full',
+  tell_family: 'Tell the family first',
+  coverage_again: 'Coverage again, maybe copied',
+  time_off_undecided: 'Therapist time off, not decided',
+  not_time_off: 'Marked time off, but not away',
+  clinic_closed: 'Clinic closed',
+};
 
 /** GET /api/appointments/:id/warnings */
 export const sessionWarningsSchema = z.object({ warnings: z.array(draftWarningSchema) });

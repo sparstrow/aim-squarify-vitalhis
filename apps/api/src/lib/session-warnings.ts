@@ -37,7 +37,8 @@ interface Row {
   room: string | null;
 }
 
-export type SessionScope = { ids: readonly string[] } | { from: string; to: string };
+/** Sessions by id, on clinic-local dates (both included), or starting from an instant up to another. */
+export type SessionScope = { ids: readonly string[] } | { from: string; to: string } | { startingFrom: string; startingBefore: string };
 
 /** Warnings per session id, for the sessions in scope that have a client, service and staff member. */
 export async function sessionWarnings(
@@ -50,8 +51,10 @@ export async function sessionWarnings(
   const where =
     'ids' in scope
       ? `e.id = ANY($3::uuid[])`
-      : `e.start_at >= ($3::date)::timestamp AT TIME ZONE $2 AND e.start_at < (($4::date) + 1)::timestamp AT TIME ZONE $2`;
-  const params = 'ids' in scope ? [ws, timeZone, [...scope.ids]] : [ws, timeZone, scope.from, scope.to];
+      : 'startingFrom' in scope
+        ? `e.start_at >= $3::timestamptz AND e.start_at < $4::timestamptz`
+        : `e.start_at >= ($3::date)::timestamp AT TIME ZONE $2 AND e.start_at < (($4::date) + 1)::timestamp AT TIME ZONE $2`;
+  const params = 'ids' in scope ? [ws, timeZone, [...scope.ids]] : 'startingFrom' in scope ? [ws, timeZone, scope.startingFrom, scope.startingBefore] : [ws, timeZone, scope.from, scope.to];
   const { rows } = await q.query<Row>(
     `SELECT e.id, c.id AS client_id, sv.id AS service_id, c.clockify_project_id AS project_id, st.id AS staff_id, e.workspace_id, e.clockify_user_id,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status,

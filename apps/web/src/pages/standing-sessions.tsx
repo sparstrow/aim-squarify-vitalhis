@@ -98,6 +98,7 @@ import {
 } from '@/components/standing-session-sheets';
 import { STANDING_HELP } from '@/components/standing-sessions-help';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { HasWarningsButton, WarningsCell } from '@/components/warnings-column';
 import { api, apiBlob } from '@/lib/api';
 import { clockLabel, formatHours } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -149,7 +150,7 @@ const FIELD_LABELS: Record<StandingFilterField, string> = {
   weekday: 'Day',
   start: 'Start time',
   duration: 'Length',
-  checks: 'Check',
+  checks: 'Warning',
   startsOn: 'From',
   endsOn: 'Until',
 };
@@ -165,7 +166,7 @@ const COLUMNS: TableColumnDef[] = [
   { key: 'duration', label: 'Length', width: 96, sortKey: 'duration' },
   { key: 'startsOn', label: 'From', width: 128, sortKey: 'startsOn' },
   { key: 'endsOn', label: 'Until', width: 128, sortKey: 'endsOn' },
-  { key: 'checks', label: 'Checks', width: 280, sortKey: 'checks' },
+  { key: 'checks', label: 'Warnings', width: 280, sortKey: 'checks' },
 ];
 
 /** Table column → export column(s): the time column is a start and an end in Excel. */
@@ -199,24 +200,9 @@ function NotSet({ value }: { value: string | null }) {
 
 function Checks({ row }: { row: StandingListRow }) {
   const problems = row.warnings.filter((w) => !isWarningNote(w));
-  if (!problems.length) {
-    if (!row.checkedOn) return <span className="text-muted-foreground">Ended</span>;
-    const note = row.warnings[0];
-    if (note) return <span className="block truncate text-muted-foreground">{warningText(note)}</span>;
-    return (
-      <span className="flex items-center gap-1 text-muted-foreground">
-        <Check className="size-3.5" aria-hidden="true" /> OK
-      </span>
-    );
-  }
-  const text = problems.map(warningText).join('. ');
-  return (
-    <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400" title={text}>
-      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">{warningText(problems[0]!)}</span>
-      {problems.length > 1 && <span className="shrink-0">+{problems.length - 1}</span>}
-    </span>
-  );
+  if (!problems.length && !row.checkedOn) return <span className="text-muted-foreground">Ended</span>;
+  const note = row.warnings.find(isWarningNote);
+  return <WarningsCell problems={problems.map(warningText)} note={note && warningText(note)} />;
 }
 
 function renderCell(column: string, s: StandingListRow) {
@@ -273,6 +259,7 @@ export function StandingSessionsPage() {
 
   const [tab, setTab] = useState<StandingTab>('current');
   const [filterTree, setFilterTree] = useState<StandingFilterTree>(emptyFilterTree<StandingFilterField>());
+  const [onlyWarnings, setOnlyWarnings] = useState(false);
   const [sort, setSort] = useState<StandingSort | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
@@ -355,7 +342,7 @@ export function StandingSessionsPage() {
 
   const hasFilter = countFilterConditions(filterTree) > 0;
   const groupBy = prefs.groupBy;
-  const filterKey = JSON.stringify([search, tab, hasFilter ? filterTree : null, groupBy, sort ?? null, pageSize]);
+  const filterKey = JSON.stringify([search, tab, onlyWarnings, hasFilter ? filterTree : null, groupBy, sort ?? null, pageSize]);
 
   useEffect(() => setPage(1), [filterKey]);
 
@@ -363,6 +350,7 @@ export function StandingSessionsPage() {
     ...(search ? { search } : {}),
     tab,
     ...(hasFilter ? { filter: filterTree } : {}),
+    ...(onlyWarnings ? { onlyWarnings } : {}),
     groupBy,
     ...(sort ? { sort } : {}),
   };
@@ -377,12 +365,12 @@ export function StandingSessionsPage() {
   // Live debounced count query while the Advanced filter sheet is open.
   const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
   const previewQuery = useQuery({
-    queryKey: [...standingListKey, 'preview', search, tab, draftHasFilter ? debouncedDraft : null],
+    queryKey: [...standingListKey, 'preview', search, tab, onlyWarnings, draftHasFilter ? debouncedDraft : null],
     enabled: allowed && advancedOpen,
     queryFn: () =>
       api<StandingListResponse>('/standing-sessions/query', {
         method: 'POST',
-        body: { ...(search ? { search } : {}), tab, ...(draftHasFilter ? { filter: debouncedDraft } : {}) },
+        body: { ...(search ? { search } : {}), tab, ...(onlyWarnings ? { onlyWarnings } : {}), ...(draftHasFilter ? { filter: debouncedDraft } : {}) },
       }),
     placeholderData: keepPreviousData,
   });
@@ -433,7 +421,7 @@ export function StandingSessionsPage() {
       { key: 'endsOn', label: 'Until', kind: 'date', icon: Calendar },
       {
         key: 'checks',
-        label: 'Check',
+        label: 'Warning',
         kind: 'enum',
         icon: AlertTriangle,
         ops: ['is', 'is_not', 'is_empty', 'is_not_empty'],
@@ -544,7 +532,7 @@ export function StandingSessionsPage() {
 
   if (!allowed) return <NoAccess />;
 
-  const hasAnyFilter = !!search || hasFilter;
+  const hasAnyFilter = !!search || hasFilter || onlyWarnings;
 
   const pickRange = (rowId: string, shift: boolean) => {
     const index = rows.findIndex((r) => r.id === rowId);
@@ -563,6 +551,7 @@ export function StandingSessionsPage() {
   const clearAllFilters = () => {
     setSearchInput('');
     setFilterTree(emptyFilterTree<StandingFilterField>());
+    setOnlyWarnings(false);
     setActiveViewId(null);
   };
 
@@ -704,6 +693,16 @@ export function StandingSessionsPage() {
             />
           </div>
           </div>
+
+          <HasWarningsButton
+            on={onlyWarnings}
+            count={summary?.withWarnings}
+            help={STANDING_HELP.hasWarnings}
+            onToggle={() => {
+              setOnlyWarnings(!onlyWarnings);
+              setActiveViewId(null);
+            }}
+          />
 
           <FilterMenu
             fields={filterFields}
@@ -885,7 +884,7 @@ export function StandingSessionsPage() {
                 </Button>
               }
             >
-              Nothing matches these filters on this tab.
+              {onlyWarnings && !hasFilter && !search ? 'None on this tab have a warning.' : 'Nothing matches these filters on this tab.'}
             </EmptyState>
           ) : tab === 'to_check' ? (
             <EmptyState icon={<Check />} title="Nothing to check">
