@@ -21,6 +21,7 @@ import { useCanAsk } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
 import { useChatLive, useUnreadChats } from '@/lib/chat';
 import { stopAlertsHere } from '@/lib/chat-alerts';
+import { AlertsPrompt } from '@/components/chat/alerts-prompt';
 import { useIdleLogout } from '@/lib/idle';
 import { toggleAmountsHidden } from '@/lib/amounts';
 import { announceSessionChange, leaveForSignIn, useRememberTabUser, useSessionChange, type SignOutReason } from '@/lib/return-to';
@@ -340,6 +341,7 @@ export function AppShell() {
       </div>
       <CommandPalette nav={NAV} onSignOut={() => void signOut('signed-out')} />
       <ShortcutsDialog />
+      <AlertsPrompt />
       {canAsk && <AskPanel open={asking} onOpenChange={setAsking} />}
     </div>
   );

@@ -2780,6 +2780,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-menu.png', caption: 'The menu on a phone.' },
       },
       {
+        text: 'The first time you use VitalHIS on a device, it asks if you want alerts for new Team chat messages. Tap Turn on, then Allow when your phone or browser asks. On an iPhone, first add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen) and open it from there.',
+        shot: { src: 'alerts-ask.png', caption: 'The question about alerts, asked once on each device.' },
+      },
+      {
         text: 'Tables show a card for each row. Tap a card to open it. Search and Filter stay on screen; tap More for sorting, grouping, columns, saved views and Export.',
         shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
       },
@@ -2796,6 +2800,8 @@ export const GUIDES: Guide[] = [
       { when: 'In Month view', shows: 'Dots for that day’s sessions. Tap a day to open it.' },
       { when: 'In the Schedule’s Day view', shows: 'One column per therapist. Swipe sideways inside the calendar to see the others.' },
       { when: 'On Roles & access', shows: 'A table you swipe sideways. The permission names stay in place.' },
+      { when: 'You tapped Not now and want alerts after all', shows: 'It doesn’t ask again on that device. Open Team chat, tap the bell above the list and turn them on.' },
+      { when: 'It doesn’t ask about alerts', shows: 'They’re already on, you’ve been asked on this device before, notifications are blocked in its settings, or on an iPhone VitalHIS is open in Safari instead of from the home screen.' },
       { when: 'You turn the phone sideways', shows: 'Most phones are then wide enough for the computer layout.' },
     ],
   },

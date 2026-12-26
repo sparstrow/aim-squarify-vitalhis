@@ -168,8 +168,9 @@ function describeError(err: unknown): string {
   if (err instanceof DOMException && err.name === 'AbortError') {
     return 'This browser couldn’t reach its alert service. Check your connection or browser settings and try again.';
   }
-  if (err instanceof Error && err.message) return err.message;
-  return 'Something went wrong. Please try again.';
+  // Only our own plain messages: the browser's (TypeError, DOMException) are technical.
+  if (err instanceof Error && err.name === 'Error' && err.message) return err.message;
+  return 'Couldn’t change alerts on this device. Check your connection, reload VitalHIS and try again.';
 }
 
 /**
