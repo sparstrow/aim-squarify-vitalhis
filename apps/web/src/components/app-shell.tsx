@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, Workflow, X, type LucideIcon } from 'lucide-react';
-import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, DEFAULT_IDLE_SIGN_OUT, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -173,7 +173,7 @@ function SettingsMenu({ collapsed, onNavigate }: { collapsed: boolean; onNavigat
 function useSignOut() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  return async (reason: 'idle' | 'signed-out') => {
+  return async (reason: 'idle' | 'expired' | 'signed-out') => {
     if (reason === 'signed-out') await stopAlertsHere().catch(() => {});
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     queryClient.clear();
@@ -213,7 +213,7 @@ export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useChatLive();
-  useIdleLogout(data?.idleTimeoutSeconds ?? 900, () => void signOut('idle'));
+  useIdleLogout(data ? data.idleTimeoutSeconds : DEFAULT_IDLE_SIGN_OUT * 60, (reason) => void signOut(reason));
   useEffect(() => setMobileOpen(false), [pathname]);
   useEffect(() => localStorage.setItem(PINNED_KEY, pinned ? '1' : '0'), [pinned]);
   useEffect(() => {

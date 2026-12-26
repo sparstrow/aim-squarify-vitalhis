@@ -7,6 +7,7 @@
 |---|---|---|---|---|
 | Organization | People & access | Users | `/settings/users` | `users.manage` |
 | Organization | People & access | Roles & access | `/settings/roles` | `users.manage` |
+| Organization | Security & data | Sign-in security | `/settings/sign-in` | `users.manage` |
 | Organization | Security & data | Audit log | `/settings/audit-log` | `audit.read` |
 | Organization | Security & data | Scheduled jobs | `/settings/scheduled-jobs` | `settings.access` |
 | Configuration | Scheduling | Scheduling rules | `/settings/scheduling` | `users.manage` |
@@ -20,6 +21,13 @@
 - Below `md` the settings menu is one dropdown above the page.
 - The old addresses `/users`, `/roles` and `/audit-log` redirect to their `/settings/…` page. The command palette lists every settings page.
 - The map lives in one place: `apps/web/src/components/settings/nav.ts` (`SETTINGS_AREAS`). The layout is `settings-layout.tsx`; routes are children of `/settings` in `router.tsx`. A new settings page is a row in `SETTINGS_AREAS` plus a child route. Only add an area or group when a real page needs it.
+
+### Sign-in security
+**Sign out after inactivity** (`idleSignOutMinutes`, migration 0097, 15): minutes without activity before everyone is signed out. 5 to 720, or 0 for off; the page offers 5 minutes to 8 hours, and Off. It replaced the `SESSION_IDLE_MINUTES` environment variable, which is no longer read.
+- The server checks it on every request (`idleTooLongSql` in `auth/sessions.ts`, also for chat's live connection), so a change covers sign-ins already open.
+- `GET /api/auth/session` returns it as `idleTimeoutSeconds` (null = off). Open tabs get the new value with their regular ping, and ask once more before signing anyone out (`lib/idle.ts`), so a tab with the old value doesn't end the sign-in for the others.
+- **Off** asks for confirmation and leaves a warning on the page. A sign-in still ends when the browser closes, and after `SESSION_MAX_HOURS` (12, at most 24); an open screen is signed out then too.
+- Automatic logoff is a HIPAA safeguard: off is meant for setting the app up, not for daily use.
 
 ### Scheduling rules
 Under **Features**:
@@ -86,6 +94,6 @@ The server applies the switches itself, not just the UI: with Where they work of
 - Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules and the cancellation policy only the key name (`{ changed: ['nameRules'] }`, `{ changed: ['statusBilling'] }`). Saving the same values writes nothing. Taking a group program account off adds the counts of its sessions at the same time (`sameTime`), counted again on save; looking at them first writes `settings.group_account_previewed` with the counts.
 
 ## Notes
-- Tests: `apps/api/test/clinic-settings.test.ts` (access, validation, checks off then on, saved settings kept, audit); `group-accounts.test.ts` (the list, and each place that checks for a double-booking).
+- Tests: `apps/api/test/clinic-settings.test.ts` (access, validation, checks off then on, saved settings kept, audit); `auth.test.ts` (the inactivity limit: longer, shorter, off); `group-accounts.test.ts` (the list, and each place that checks for a double-booking).
 - Add a switch only when a feature needs one: a column in a new migration, a key in the schema, a row on the right settings page.
-- Knowledge guides: "Find your way around Settings" (`find-settings`), "Book group program clients under one account" (`group-program-accounts`).
+- Knowledge guides: "Find your way around Settings" (`find-settings`), "Change when people are signed out for inactivity" (`idle-sign-out`), "Book group program clients under one account" (`group-program-accounts`).

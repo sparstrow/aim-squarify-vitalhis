@@ -86,7 +86,7 @@ describe('sessions', () => {
     const token = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
     const ok = await t.app.inject({ method: 'GET', url: '/api/auth/session', headers: cookieHeader(token) });
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().idleTimeoutSeconds).toBe(t.config.session.idleSeconds);
+    expect(ok.json().idleTimeoutSeconds).toBe(15 * 60);
 
     const out = await t.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...CSRF, ...cookieHeader(token) } });
     expect(out.statusCode).toBe(204);
@@ -106,6 +106,34 @@ describe('sessions', () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/auth/session', headers: cookieHeader(token) });
     expect(res.statusCode).toBe(401);
     expect((await lastAudit('auth.session.expired')).actor_email).toBe(OWNER.email);
+  });
+
+  it('follows the clinic’s inactivity setting at once, and off still ends at the longest sign-in', async () => {
+    const setIdle = (minutes: number) => t.db.query('UPDATE clinic_settings SET idle_sign_out_minutes = $1 WHERE id', [minutes]);
+    const awayFor = (minutes: number) => t.db.query(`UPDATE sessions SET last_seen_at = now() - make_interval(mins => $1) WHERE revoked_at IS NULL`, [minutes]);
+    const token = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
+    const session = () => t.app.inject({ method: 'GET', url: '/api/auth/session', headers: cookieHeader(token) });
+    try {
+      // Off: a long absence doesn't end it.
+      await setIdle(0);
+      await awayFor(6 * 60);
+      expect((await session()).json().idleTimeoutSeconds).toBeNull();
+      // Longer: inside the new limit.
+      await setIdle(60);
+      await awayFor(45);
+      expect((await session()).json().idleTimeoutSeconds).toBe(3600);
+      // Back on and shorter: applies to sign-ins already open.
+      await awayFor(45);
+      await setIdle(30);
+      expect((await session()).statusCode).toBe(401);
+      // Off again, but past the longest sign-in.
+      await setIdle(0);
+      const other = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
+      await t.db.query(`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE revoked_at IS NULL`);
+      expect((await t.app.inject({ method: 'GET', url: '/api/auth/session', headers: cookieHeader(other) })).statusCode).toBe(401);
+    } finally {
+      await setIdle(15);
+    }
   });
 
   it('ignores a forged token', async () => {

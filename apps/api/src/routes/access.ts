@@ -273,6 +273,6 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
     });
 
     setSessionCookie(reply, config, sessionToken);
-    return sessionBody(config, user);
+    return sessionBody(db, user);
   });
 }

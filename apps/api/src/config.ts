@@ -19,7 +19,6 @@ const envSchema = z.object({
   WEB_DIST: z.string().optional(),
   WEB_ORIGIN: z.string().default('http://localhost:5173'),
   COOKIE_SECURE: bool,
-  SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
   SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(24).default(12),
   LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(20).default(5),
   LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
@@ -108,7 +107,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       name: e.COOKIE_SECURE ? '__Host-vh_session' : 'vh_session',
     },
     session: {
-      idleSeconds: e.SESSION_IDLE_MINUTES * 60,
       maxSeconds: e.SESSION_MAX_HOURS * 3600,
     },
     lockout: {

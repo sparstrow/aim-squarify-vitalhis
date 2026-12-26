@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Permission, Role } from '@vitalhis/shared';
+import { DEFAULT_IDLE_SIGN_OUT, type Permission, type Role } from '@vitalhis/shared';
 import { effectivePermissions, rolePermissionsSql } from './permissions.ts';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
@@ -32,6 +32,16 @@ export interface AuthedUser {
   permissions: Permission[];
 }
 
+/** The clinic's inactivity limit in minutes (Settings → Sign-in security); 0 = off. */
+const IDLE_MINUTES_SQL = `coalesce((SELECT idle_sign_out_minutes FROM clinic_settings WHERE id), ${DEFAULT_IDLE_SIGN_OUT})`;
+/** SQL: has this sign-in gone without activity for longer than the clinic allows? */
+export const idleTooLongSql = (alias: string) => `(${IDLE_MINUTES_SQL} > 0 AND ${alias}.last_seen_at <= now() - make_interval(mins => ${IDLE_MINUTES_SQL}))`;
+
+export async function loadIdleTimeoutSeconds(db: DbClient): Promise<number | null> {
+  const { rows } = await db.query<{ minutes: number }>(`SELECT ${IDLE_MINUTES_SQL} AS minutes`);
+  return rows[0]!.minutes * 60 || null;
+}
+
 export type SessionLookup =
   | { status: 'valid'; tokenHash: string; user: AuthedUser }
   /** The session existed but timed out from inactivity or hit its hard cap. */
@@ -41,21 +51,21 @@ export type SessionLookup =
 /** Only refresh last_seen_at once a minute, to avoid a write on every request. */
 const TOUCH_INTERVAL_SECONDS = 60;
 
-export async function lookupSession(db: DbClient, config: Config, token: string): Promise<SessionLookup> {
+export async function lookupSession(db: DbClient, token: string): Promise<SessionLookup> {
   const tokenHash = hashToken(token);
   const { rows } = await db.query<
     Omit<AuthedUser, 'permissions'> & { permissions: string[]; expired: boolean; stale: boolean }
   >(
     `SELECT u.id, u.email, u.name, u.role, ${rolePermissionsSql('u.role')} AS permissions,
-            (s.expires_at <= now() OR s.last_seen_at <= now() - make_interval(secs => $2)) AS expired,
-            (s.last_seen_at <= now() - make_interval(secs => $3)) AS stale
+            (s.expires_at <= now() OR ${idleTooLongSql('s')}) AS expired,
+            (s.last_seen_at <= now() - make_interval(secs => $2)) AS stale
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1
         AND s.revoked_at IS NULL
         AND u.is_active
         AND u.deleted_at IS NULL`,
-    [tokenHash, config.session.idleSeconds, TOUCH_INTERVAL_SECONDS],
+    [tokenHash, TOUCH_INTERVAL_SECONDS],
   );
   const row = rows[0];
   if (!row) return { status: 'invalid' };
