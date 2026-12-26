@@ -21,7 +21,7 @@ export const CSRF_HEADER = 'x-vitalhis-csrf';
 export const CONNECTOR_PATH = '/api/mcp';
 
 /** Changes any signed-in reader can make in the app, which a program only gets to look at. */
-const KEY_VIEW_ONLY = [/^\/api\/notes\/(?!query$|export$)/, /^\/api\/notifications\/:id\/dismiss$/, /^\/api\/table-views/];
+const KEY_VIEW_ONLY = [/^\/api\/notes\/(?!query$|export$)/, /^\/api\/notifications\/:id\/dismiss$/, /^\/api\/table-views/, /^\/api\/auth\/name$/];
 
 /**
  * What a key can never do, whatever its permissions: delete (planning and editing clients would

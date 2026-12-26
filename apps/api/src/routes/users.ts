@@ -15,7 +15,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requireAllPermissions, requirePermission, requireSettingsView } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
-import { changeAccount, issueInvite, needAccount, needRole } from '../users/invites.ts';
+import { changeAccount, issueInvite, needAccount, needRole, ownAccess } from '../users/invites.ts';
 
 /**
  * Users page: every app account, with its role. Creating one makes the account right away, so it can be
@@ -76,7 +76,7 @@ export async function userRoutes(app: FastifyInstance, { config, db, mailer }: {
 
   /** Lock the account, and check the signed-in person may change it. */
   async function lockUser(tx: DbClient, req: FastifyRequest, id: string) {
-    if (id === req.auth!.user.id) throw new HttpError(403, 'self', "You can't change your own access. Ask another owner or admin.");
+    if (id === req.auth!.user.id) throw ownAccess(req.auth!.user.role);
     const { rows } = await tx.query<{ id: string; name: string; email: string; role: Role; is_active: boolean; has_password: boolean }>(
       `SELECT id, name, email, role, is_active, (password_hash IS NOT NULL) AS has_password
          FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,

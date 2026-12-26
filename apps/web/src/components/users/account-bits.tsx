@@ -36,6 +36,13 @@ export const ROLE_NOT_YOURS = 'This role can see or do things you can’t, so so
 export const lockedRoleReason = (role: Role) =>
   role === 'owner' ? 'Only an owner can change an Owner account.' : 'This role sees dollar values, so only someone who sees them too can change this account.';
 
+/** Why you can't change the role on your own account. */
+export const ownRoleReason = (role: Role) =>
+  role === 'owner' ? 'This is your account. You can change your name; another owner has to change your role.' : 'This is your account. You can change your name; someone else who manages accounts has to change your role.';
+
+/** The same, where the name can't be changed either (the staff pane). */
+export const ownAccessReason = (role: Role) => `This is your account. ${role === 'owner' ? 'Another owner' : 'Someone else who manages accounts'} has to change your role.`;
+
 export function RoleSelect({ id, value, onChange, roles, disabled }: { id?: string; value: Role; onChange: (r: Role) => void; roles: Role[]; disabled?: boolean }) {
   // Show the current role even if this user may not give it (an admin looking at an owner).
   const options = roles.includes(value) ? roles : [value, ...roles];

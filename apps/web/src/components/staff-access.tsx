@@ -25,7 +25,7 @@ import { formatDate, formatRelative } from '@/lib/format';
 import { useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
-import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, ROLE_NOT_YOURS, useAssignableRoles, useManageableRoles, useRoles } from '@/components/users/account-bits';
+import { lockedRoleReason, looksLikeEmail, ownAccessReason, RoleSelect, ShareLink, ROLE_NOT_YOURS, useAssignableRoles, useManageableRoles, useRoles } from '@/components/users/account-bits';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 
 /**
@@ -314,7 +314,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
               onChange={(role) => role !== account.role && update.mutate({ role })}
             />
             <p className="text-xs text-muted-foreground">
-              {self ? 'This is your account: another owner or admin has to change it.' : locked && rolesLoaded ? lockedRoleReason(account.role) : ROLE_DESCRIPTIONS[account.role]}
+              {self ? ownAccessReason(account.role) : locked && rolesLoaded ? lockedRoleReason(account.role) : ROLE_DESCRIPTIONS[account.role]}
             </p>
           </div>
           {!locked &&

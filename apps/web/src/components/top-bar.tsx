@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { ChevronDown, ChevronRight, Command, Eye, EyeOff, LogOut, Monitor, Moon, Search, Sun, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, Command, Eye, EyeOff, LogOut, Monitor, Moon, Pencil, Search, Sun, type LucideIcon } from 'lucide-react';
 import { allowedTo, ROLE_LABELS } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ProfilePager } from '@/components/profile-pager';
 import { NotificationBell } from '@/components/notification-bell';
+import { OwnNameDialog } from '@/components/users/own-name-dialog';
 import { SETTINGS_AREAS } from '@/components/settings/nav';
 import { toggleAmountsHidden, useAmountsHidden } from '@/lib/amounts';
 import { useCan, useSession } from '@/lib/session';
@@ -81,6 +83,7 @@ export function UserMenu({
   const { theme, setTheme } = useTheme();
   const seesMoney = useCan('billing.read');
   const amountsHidden = useAmountsHidden();
+  const [naming, setNaming] = useState(false);
   if (!data) return null;
   const { user } = data;
   const initials = user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -89,70 +92,76 @@ export function UserMenu({
   const topbar = variant === 'topbar';
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {topbar ? (
-          <Button
-            variant="ghost"
-            className="group h-auto shrink-0 gap-2 px-1.5 py-1"
-            aria-label={`Account: ${user.name}`}
-            title={user.name}
-          >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
-              {initials}
-            </span>
-            <span className="hidden max-w-40 min-w-0 text-left leading-tight lg:block">
-              <span className="block truncate text-sm font-medium">{user.name}</span>
-              <span className="block truncate text-xs text-muted-foreground">{subline}</span>
-            </span>
-            <ChevronDown
-              className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-fast) group-data-[state=open]:rotate-180"
-              aria-hidden="true"
-            />
-          </Button>
-        ) : (
-          <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 overflow-hidden px-1.5 py-1.5" aria-label={`Account: ${user.name}`}>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{initials}</span>
-            <span
-              className={cn(
-                'min-w-0 text-left transition-opacity duration-(--dur-fast) ease-(--ease-standard)',
-                collapsed && 'pointer-events-none opacity-0',
-              )}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          {topbar ? (
+            <Button
+              variant="ghost"
+              className="group h-auto shrink-0 gap-2 px-1.5 py-1"
+              aria-label={`Account: ${user.name}`}
+              title={user.name}
             >
-              <span className="block truncate text-sm font-medium">{user.name}</span>
-              <span className="block truncate text-xs text-muted-foreground">{subline}</span>
-            </span>
-          </Button>
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={topbar ? 'end' : 'start'} side={topbar ? 'bottom' : 'top'} className="w-56">
-        <DropdownMenuLabel className="font-normal">
-          <span className="block truncate font-medium">{user.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as ThemePref)}>
-          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-              <Icon aria-hidden="true" /> {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        {seesMoney && (
-          <>
-            <DropdownMenuItem onSelect={toggleAmountsHidden}>
-              {amountsHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />} {amountsHidden ? 'Show amounts' : 'Hide amounts'}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <DropdownMenuItem onSelect={onSignOut}>
-          <LogOut aria-hidden="true" /> Sign out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
+                {initials}
+              </span>
+              <span className="hidden max-w-40 min-w-0 text-left leading-tight lg:block">
+                <span className="block truncate text-sm font-medium">{user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{subline}</span>
+              </span>
+              <ChevronDown
+                className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-fast) group-data-[state=open]:rotate-180"
+                aria-hidden="true"
+              />
+            </Button>
+          ) : (
+            <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 overflow-hidden px-1.5 py-1.5" aria-label={`Account: ${user.name}`}>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{initials}</span>
+              <span
+                className={cn(
+                  'min-w-0 text-left transition-opacity duration-(--dur-fast) ease-(--ease-standard)',
+                  collapsed && 'pointer-events-none opacity-0',
+                )}
+              >
+                <span className="block truncate text-sm font-medium">{user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{subline}</span>
+              </span>
+            </Button>
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align={topbar ? 'end' : 'start'} side={topbar ? 'bottom' : 'top'} className="w-56" onCloseAutoFocus={(e) => naming && e.preventDefault()}>
+          <DropdownMenuLabel className="font-normal">
+            <span className="block truncate font-medium">{user.name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+          </DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => setNaming(true)}>
+            <Pencil aria-hidden="true" /> Change name
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as ThemePref)}>
+            {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <Icon aria-hidden="true" /> {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          {seesMoney && (
+            <>
+              <DropdownMenuItem onSelect={toggleAmountsHidden}>
+                {amountsHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />} {amountsHidden ? 'Show amounts' : 'Hide amounts'}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem onSelect={onSignOut}>
+            <LogOut aria-hidden="true" /> Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {naming && <OwnNameDialog current={user.name} onClose={() => setNaming(false)} />}
+    </>
   );
 }
 

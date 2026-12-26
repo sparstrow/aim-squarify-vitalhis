@@ -23,6 +23,10 @@ export async function needRole(db: Db, req: FastifyRequest, role: Role) {
   await refuseRole(db, req, role, 'more_access', 'This role can see or do things you can’t, so someone who has that access has to give it.');
 }
 
+/** Nobody changes their own role or turns their own account off. */
+export const ownAccess = (role: Role) =>
+  new HttpError(403, 'self', `You can't change your own access. Ask ${role === 'owner' ? 'another owner' : 'an owner or someone else who manages accounts'}.`);
+
 /** Refuse (and audit) changing an account whose role the actor may not touch. */
 export async function needAccount(db: Db, req: FastifyRequest, role: Role) {
   if (canManageAccount(req.auth!.user, role, await loadPermissions(db, role))) return;
