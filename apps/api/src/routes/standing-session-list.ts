@@ -274,10 +274,12 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
     }
 
     const page = rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
+    const { rows: disciplines } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`);
     await audit(req, 'standing_sessions.viewed', { count: page.length, page: q.page, ...queryMetadata(q) });
     const count = (tab: StandingTab) => matches.filter((s) => inTab(s, tab)).length;
     const body: StandingListResponse = {
       rows: page,
+      disciplines,
       page: q.page,
       pageSize: q.pageSize,
       summary: { count: rows.length, minutes: rows.reduce((sum, s) => sum + s.minutes, 0), withWarnings: rows.filter(needsCheck).length },

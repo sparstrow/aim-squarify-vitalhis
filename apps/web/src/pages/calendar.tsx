@@ -28,7 +28,7 @@ import { formatHours } from '@/lib/format';
 import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCan, useCanAny, useOwnSessionsOnly } from '@/lib/session';
-import { RecurringWeek } from '@/components/schedule/person-recurring';
+import { ClientRecurringWeek } from '@/components/schedule/person-recurring';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { useMedia, usePhone } from '@/lib/use-media';
@@ -164,7 +164,7 @@ function ViewSwitch({ view, onChange }: { view: ScheduleView; onChange: (v: Sche
   );
 }
 
-/** A profile's Schedule tab, with schedule.plan: what is booked, or their usual week. */
+/** A client's Schedule tab, with schedule.plan: what is booked, or their usual week. */
 function ShowingSelect({ recurring, onChange }: { recurring: boolean; onChange: (recurring: boolean) => void }) {
   return (
     <span className="inline-flex items-center gap-1">
@@ -210,8 +210,8 @@ export function SchedulePage() {
  * The Schedule body: toolbar, summary and the chosen view. With `staffId` or `clientId` (the Schedule
  * tab of a profile; a client's sessions are filtered in the browser) it shows only that person's
  * sessions, the Day view is a single column, and with `schedule.plan` the Draft switch adds their
- * sessions of the week's draft to the Day and Week views, and the Recurring sessions choice shows
- * their usual week instead. `own`: the reader sees only their own sessions (My calendar), so it is laid
+ * sessions of the week's draft to the Day and Week views. On a client's profile the Recurring
+ * sessions choice shows their usual week instead (a therapist has a tab for it). `own`: the reader sees only their own sessions (My calendar), so it is laid
  * out for one person: cards at every hour, times and places on them, and what is on now and next.
  */
 export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = false }: { staffId?: string; clientId?: string; lastDay?: string | null; own?: boolean }) {
@@ -258,7 +258,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
   const draftsToCalendar = useDraftsToCalendar();
   const canDraft = canPlan && single && !own;
-  const recurring = canDraft && showRecurring;
+  // A therapist's usual week is on their Recurring sessions tab.
+  const canShowUsualWeek = canDraft && !!clientId;
+  const recurring = canShowUsualWeek && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
@@ -332,11 +334,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
 
   if (recurring) {
     return (
-      <RecurringWeek
-        person={staffId ? { staffId } : { clientId: clientId! }}
-        disciplines={disciplines}
-        head={<ShowingSelect recurring onChange={setShowRecurring} />}
-      />
+      <ClientRecurringWeek clientId={clientId!} head={<ShowingSelect recurring onChange={setShowRecurring} />} />
     );
   }
 
@@ -470,7 +468,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
           searchRef={searchRef}
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
-            {canDraft && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
+            {canShowUsualWeek && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
             <FilterPopover data={data} filters={filters} onChange={setFilters} own={own} />
             {canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
             <ViewSwitch view={view} onChange={setView} />

@@ -125,6 +125,8 @@ describe('standing sessions page', () => {
     expect(mine.rows.map((r) => r.id)).toEqual([mon, ended]);
     expect(mine.tabCounts).toEqual({ current: 1, to_check: 0, ended: 1, all: 2 });
     expect(mine.facets.staff).toBeDefined();
+    // The disciplines come too, for colouring the usual week.
+    expect(mine.disciplines).toEqual((await t.db.query('SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)')).rows);
     expect((await audits('standing_sessions.viewed')).at(-1)).toMatchObject({ staffId: ann, count: 2 });
     expect((await query({ clientId: c2, tab: 'all' })).rows.map((r) => r.id)).toEqual([tue, ended]);
     // With a filter too: its values are bound after the person.

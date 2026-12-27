@@ -53,6 +53,8 @@ const bucketSchema = z.object({ value: z.string().nullable(), count: z.number().
 
 export const standingListResponseSchema = z.object({
   rows: z.array(standingListRowSchema),
+  /** Every discipline, in the calendar's order, so a week of these can be coloured the same way. */
+  disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   page: z.number().int(),
   pageSize: z.number().int(),
   /** Over every match, not just this page: how many, their weekly minutes, and how many have something to check. */

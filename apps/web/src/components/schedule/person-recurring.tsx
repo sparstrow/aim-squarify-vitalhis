@@ -9,7 +9,6 @@ import {
   minutesText,
   recurringWeek,
   standingToCheckCount,
-  type CalendarResponse,
   type CalendarSession,
   type StandingListResponse,
   type StandingListRow,
@@ -32,9 +31,10 @@ import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 /**
- * One therapist's or one client's recurring sessions on their profile: the therapist's list (its own
- * tab) and the usual week on the Schedule tab. Both read the Weekly recurring sessions list, and a
- * click opens the same details, edit and remove as that page. schedule.plan only.
+ * One therapist's or one client's recurring sessions on their profile: the therapist's own tab (a
+ * week calendar or a list) and the usual week on a client's Schedule tab. Both read the Weekly
+ * recurring sessions list, and a click opens the same details, edit and remove as that page.
+ * schedule.plan only.
  */
 
 export type RecurringPerson = { staffId: string } | { clientId: string };
@@ -80,7 +80,7 @@ function RecurringFrame({
 }: {
   person: RecurringPerson;
   head?: ReactNode;
-  children: (rows: StandingListRow[], openId: string | null, open: (id: string) => void) => ReactNode;
+  children: (rows: StandingListRow[], openId: string | null, open: (id: string) => void, disciplines: StandingListResponse['disciplines']) => ReactNode;
 }) {
   const allowed = useCan('schedule.plan');
   const query = useQuery({ ...personRecurringQuery(person), enabled: allowed });
@@ -120,7 +120,7 @@ function RecurringFrame({
         </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children(current, openRow?.id ?? null, setOpenId)}</div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children(current, openRow?.id ?? null, setOpenId, query.data.disciplines)}</div>
           {openRow && <StandingDetailsPane key={openRow.id} row={openRow} onClose={() => setOpenId(null)} onEdit={() => setEditing(openRow)} onRemove={() => setRemoving([openRow])} />}
         </div>
       )}
@@ -130,53 +130,49 @@ function RecurringFrame({
   );
 }
 
-/** The therapist profile's Recurring sessions tab: their weekly sessions, day by day. */
-export function TherapistRecurringTab({ staffId }: { staffId: string }) {
+/** The therapist's week as a list, day by day. */
+function RecurringList({ rows, openId, open }: { rows: StandingListRow[]; openId: string | null; open: (id: string) => void }) {
   return (
-    <RecurringFrame person={{ staffId }}>
-      {(rows, openId, open) => (
-        <Card className="max-w-4xl gap-3">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Repeat className="size-4 text-primary" aria-hidden="true" />
-              <HelpTarget help={SCHEDULE_HELP.therapistRecurring}>Recurring sessions</HelpTarget>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 max-md:px-4">
-            {WEEKDAYS.filter((d) => rows.some((r) => r.weekday === d)).map((d) => (
-              <section key={d} className="space-y-1.5">
-                <h3 className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{dayName(d)}</h3>
-                <ul className="space-y-2">
-                  {rows
-                    .filter((r) => r.weekday === d)
-                    .map((s) => (
-                      <li key={s.id} className={cn('flex items-start gap-1 rounded-lg border pr-2 transition-colors duration-(--dur-fast) hover:bg-muted/50', problemsOf(s).length && 'border-amber-500/50', openId === s.id && 'bg-accent')}>
-                        <button type="button" onClick={() => open(s.id)} aria-pressed={openId === s.id} className="min-w-0 flex-1 space-y-0.5 rounded-lg p-3 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                          <span className="block text-sm font-medium tabular-nums">
-                            {standingTimeText(s)}
-                            <span className="font-normal text-muted-foreground"> · {minutesText(s.minutes)}</span>
-                          </span>
-                          <span className="block text-sm">
-                            {s.clientName} <span className="text-muted-foreground">· {s.serviceName}</span>
-                          </span>
-                          <span className="block text-xs text-muted-foreground">{[s.location ?? 'No location', s.room ?? 'No room', datesText(s)].filter(Boolean).join(' · ')}</span>
-                          {problemsOf(s).map((text) => (
-                            <span key={text} className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-                              <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-                              {text}
-                            </span>
-                          ))}
-                        </button>
-                        <OpenClientProfile clientId={s.clientId} name={s.clientName} tab="agreed" className="mt-2.5" />
-                      </li>
-                    ))}
-                </ul>
-              </section>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-    </RecurringFrame>
+    <Card className="max-w-4xl gap-3">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <Repeat className="size-4 text-primary" aria-hidden="true" />
+          <HelpTarget help={SCHEDULE_HELP.therapistRecurring}>Recurring sessions</HelpTarget>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 max-md:px-4">
+        {WEEKDAYS.filter((d) => rows.some((r) => r.weekday === d)).map((d) => (
+          <section key={d} className="space-y-1.5">
+            <h3 className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{dayName(d)}</h3>
+            <ul className="space-y-2">
+              {rows
+                .filter((r) => r.weekday === d)
+                .map((s) => (
+                  <li key={s.id} className={cn('flex items-start gap-1 rounded-lg border pr-2 transition-colors duration-(--dur-fast) hover:bg-muted/50', problemsOf(s).length && 'border-amber-500/50', openId === s.id && 'bg-accent')}>
+                    <button type="button" onClick={() => open(s.id)} aria-pressed={openId === s.id} className="min-w-0 flex-1 space-y-0.5 rounded-lg p-3 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                      <span className="block text-sm font-medium tabular-nums">
+                        {standingTimeText(s)}
+                        <span className="font-normal text-muted-foreground"> · {minutesText(s.minutes)}</span>
+                      </span>
+                      <span className="block text-sm">
+                        {s.clientName} <span className="text-muted-foreground">· {s.serviceName}</span>
+                      </span>
+                      <span className="block text-xs text-muted-foreground">{[s.location ?? 'No location', s.room ?? 'No room', datesText(s)].filter(Boolean).join(' · ')}</span>
+                      {problemsOf(s).map((text) => (
+                        <span key={text} className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                          <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                          {text}
+                        </span>
+                      ))}
+                    </button>
+                    <OpenClientProfile clientId={s.clientId} name={s.clientName} tab="agreed" className="mt-2.5" />
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -203,38 +199,115 @@ function toCalendar(s: StandingListRow): CalendarSession {
   };
 }
 
-/** The Schedule tab's usual week: a column per weekday, no dates. */
-export function RecurringWeek({ person, disciplines, head }: { person: RecurringPerson; disciplines: CalendarResponse['disciplines']; head: ReactNode }) {
+/** A column per weekday, no dates. */
+function WeekCalendar({
+  person,
+  rows,
+  openId,
+  open,
+  disciplines,
+}: {
+  person: RecurringPerson;
+  rows: StandingListRow[];
+  openId: string | null;
+  open: (id: string) => void;
+  disciplines: StandingListResponse['disciplines'];
+}) {
   const fields: ChipField[] = ['time', 'staffId' in person ? 'client' : 'staff', 'service', 'room'];
+  const sessions = rows.map(toCalendar);
+  // Monday to Friday, and the weekend only when something is on it.
+  const columns: TimeColumn[] = WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => ({
+    key: String(d),
+    label: dayName(d),
+    header: <span className="block text-center text-sm font-medium">{dayName(d)}</span>,
+    sessions: sessions.filter((_, i) => rows[i]!.weekday === d),
+    day: new Date(2024, 0, d),
+  }));
+  const used = disciplines.filter((d) => rows.some((r) => r.disciplineId === d.id));
+  return (
+    <div className="flex min-h-96 flex-1 flex-col gap-2">
+      {used.length > 0 && (
+        <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Colour key">
+          {used.map((d) => (
+            <li key={d.id} className="flex items-center gap-1.5">
+              <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
+              {d.name}
+            </li>
+          ))}
+        </ul>
+      )}
+      <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
+    </div>
+  );
+}
+
+/** A client's Schedule tab, showing their usual week instead of what is booked. */
+export function ClientRecurringWeek({ clientId, head }: { clientId: string; head: ReactNode }) {
+  const person = { clientId };
   return (
     <RecurringFrame person={person} head={head}>
-      {(rows, openId, open) => {
-        const sessions = rows.map(toCalendar);
-        // Monday to Friday, and the weekend only when something is on it.
-        const columns: TimeColumn[] = WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => ({
-          key: String(d),
-          label: dayName(d),
-          header: <span className="block text-center text-sm font-medium">{dayName(d)}</span>,
-          sessions: sessions.filter((_, i) => rows[i]!.weekday === d),
-          day: new Date(2024, 0, d),
-        }));
-        const used = disciplines.filter((d) => rows.some((r) => r.disciplineId === d.id));
-        return (
-          <div className="flex min-h-96 flex-1 flex-col gap-2">
-            {used.length > 0 && (
-              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Colour key">
-                {used.map((d) => (
-                  <li key={d.id} className="flex items-center gap-1.5">
-                    <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
-                    {d.name}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
+      {(rows, openId, open, disciplines) => <WeekCalendar person={person} rows={rows} openId={openId} open={open} disciplines={disciplines} />}
+    </RecurringFrame>
+  );
+}
+
+const LAYOUTS = [
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'list', label: 'List' },
+] as const;
+type Layout = (typeof LAYOUTS)[number]['id'];
+
+/** Where the Recurring sessions tab remembers its view (the view name only). */
+const LAYOUT_KEY = 'vitalhis.recurring.view';
+
+/** The remembered view; anything unexpected (or storage being unavailable) means Calendar. */
+function readLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'calendar';
+  } catch {
+    return 'calendar';
+  }
+}
+
+/** The therapist profile's Recurring sessions tab: their usual week, as a calendar or a list. */
+export function TherapistRecurringTab({ staffId }: { staffId: string }) {
+  const [layout, setLayoutState] = useState<Layout>(readLayout);
+  const setLayout = (next: Layout) => {
+    setLayoutState(next);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // Storage unavailable: the choice just isn't remembered.
+    }
+  };
+  const person = { staffId };
+  return (
+    <RecurringFrame
+      person={person}
+      head={
+        <span className="inline-flex items-center gap-1">
+          <div role="group" aria-label="View recurring sessions as" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+            {LAYOUTS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                aria-pressed={layout === l.id}
+                onClick={() => setLayout(l.id)}
+                className="h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm pointer-coarse:h-9"
+              >
+                {l.label}
+              </button>
+            ))}
           </div>
-        );
-      }}
+          <HelpTarget help={SCHEDULE_HELP.therapistRecurring} label="recurring sessions views">
+            {null}
+          </HelpTarget>
+        </span>
+      }
+    >
+      {(rows, openId, open, disciplines) =>
+        layout === 'list' ? <RecurringList rows={rows} openId={openId} open={open} /> : <WeekCalendar person={person} rows={rows} openId={openId} open={open} disciplines={disciplines} />
+      }
     </RecurringFrame>
   );
 }
