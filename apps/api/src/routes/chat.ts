@@ -57,6 +57,7 @@ import {
 import { createChatLive, notifyChat } from '../lib/chat-live.ts';
 import { clinicMidnight, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { PHONE_ALERT_PERMISSIONS } from '@vitalhis/shared';
 import { isPushService, sendChatAlerts, type PushSender } from '../lib/push.ts';
 
 /**
@@ -85,6 +86,8 @@ const chatNameSql = (chat: string, me: string) =>
 export async function chatRoutes(app: FastifyInstance, { config, db, push }: { config: Config; db: Db; push: PushSender | null }) {
   const ws = config.clockify.workspaceIds;
   const use = { preHandler: requirePermission(db, 'chat.use') };
+  /** Alerts also bring news of one's own sessions and time off, so a therapist without Team chat can turn them on. */
+  const alerts = { preHandler: requirePermission(db, PHONE_ALERT_PERMISSIONS) };
   const live = createChatLive({ config, db, log: app.log });
   const alertTimers = new Set<NodeJS.Timeout>();
   // Before the server waits for open requests to finish: live connections never do on their own.
@@ -685,16 +688,16 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
 
   // ─── Phone alerts ───
 
-  app.get('/api/chats/alerts', use, async () => ({ publicKey: push?.publicKey ?? null }) satisfies PushStatus);
+  app.get('/api/chats/alerts', alerts, async () => ({ publicKey: push?.publicKey ?? null }) satisfies PushStatus);
 
   /** Is this device's subscription still this person's? (Someone else may have signed in on it since.) */
-  app.post('/api/chats/alerts/check', use, async (req) => {
+  app.post('/api/chats/alerts/check', alerts, async (req) => {
     const { endpoint } = pushEndpointSchema.parse(req.body);
     const { rowCount } = await db.query('SELECT 1 FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2', [endpoint, viewer(req).id]);
     return { mine: !!rowCount };
   });
 
-  app.post('/api/chats/alerts/subscribe', use, async (req, reply) => {
+  app.post('/api/chats/alerts/subscribe', alerts, async (req, reply) => {
     const body = pushSubscribeSchema.parse(req.body);
     if (!push) throw new HttpError(409, 'not_configured', 'Phone alerts aren’t set up yet.');
     if (!isPushService(body.endpoint)) throw new HttpError(400, 'unsupported_browser', 'This browser’s alerts aren’t supported. Try Chrome, Edge, Firefox or Safari.');
@@ -709,7 +712,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     return reply.code(204).send();
   });
 
-  app.post('/api/chats/alerts/unsubscribe', use, async (req, reply) => {
+  app.post('/api/chats/alerts/unsubscribe', alerts, async (req, reply) => {
     const { endpoint } = pushEndpointSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
       const { rowCount } = await tx.query('DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2', [endpoint, viewer(req).id]);

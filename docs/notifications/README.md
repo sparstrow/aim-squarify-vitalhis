@@ -1,5 +1,7 @@
 # Notifications and service reviews
 
+> The clinic's things to check. What changed for one person (their sessions, time off, hours) is separate: [my-notifications](../my-notifications/README.md). Both show in the bell and on `/notifications`, where someone with both gets the tabs **For you**, **To check** and **History**.
+
 > **Therapists' services are kept by hand since `0086`:** the sync no longer adds them. A session for a service a therapist doesn't offer opens a `service_not_offered` notification instead, with **Add to their services** and **Ignore, one-off**: see [service-dates](../service-dates/README.md). Below, sessions adding services applies to **clients**; services the sync added to therapists before that still show their symbol and review.
 
 ## Overview
@@ -50,4 +52,4 @@ Every service now carries `source`, `sessions`, `lastSessionAt`, `needsReview` a
 ## Notes
 - The sync only looks at the sessions it fetched (the lookback window) to **add** services (clients only), but usage is recounted over all stored sessions, so an old correction still flags.
 - Remove soft-deletes the service; sessions using it later don't bring it back. Add it by hand to restore it.
-- No email or push for these notifications: the bell refreshes every minute and after any change in the app. [Team chat](../chat/README.md) has its own phone alerts.
+- No email or push for these notifications: the bell refreshes every minute and after any change in the app. [Team chat](../chat/README.md) and [personal notifications](../my-notifications/README.md) have phone alerts.

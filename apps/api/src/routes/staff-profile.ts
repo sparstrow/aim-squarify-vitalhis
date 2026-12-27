@@ -50,6 +50,7 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { tellStaff } from '../lib/my-notifications.ts';
 import type { Role } from '@vitalhis/shared';
 import { processDepartures, type Departure } from '../lib/staff-departures.ts';
 import { needAccount } from '../users/invites.ts';
@@ -944,6 +945,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { scheduleId: sid, blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks), outside: outside.booked + outside.drafts + outside.standing },
       });
+      // Only a new label or preferred location isn't news.
+      const was = others.find((o) => o.id === scheduleId);
+      const shape = (s: Pick<AvailabilitySchedule, 'startsOn' | 'endsOn' | 'blocks'>) =>
+        JSON.stringify([s.startsOn, s.endsOn, s.blocks.map((b) => [b.weekday, b.start, b.end, b.location].join()).sort()]);
+      if (!was || shape(was) !== shape(input)) await tellStaff(tx, id, req.auth!.user.id, { kind: 'hours', details: { action: 'changed', startsOn: input.startsOn, endsOn: input.endsOn } });
       return outside;
     });
     if ('sessions' in done) return done;
@@ -970,8 +976,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       );
       if (!rowCount) throw staffNotFound();
       const { rows } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM staff_availability WHERE schedule_id = $1 AND staff_id = $2`, [scheduleId, id]);
-      const { rowCount: found } = await tx.query(`SELECT 1 FROM staff_availability_schedules WHERE id = $1 AND staff_id = $2`, [scheduleId, id]);
-      if (!found) throw scheduleNotFound();
+      const { rows: found } = await tx.query<{ status: string; starts_on: string | null; ends_on: string | null }>(
+        `SELECT status, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on FROM staff_availability_schedules WHERE id = $1 AND staff_id = $2`,
+        [scheduleId, id],
+      );
+      const gone = found[0];
+      if (!gone) throw scheduleNotFound();
       await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [scheduleId]);
       await tx.query(`DELETE FROM staff_availability_schedules WHERE id = $1`, [scheduleId]);
       await dropUnusedPrimary(tx, id);
@@ -983,6 +993,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { scheduleId, blocks: rows[0]!.n },
       });
+      if (gone.status === 'approved') await tellStaff(tx, id, req.auth!.user.id, { kind: 'hours', details: { action: 'changed', startsOn: gone.starts_on, endsOn: gone.ends_on } });
     });
     return loadAvailability(db, ws, id, config.timeZone);
   });
@@ -1049,6 +1060,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
           approvedOnEntered: approvedOn !== null,
         },
       });
+      await tellStaff(tx, id, req.auth!.user.id, { kind: 'time_off', details: { action: 'added', kind: created.kind, startsOn: created.starts_on, endsOn: created.ends_on, status: created.status } });
       return toTimeOff(created);
     });
 
@@ -1127,7 +1139,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { timeOffId, changed, ...(reopened ? { reopened } : {}) },
       });
-      return toTimeOff(await loadTimeOff(tx, timeOffId, config.timeZone));
+      const saved = await loadTimeOff(tx, timeOffId, config.timeZone);
+      if (reopened || changed.some((k) => ['kind', 'startsOn', 'endsOn', 'times'].includes(k))) {
+        await tellStaff(tx, id, req.auth!.user.id, { kind: 'time_off', details: { action: 'changed', kind: saved.kind, startsOn: saved.starts_on, endsOn: saved.ends_on, status: saved.status } });
+      }
+      return toTimeOff(saved);
     });
   });
 
@@ -1140,11 +1156,14 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       );
       if (!staffExists) throw staffNotFound();
 
-      const { rowCount } = await tx.query(
-        `UPDATE staff_time_off SET deleted_at = now() WHERE id = $1 AND staff_id = $2 AND deleted_at IS NULL`,
+      const { rows } = await tx.query<{ kind: TimeOffKind; status: TimeOffStatus; starts_on: string; ends_on: string }>(
+        `UPDATE staff_time_off SET deleted_at = now() WHERE id = $1 AND staff_id = $2 AND deleted_at IS NULL
+         RETURNING kind, status, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on`,
         [timeOffId, id],
       );
-      if (!rowCount) throw timeOffNotFound();
+      const gone = rows[0];
+      if (!gone) throw timeOffNotFound();
+      await tellStaff(tx, id, req.auth!.user.id, { kind: 'time_off', details: { action: 'removed', kind: gone.kind, startsOn: gone.starts_on, endsOn: gone.ends_on, status: gone.status } });
 
       await writeAudit(tx, {
         ...auditContext(req),

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PushStatus } from '@vitalhis/shared';
+import { PHONE_ALERT_PERMISSIONS, type PushStatus } from '@vitalhis/shared';
 import { api, ApiRequestError } from '@/lib/api';
-import { useCan, useSession } from '@/lib/session';
+import { useCanAny, useSession } from '@/lib/session';
 
 export type ChatAlertsState = 'loading' | 'unavailable' | 'unsupported' | 'install' | 'blocked' | 'off' | 'on';
 
@@ -174,13 +174,13 @@ function describeError(err: unknown): string {
 }
 
 /**
- * Phone and browser alerts for Team chat on this device. Never registers `/sw.js` until the user
+ * Phone and browser alerts on this device: Team chat, and one's own notifications. Never registers `/sw.js` until the user
  * turns alerts on, or if it is already registered from an earlier session.
  */
 export function useChatAlerts(): UseChatAlertsResult {
   const queryClient = useQueryClient();
   const session = useSession();
-  const allowed = useCan('chat.use');
+  const allowed = useCanAny(PHONE_ALERT_PERMISSIONS);
   const userId = session.data?.user.id;
 
   const [permission, setPermission] = useState<NotificationPermission>(currentPermission);

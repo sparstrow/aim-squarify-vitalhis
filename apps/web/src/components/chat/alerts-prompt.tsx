@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useChatAlerts } from '@/lib/chat-alerts';
+import { useHasMyNotifications } from '@/lib/my-notifications';
 import { useSession } from '@/lib/session';
 
 /** The account ids already asked in this browser, so each person is asked once per device. */
@@ -28,7 +29,7 @@ function rememberAsked(userId: string) {
 }
 
 /**
- * The first time someone uses VitalHIS on a device, ask whether to turn on alerts for new messages.
+ * The first time someone uses VitalHIS on a device, ask whether to turn on alerts.
  * Browsers only allow alerts after a tap, so they can't be on from the start. Not shown where alerts
  * can't be turned on: no keys on the server, blocked, or an iPhone that isn't using the Home Screen app.
  */
@@ -40,6 +41,7 @@ export function AlertsPrompt() {
 
 function Prompt({ userId }: { userId: string }) {
   const { state, turnOn, busy, error } = useChatAlerts();
+  const linked = useHasMyNotifications();
   const [asked, setAsked] = useState(() => loadAsked().includes(userId));
   const [open, setOpen] = useState(false);
 
@@ -67,11 +69,11 @@ function Prompt({ userId }: { userId: string }) {
     <Dialog open={open} onOpenChange={(o) => !o && !busy && close()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{blocked ? 'Alerts are blocked' : 'Get alerts for new messages?'}</DialogTitle>
+          <DialogTitle>{blocked ? 'Alerts are blocked' : 'Get alerts on this device?'}</DialogTitle>
           <DialogDescription>
             {blocked
-              ? 'Your phone or browser is set to block them. To get alerts later, allow notifications for VitalHIS in its settings, then use the bell in Team chat.'
-              : 'Hear about new Team chat messages on this device, even when VitalHIS is closed. An alert never says who wrote or what. You can change this any time with the bell in Team chat.'}
+              ? 'Your phone or browser is set to block them. To get alerts later, allow notifications for VitalHIS in its settings, then turn them on in My notification settings.'
+              : `Hear about ${linked ? 'changes to your schedule and time off, and new messages,' : 'new messages'} even when VitalHIS is closed. An alert never says who or what. You can change this any time in My notification settings.`}
           </DialogDescription>
         </DialogHeader>
         {error && (

@@ -14,7 +14,7 @@ On desktop (`md` and up), a fixed 56px (`h-14`) bar sits above `main`, to the ri
   3. **Hide amounts** eye button (`billing.read` only; `Shift+H`): see [Hide amounts](#hide-amounts).
   4. **Light/dark toggle** icon button: switches theme.
   5. **Notification bell:** the existing bell, icon variant.
-  6. **Account button:** initials, name, role line (role only if `users.manage`, else email), and chevron; opens the existing account menu (change name, theme, hide amounts, sign out) downwards, aligned right.
+  6. **Account button:** initials, name, role line (role only if `users.manage`, else email), and chevron; opens the existing account menu (change name, [My notification settings](../my-notifications/README.md), theme, hide amounts, sign out) downwards, aligned right.
 - **Narrower desktops (below `lg`):** **Search pages…** shrinks to an icon button and the name/role text beside the initials hides and Prev / Next become arrows (their “3 of 14” count shows from `xl`), so nothing overflows at 768px with the sidebar pinned.
 - **Sidebar foot:** on desktop the bell and account button move out of the sidebar foot into the top bar; **Ask VitalHIS** and **Settings** stay in the sidebar foot.
 

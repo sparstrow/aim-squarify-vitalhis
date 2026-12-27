@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { AlertTriangle, BellOff, Check, CheckCircle2, History, Loader2, Plus, Stethoscope, Trash2, UserCog, UserMinus, UserRound, X } from 'lucide-react';
 import type { Notification, NotificationStatus } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +20,9 @@ import {
   useNotificationsSummary,
   useReviewFromNotification,
 } from '@/lib/notifications';
+import { MY_NOTIFICATIONS_HELP } from '@/components/my-notifications/help';
+import { MyNotificationList, MySettingsLink } from '@/components/my-notifications/list';
+import { useMyNotificationSettings, useMyUnread } from '@/lib/my-notifications';
 import { useResumeService } from '@/components/service-hold';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -277,35 +279,64 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
   );
 }
 
-export function NotificationsPage() {
-  const allowed = useCanSeeNotifications();
-  const [status, setStatus] = useState<NotificationStatus>('open');
-  const summary = useNotificationsSummary(allowed);
-  const list = useNotifications(status, allowed);
-  if (!allowed) return <NoAccess />;
+export const NOTIFICATION_TABS = ['mine', 'open', 'closed'] as const;
+type NotificationTab = (typeof NOTIFICATION_TABS)[number];
 
-  const items = list.data?.notifications ?? [];
+/** What changed for the signed-in person (linked to a staff member), and the clinic's things to check (who can see clients or staff). */
+export function NotificationsPage() {
+  const clinic = useCanSeeNotifications();
+  const settings = useMyNotificationSettings();
+  const mine = settings.data?.linked ?? false;
+  const search = useSearch({ from: '/app/notifications' });
+  const navigate = useNavigate();
+  const unread = useMyUnread(mine);
+  const summary = useNotificationsSummary(clinic);
+  if (!clinic && !settings.data)
+    return (
+      <>
+        <PageHeader help={MY_NOTIFICATIONS_HELP.mine} title="Notifications" />
+        {settings.isError ? <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} /> : <Skeleton className="h-28 w-full rounded-xl" />}
+      </>
+    );
+  if (!clinic && !mine) return <NoAccess />;
+
+  const tabs: { id: NotificationTab; label: string; count?: number }[] = [
+    ...(mine ? [{ id: 'mine' as const, label: 'For you', count: unread }] : []),
+    ...(clinic ? [{ id: 'open' as const, label: mine ? 'To check' : 'Open', count: summary.data?.open }, { id: 'closed' as const, label: 'History' }] : []),
+  ];
+  const tab: NotificationTab = tabs.find((t) => t.id === search.tab)?.id ?? (clinic ? 'open' : 'mine');
   return (
     <>
       <PageHeader
-        help={ADMIN_HELP.notifications}
+        help={clinic ? ADMIN_HELP.notifications : MY_NOTIFICATIONS_HELP.mine}
         title="Notifications"
-        description="Things to check: sessions for a service a therapist doesn’t offer, services no session uses any more, and clients and therapists whose last day has passed. Close one with X; closed ones stay in History."
+        description={
+          tab === 'mine'
+            ? 'Changes to your sessions, time off and weekly hours.'
+            : 'Things to check: sessions for a service a therapist doesn’t offer, services no session uses any more, and clients and therapists whose last day has passed. Close one with X; closed ones stay in History.'
+        }
+        actions={<MySettingsLink />}
       />
       <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-start">
-          <StatusTabs
-            items={[
-              { id: 'open', label: 'Open', count: summary.data?.open },
-              { id: 'closed', label: 'History' },
-            ]}
-            value={status}
-            onChange={setStatus}
-          />
-          <HelpTarget help={ADMIN_HELP.notificationsHistory} label="Open and History">
-            <span className="sr-only">Open and History</span>
-          </HelpTarget>
-        </div>
+        {tabs.length > 1 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-start">
+            <StatusTabs items={tabs} value={tab} onChange={(t) => void navigate({ to: '/notifications', search: { tab: t }, replace: true })} />
+            <HelpTarget help={tab === 'mine' ? MY_NOTIFICATIONS_HELP.mine : ADMIN_HELP.notificationsHistory} label={tab === 'mine' ? 'For you' : 'Open and History'}>
+              <span className="sr-only">{tab === 'mine' ? 'For you' : 'Open and History'}</span>
+            </HelpTarget>
+          </div>
+        )}
+        {tab === 'mine' ? <MyNotificationList /> : <ClinicNotifications status={tab} />}
+      </section>
+    </>
+  );
+}
+
+function ClinicNotifications({ status }: { status: NotificationStatus }) {
+  const list = useNotifications(status);
+  const items = list.data?.notifications ?? [];
+  return (
+    <>
         {list.isError ? (
           <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
         ) : !list.data ? (
@@ -334,7 +365,6 @@ export function NotificationsPage() {
             {list.data.truncated && <p className="text-center text-xs text-muted-foreground">Showing the newest {items.length}.</p>}
           </>
         )}
-      </section>
     </>
   );
 }

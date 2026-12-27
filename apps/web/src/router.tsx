@@ -16,6 +16,7 @@ import { UsersPage } from '@/pages/users';
 import { AskSettingsPage, CancellationsSettingsPage, InvoicesSettingsPage, HolidaysSettingsPage, NameRulesSettingsPage, NotificationSettingsPage, SchedulingSettingsPage, SignInSettingsPage } from '@/pages/settings';
 import { ScheduledJobsPage } from '@/pages/scheduled-jobs';
 import { SettingsIndex, SettingsLayout } from '@/components/settings/settings-layout';
+import { MyNotificationSettingsPage } from '@/pages/my-notification-settings';
 import { KnowledgePage } from '@/pages/knowledge';
 import { ProceduresPage } from '@/pages/procedures';
 import { SlotFinderPage } from '@/pages/slot-finder';
@@ -34,7 +35,7 @@ import { StaffProfilePage } from '@/pages/staff-profile';
 import { ClientProfilePage } from '@/pages/client-profile';
 import { CLIENT_PROFILE_TABS } from '@/lib/client-profile';
 import { STAFF_PROFILE_TABS } from '@/lib/staff-profile';
-import { NotificationsPage } from '@/pages/notifications';
+import { NOTIFICATION_TABS, NotificationsPage } from '@/pages/notifications';
 import { NotesPage } from '@/pages/notes';
 import { ChatPage } from '@/pages/chat';
 import { LocationsPage, LOCATION_TABS } from '@/pages/locations';
@@ -220,7 +221,13 @@ const timeOffRoute = createRoute({
   validateSearch: z.object({ tab: z.enum(TIME_OFF_TABS).optional().catch(undefined) }),
   component: TimeOffPage,
 });
-const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
+const notificationsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/notifications',
+  validateSearch: z.object({ tab: z.enum(NOTIFICATION_TABS).optional().catch(undefined) }),
+  component: NotificationsPage,
+});
+const myNotificationSettingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications/settings', component: MyNotificationSettingsPage });
 /** `chat` and `at` are ids of a chat and a message: nothing about who or what. */
 const chatRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -231,7 +238,7 @@ const chatRoute = createRoute({
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, invoicesRoute, amountsCheckRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, signInSettingsRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, invoicesSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, invoicesRoute, amountsCheckRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, myNotificationSettingsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, signInSettingsRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, invoicesSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });
