@@ -935,6 +935,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             assistantRequested={assistantRequested}
             asHoliday={asHoliday}
             holidayStatus={holidayStatus}
+            onAsHoliday={locked || form.repeat || !holidayStatus ? null : () => set({ status: holidayStatus })}
             assistantError={assistantError}
             tooMany={tooMany}
             showAll={form.repeat}
@@ -1030,7 +1031,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 : tooMany
                   ? `At most ${APPOINTMENT_CREATE_MAX} sessions at once`
                   : singleClosed
-                    ? `The clinic is closed then: ${singleClosed}.`
+                    ? holidayStatus
+                      ? `Clinic closed then. Click Book as ${holidayStatus} above`
+                      : `The clinic is closed then: ${singleClosed}.`
                     : minutes === null
                       ? 'Check the duration'
                     : !sessions.length
@@ -1168,6 +1171,8 @@ function SessionList(p: {
   asHoliday: string | null;
   /** The holiday status there is to pick. */
   holidayStatus: string | null;
+  /** Picks the holiday status for a session on a closed day. */
+  onAsHoliday: (() => void) | null;
   /** false: one session, shown only for its warning. */
   showAll: boolean;
 }) {
@@ -1234,7 +1239,7 @@ function SessionList(p: {
               : closed
               ? p.showAll
                 ? `Clinic closed: ${closed}`
-                : `The clinic is closed then: ${closed}.${p.holidayStatus ? ` To save it as a holiday, pick the status ${p.holidayStatus}.` : ''}`
+                : `The clinic is closed then: ${closed}.${p.holidayStatus ? ` It can only be booked with the status ${p.holidayStatus}, not billed.` : ''}`
               : c?.conflict
               ? conflictText(c.conflict)
               : c && doubleBooked(c)
@@ -1334,6 +1339,11 @@ function SessionList(p: {
                 {assistantNoHours && !off && <span className="block text-xs text-muted-foreground">Assistant: No hours set for this day</span>}
                 {off && <span className="block text-xs">Won’t be booked</span>}
               </span>
+              {closed && !p.showAll && p.onAsHoliday && (
+                <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={p.onAsHoliday}>
+                  Book as {p.holidayStatus}
+                </Button>
+              )}
               {p.onToggle && !closed && (
                 <Button
                   type="button"

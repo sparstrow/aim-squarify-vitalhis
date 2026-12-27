@@ -265,7 +265,7 @@ describe('sessions', () => {
     const date = dayAt(15);
     await t.db.query(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed for the test', $1)`, [date]);
     const book = (more: object) => use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date, start: '10:00', end: '11:00' }], ...more });
-    expect(await book({})).toMatchObject({ saved: false, heldBack: true, warnings: [`${date} 10:00: The clinic is closed (Closed for the test)`] });
+    expect(await book({})).toMatchObject({ saved: false, heldBack: true, warnings: [`${date} 10:00: The clinic is closed (Closed for the test)`], whenClosed: expect.stringContaining('with status "Holiday"') });
     expect(await book({ status: 'Holiday' })).toMatchObject({ saved: true, created: 1 });
     await t.db.query(`DELETE FROM clinic_holidays WHERE name = 'Closed for the test'`);
     expect(fake.creates).toHaveLength(1);
@@ -278,6 +278,35 @@ describe('sessions', () => {
     expect(r).toMatchObject({ saved: false, heldBack: true });
     expect(r.warnings).toEqual([`${s.date} ${s.start}: The therapist already has a session then`]);
     expect(fake.creates).toHaveLength(0);
+  });
+
+  it('books past the warnings once the person said so, but only that booking', async () => {
+    const [s] = (await use('find_sessions', { from: SOON, to: SOON })).sessions;
+    const booking = { clientId, staffId, serviceId: 't1', sessions: [{ date: s.date, start: '11:30', end: '12:30' }] };
+    const held = await use('add_sessions', booking);
+    expect(held).toMatchObject({ saved: false, heldBack: true, warnings: [`${s.date} 11:30: The therapist already has a session then`], saveAnyway: expect.any(String) });
+    // A made-up code, or this one for other details, saves nothing.
+    expect(await use('add_sessions', { ...booking, saveAnyway: 'yes' })).toMatchObject({ saved: false, saveAnyway: held.saveAnyway });
+    expect(await use('add_sessions', { ...booking, sessions: [{ date: s.date, start: '11:15', end: '12:15' }], saveAnyway: held.saveAnyway })).toMatchObject({ saved: false });
+    expect(fake.creates).toHaveLength(0);
+    expect(await use('add_sessions', { ...booking, saveAnyway: held.saveAnyway })).toMatchObject({ saved: true, created: 1, savedDespite: held.warnings });
+    expect(fake.creates).toHaveLength(1);
+  });
+
+  it('offers no way to book past a closed day', async () => {
+    const date = dayAt(16);
+    await t.db.query(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed for the test', $1)`, [date]);
+    const r = await use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date, start: '10:00', end: '11:00' }] });
+    const e1 = await sessionId('e1');
+    const move = { sessionId: e1, date };
+    const held = await use('change_session', move);
+    const refused = await use('change_session', { ...move, saveAnyway: held.saveAnyway });
+    await t.db.query(`DELETE FROM clinic_holidays WHERE name = 'Closed for the test'`);
+    expect(r).toMatchObject({ heldBack: true });
+    expect(r).not.toHaveProperty('saveAnyway');
+    // The app refuses this move for everybody.
+    expect(refused.error).toMatch(/clinic is closed/);
+    expect(fake.updates).toHaveLength(0);
   });
 
   it('cancels by status and sets billable, keeping the rest', async () => {
@@ -296,6 +325,23 @@ describe('sessions', () => {
     expect(fake.updates).toHaveLength(0);
     await t.db.query(`UPDATE clients SET notice_before_change = false WHERE id = $1`, [clientId]);
     expect(await use('change_session', { sessionId: id, date: dayAt(13) })).toMatchObject({ saved: true, session: { date: dayAt(13) } });
+  });
+
+  it('shortens a session past the notice warning, but asks again when there is a new warning', async () => {
+    const id = await sessionId('e1');
+    await t.db.query(`UPDATE clients SET notice_before_change = true WHERE id = $1`, [clientId]);
+    const now = (await use('find_sessions', { from: dayAt(0), to: dayAt(20) })).sessions.find((x: { sessionId: string }) => x.sessionId === id);
+    const change = { sessionId: id, end: `${now.start.slice(0, 2)}:30` };
+    const held = await use('change_session', change);
+    expect(held).toMatchObject({ saved: false, warnings: ['Tell the family before changing this'], saveAnyway: expect.any(String) });
+    await t.db.query(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason) VALUES ($1, $2, $2, 'other')`, [clientId, now.date]);
+    const again = await use('change_session', { ...change, saveAnyway: held.saveAnyway });
+    expect(again).toMatchObject({ saved: false, warnings: expect.arrayContaining(['The client is away then', 'Tell the family before changing this']) });
+    expect(fake.updates).toHaveLength(0);
+    expect(await use('change_session', { ...change, saveAnyway: again.saveAnyway })).toMatchObject({ saved: true, savedDespite: again.warnings, session: { end: change.end } });
+    expect(fake.updates).toHaveLength(1);
+    await t.db.query(`UPDATE client_time_off SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE clients SET notice_before_change = false WHERE id = $1`, [clientId]);
   });
 
   it('names fields, not values, when the input is wrong', async () => {
@@ -345,11 +391,15 @@ describe('planning', () => {
     await t.db.query(`UPDATE clients SET start_date = NULL, last_day = NULL, care_status = 'active' WHERE id = $1`, [clientId]);
   });
 
-  it('adds a standing session, but not one with a warning', async () => {
+  it('adds a standing session, and one with a warning only when the person wants it anyway', async () => {
     expect(await use('add_standing_session', base())).toEqual({ saved: true });
-    expect((await use('add_standing_session', { ...base(), start: '10:30' })).error).toMatch(/^Not saved\. .*double-booked/);
+    const second = { ...base(), start: '10:30' };
+    const held = await use('add_standing_session', second);
+    expect(held).toMatchObject({ saved: false, heldBack: true, warnings: expect.arrayContaining([expect.stringMatching(/double-booked/)]) });
     expect(await standing()).toHaveLength(1);
     expect((await use('find_standing_sessions', { search: 'alpha' })).total).toBe(1);
+    expect(await use('add_standing_session', { ...second, saveAnyway: held.saveAnyway })).toEqual({ saved: true, savedDespite: held.warnings });
+    expect(await standing()).toHaveLength(2);
   });
 
   it('changes and stops one, unless sessions were already made from it', async () => {
@@ -368,6 +418,11 @@ describe('planning', () => {
     expect(await use('change_standing_session', { ...ref, endsOn: dayAt(5) })).toMatchObject(made);
     expect(await use('change_standing_session', { ...ref, endsOn: dayAt(12) })).toEqual({ saved: true });
     expect(await standing()).toMatchObject([{ start: '11:00', endsOn: dayAt(12) }]);
+    // The person wants it anyway: the recurring session changes, the booked one stays as it is.
+    const { saveAnyway } = await use('change_standing_session', { ...ref, start: '12:00' });
+    expect(await use('change_standing_session', { ...ref, start: '12:00', saveAnyway })).toEqual({ saved: true, savedDespite: made.warnings });
+    expect(await standing()).toMatchObject([{ start: '12:00' }]);
+    expect(fake.updates).toHaveLength(0);
   });
 
   it('adds a client’s time off, says which sessions are booked then, and changes it', async () => {

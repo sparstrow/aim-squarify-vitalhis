@@ -59,7 +59,7 @@ export const APPOINTMENTS_HELP = {
   statusCreate: {
     title: 'Status',
     body: 'The Session Status saved in Clockify. Completed is the default and upcoming sessions show as Scheduled, so leave it as is unless the session still needs confirming or another status applies.',
-    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times.',
+    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times. The one exception: when the clinic is closed then, only the holiday status can be booked, and the session gets the holiday tag and isn’t billed.',
   },
   statusBulk: {
     title: 'Status',
