@@ -1,5 +1,5 @@
 import { serviceWarningText } from '@/components/service-hold';
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Repeat, Send, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -51,7 +51,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { Combobox, durationTo, endTimeOf } from '@/components/appointment-panel';
+import { Combobox, durationTo, endTimeOf, hhmmOf, SessionCard, type CalendarTimes } from '@/components/appointment-panel';
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
@@ -59,13 +59,14 @@ import { ErrorState } from '@/components/states';
 import { DurationField } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
 import { HelpTarget } from '@/components/help/help-target';
-import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { DraftSessionLines, PublishPeopleDialog } from '@/components/schedule/draft-people';
 import { RecommendDialog } from '@/components/schedule/recommend-dialog';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { Link } from '@tanstack/react-router';
 import { api } from '@/lib/api';
+import { toInputDate } from '@/lib/date-ranges';
 import { cn } from '@/lib/utils';
 import { SessionStatusBadge } from '@/components/session-status';
 import { useClinicSettings } from '@/lib/clinic-settings';
@@ -747,26 +748,29 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
   );
 }
 
-export interface DraftSheetState {
-  /** The draft session to change, or null to add one. */
-  session: DraftSession | null;
-  defaults?: { clientId?: string; staffId?: string; date?: string; start?: string };
+/** What a new draft session starts with. */
+export interface DraftDefaults {
+  clientId?: string;
+  staffId?: string;
+  date?: string;
+  start?: string;
 }
 
-/** Add or change one draft session. A change asks: just this week, or from now on. */
+/** Add a draft session. Changing one happens beside the calendar (`SessionEditPane`). */
 export function DraftSessionSheet({
   weekStart,
-  state,
+  defaults,
   clients,
   onClose,
 }: {
   weekStart: string;
-  state: DraftSheetState | null;
+  /** null: closed. */
+  defaults: DraftDefaults | null;
   clients: { id: string; name: string }[];
   onClose: () => void;
 }) {
   return (
-    <Sheet open={!!state} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open={!!defaults} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
         <SheetHeader className="flex-row items-center gap-3 pr-12">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-dashed border-primary/70 bg-primary/5 text-primary" aria-hidden="true">
@@ -774,48 +778,70 @@ export function DraftSessionSheet({
           </span>
           <div className="min-w-0">
             <HelpTarget help={SCHEDULE_HELP.draftSession}>
-              <SheetTitle>{state?.session ? 'Draft session' : 'Add a draft session'}</SheetTitle>
+              <SheetTitle>Add a draft session</SheetTitle>
             </HelpTarget>
-            <SheetDescription>{state?.session ? '' : `For the ${weekLabel(weekStart)}. `}Not in Clockify yet.</SheetDescription>
+            <SheetDescription>For the {weekLabel(weekStart)}. Not in Clockify yet.</SheetDescription>
           </div>
         </SheetHeader>
-        {state?.session && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 pb-3 text-sm">
-            <span className="flex min-w-0 items-center gap-1">
-              <span className="truncate">{state.session.clientName}</span>
-              <OpenClientProfile clientId={state.session.clientId} name={state.session.clientName} />
-            </span>
-            <span className="flex min-w-0 items-center gap-1">
-              <span className="truncate">{state.session.staffName}</span>
-              <OpenStaffProfile staffId={state.session.staffId} name={state.session.staffName} />
-            </span>
-          </div>
-        )}
-        {state && <DraftSessionForm key={state.session?.id ?? 'new'} weekStart={weekStart} state={state} clients={clients} onDone={onClose} />}
+        {defaults && <DraftSessionForm weekStart={weekStart} defaults={defaults} clients={clients} onDone={onClose} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: string; state: DraftSheetState; clients: { id: string; name: string }[]; onDone: () => void }) {
+/**
+ * One draft session: a new one, a change to `source`, or (`copy`) another one like it. A change asks:
+ * just this week, or from now on.
+ */
+export function DraftSessionForm({
+  weekStart,
+  source,
+  copy = false,
+  defaults,
+  clients = [],
+  onDone,
+  onDirty,
+  moved,
+  onTimes,
+}: {
+  weekStart: string;
+  source?: DraftSession;
+  copy?: boolean;
+  defaults?: DraftDefaults;
+  /** To pick from, for a new one. */
+  clients?: { id: string; name: string }[];
+  onDone: (saved?: boolean) => void;
+  onDirty?: (dirty: boolean) => void;
+} & CalendarTimes) {
   const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
-  const s = state.session;
+  /** The one being changed; null for a new one. */
+  const s = copy ? null : (source ?? null);
   const statusOf = useDraftStatus();
   const gets = s && statusOf(s);
   const dates = weekDates(weekStart);
-  const [clientId, setClientId] = useState(s?.clientId ?? state.defaults?.clientId ?? '');
+  // Where it was dropped on the calendar, before and while the form is open.
+  const droppedAt = moved && { date: toInputDate(moved.start), start: hhmmOf(moved.start), minutes: Math.max(1, Math.round((moved.end.getTime() - moved.start.getTime()) / 60_000)), staffId: moved.staffId ?? source?.staffId ?? '' };
+  const [clientId, setClientId] = useState(source?.clientId ?? defaults?.clientId ?? '');
   const schedule = useAgreedScheduleQuery(clientId || null);
-  const [serviceId, setServiceId] = useState(s?.serviceId ?? '');
-  const [staffId, setStaffId] = useState(s?.staffId ?? state.defaults?.staffId ?? '');
-  const [date, setDate] = useState(s?.date ?? (state.defaults?.date && dates.includes(state.defaults.date) ? state.defaults.date : dates[0]!));
-  const [start, setStart] = useState(s?.start ?? state.defaults?.start ?? '09:00');
-  const [minutes, setMinutes] = useState<number | null>(s?.minutes ?? 60);
-  const [location, setLocation] = useState(s?.location ?? '');
-  const [room, setRoom] = useState(s?.room ?? '');
+  const [serviceId, setServiceId] = useState(source?.serviceId ?? '');
+  const [staffId, setStaffId] = useState(droppedAt?.staffId ?? source?.staffId ?? defaults?.staffId ?? '');
+  const [date, setDate] = useState(droppedAt?.date ?? source?.date ?? (defaults?.date && dates.includes(defaults.date) ? defaults.date : dates[0]!));
+  const [start, setStart] = useState(droppedAt?.start ?? source?.start ?? defaults?.start ?? '09:00');
+  const [minutes, setMinutes] = useState<number | null>(droppedAt?.minutes ?? source?.minutes ?? 60);
+  const [location, setLocation] = useState(source?.location ?? '');
+  const [room, setRoom] = useState(source?.room ?? '');
   const [scope, setScope] = useState<DraftScope>('week');
   const ignoreBlocked = useCallback(() => {}, []);
+  useEffect(() => {
+    if (!droppedAt) return;
+    setDate(droppedAt.date);
+    setStart(droppedAt.start);
+    setMinutes(droppedAt.minutes);
+    setStaffId(droppedAt.staffId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
 
   const data = schedule.data;
   // A new client: pick their only service, and the agreed length of its goal.
@@ -853,13 +879,33 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
 
   const begin = /^\d\d:\d\d$/.test(start) ? new Date(`${date}T${start}:00`) : null;
   const end = begin && minutes ? new Date(begin.getTime() + minutes * 60_000) : null;
+  // Typing a time moves it on the calendar too.
+  useEffect(() => {
+    if (begin && end) onTimes?.({ start: begin, end, staffId: staffId && staffId !== source?.staffId ? staffId : null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [begin?.getTime(), end?.getTime(), staffId, onTimes]);
+  const newTime = !!source && (date !== source.date || start !== source.start || minutes !== source.minutes);
+  // A copy still on top of its original: it would be the same session twice.
+  const notMoved = copy && !!source && date === source.date && start === source.start && staffId === source.staffId;
+  const current = JSON.stringify({ ...fields, scope });
+  const untouched = useMemo(
+    () => source && JSON.stringify({ serviceId: source.serviceId, staffId: source.staffId, date: source.date, start: source.start, minutes: source.minutes, location: source.location, room: source.room, scope: 'week' }),
+    [source],
+  );
+  const dirty = current !== untouched;
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
   const done = (next: DraftWeek, message: string) => {
+    const known = new Set(queryClient.getQueryData<DraftWeek>(draftWeekKey(weekStart))?.sessions.map((x) => x.id));
+    const saved = next.sessions.find((x) => (s ? x.id === s.id : !known.has(x.id)));
+    const issues = saved ? draftIssues(saved) : [];
     queryClient.setQueryData(draftWeekKey(weekStart), next);
     void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
     if (scope === 'from_now') void queryClient.invalidateQueries({ queryKey: ['agreed-schedule'] });
-    toast.success(message);
-    onDone();
+    // Checked at its new time only now: say what to look at, as the form closes.
+    if (issues.length) toast.warning(message, { description: `To check: ${issues.join('. ')}` });
+    else toast.success(message);
+    onDone(true);
   };
   const save = useMutation({
     mutationFn: () =>
@@ -875,7 +921,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   const busy = save.isPending || remove.isPending;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (check.success && !busy) save.mutate();
+    if (check.success && !notMoved && !busy) save.mutate();
   };
   const notBookable = staff.filter((x) => x.bookingStatus === 'not_bookable');
   // Clients to avoid: can't be picked (the server refuses); one already on this session stays.
@@ -887,7 +933,15 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
+        {source && (
+          <SessionCard
+            // A copy leaves the original where it is: only its own time.
+            a={{ ...source, ...(copy && begin && end ? { startAt: begin.toISOString(), endAt: end.toISOString() } : {}), durationSeconds: ((copy && minutes) || source.minutes) * 60 }}
+            next={!copy && newTime && begin && end ? { start: begin, end } : null}
+            therapist={!copy && staffId !== source.staffId ? staff.find((x) => x.id === staffId)?.name : undefined}
+          />
+        )}
         {s?.publishError && (
           <div className="rounded-md border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm" role="alert">
             <HelpTarget help={SCHEDULE_HELP.publishError}>
@@ -925,10 +979,10 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-xs text-muted-foreground">Checked as saved. Warnings never stop a save.</p>
+            <p className="mt-1 text-xs text-muted-foreground">{newTime ? 'For the time it was saved at. The new time is checked when you save.' : 'Checked as saved.'} Warnings never stop a save.</p>
           </div>
         )}
-        {!s && (
+        {!source && (
           <div className="space-y-2">
             <Label htmlFor={`${ids}-client`}>Client</Label>
             <Combobox
@@ -974,6 +1028,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               <span className="flex items-center gap-2">
                 <Label htmlFor={`${ids}-staff`}>Therapist</Label>
                 <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
+                {source && <OpenStaffProfile staffId={staffId} name={staff.find((x) => x.id === staffId)?.name ?? 'therapist'} />}
               </span>
               <Combobox
                 id={`${ids}-staff`}
@@ -1016,8 +1071,9 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              <div className="col-span-2 space-y-2 md:col-span-3">
+            {/* Beside the calendar there is no room for three. */}
+            <div className={cn('grid grid-cols-2 gap-3', !source && 'md:grid-cols-3')}>
+              <div className={cn('col-span-2 space-y-2', !source && 'md:col-span-3')}>
                 <Label htmlFor={`${ids}-day`}>Day</Label>
                 <Select value={date} onValueChange={setDate}>
                   <SelectTrigger id={`${ids}-day`} className="w-full">
@@ -1058,7 +1114,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                   aria-describedby={lengthBad ? `${ids}-time-error` : undefined}
                 />
               </div>
-              <div className="min-w-0 space-y-2 max-md:col-span-2">
+              <div className={cn('min-w-0 space-y-2', source ? 'col-span-2' : 'max-md:col-span-2')}>
                 <HelpTarget help={SCHEDULE_HELP.sessionLength} label="Start, end and length">
                   <Label htmlFor={`${ids}-length`}>Length</Label>
                 </HelpTarget>
@@ -1156,11 +1212,16 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             Remove
           </Button>
         )}
+        {notMoved && (
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground max-md:basis-full" role="status">
+            Move the copy to another time or day first
+          </span>
+        )}
         <div className="ml-auto flex gap-2 max-md:ml-0 max-md:w-full">
-          <Button type="button" variant="outline" className="max-md:flex-1" onClick={onDone} disabled={busy}>
+          <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" className="max-md:flex-1" disabled={!check.success || busy}>
+          <Button type="submit" className="max-md:flex-1" disabled={!check.success || notMoved || busy}>
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             {s ? 'Save' : 'Add session'}
           </Button>

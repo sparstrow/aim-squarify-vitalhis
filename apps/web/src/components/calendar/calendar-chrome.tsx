@@ -167,7 +167,14 @@ export function CalendarWithPane({ openId, onClose, onOpen, edit, children }: { 
   const box = useRef<HTMLDivElement>(null);
   const editing = edit.editing && `${edit.editing.kind}:${edit.editing.id}`;
   useEffect(() => {
-    if (editing) box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!editing) return;
+    box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // The form takes room from the calendar: the card being changed can end up behind its right edge.
+    const card = box.current?.querySelector('[data-unsaved]');
+    const scroller = card?.closest('[data-drag-scroll]');
+    if (!card || !scroller) return;
+    const hidden = card.getBoundingClientRect().right - (scroller.getBoundingClientRect().left + scroller.clientWidth);
+    if (hidden > 0) scroller.scrollBy({ left: hidden + 8, behavior: 'smooth' });
   }, [editing]);
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.

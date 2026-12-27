@@ -218,7 +218,7 @@ export function AssistantMissingBadge({ compact = false, className }: { compact?
 }
 
 /** While a change isn't saved: `next`, the time it would move to, and `therapist`, who would have it. */
-function SessionCard({ a, next, therapist }: { a: AppointmentDetail; next?: { start: Date; end: Date } | null; therapist?: string }) {
+export function SessionCard({ a, next, therapist }: { a: Pick<AppointmentDetail, 'clientId' | 'clientName' | 'serviceName' | 'staffName' | 'startAt' | 'endAt' | 'durationSeconds' | 'recurring'>; next?: { start: Date; end: Date } | null; therapist?: string }) {
   const line = 'flex items-center justify-between gap-2 rounded-md px-3 py-2 text-sm max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1';
   return (
     <div className="rounded-lg border border-t-4 border-t-primary bg-card p-4 shadow-xs">

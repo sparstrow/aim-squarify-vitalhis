@@ -375,7 +375,7 @@ export function TimeColumns({
                   onOpen={onOpen}
                   selected={p.s.id === selectedId}
                   compact={p.height < 34}
-                  edges={p.height < 34 ? 'end' : 'both'}
+                  edges
                   className={cn('absolute z-[1] flex flex-col justify-start *:shrink-0 hover:z-[2] focus-visible:z-[2]', p.height < 66 && 'py-0.5')}
                   style={{
                     top: p.top + 1,
@@ -394,7 +394,7 @@ export function TimeColumns({
                   fields={fields.map((f) => (f === 'time' ? 'range' : f))}
                   onOpen={onOpen}
                   compact={p.height < 34}
-                  edges={p.height < 34 ? 'end' : 'both'}
+                  edges
                   className={cn('absolute z-[4] flex flex-col justify-start *:shrink-0', p.height < 66 && 'py-0.5')}
                   style={{
                     top: p.top + 1,

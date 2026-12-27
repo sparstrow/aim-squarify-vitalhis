@@ -31,7 +31,7 @@ import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCan, useCanAny, useOwnSessionsOnly } from '@/lib/session';
 import { ClinicRecurring, RecurringWeek, ShowingSelect } from '@/components/schedule/person-recurring';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftDefaults } from '@/components/schedule/draft-week';
 import { useMedia, usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
@@ -211,7 +211,6 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   const [openId, setOpenId] = useState<string | null>(null);
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
-  const edit = useSessionEdit();
   const searchRef = useRef<HTMLInputElement>(null);
   const single = !!staffId || !!clientId || own;
   const phone = usePhone();
@@ -251,22 +250,21 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
-  const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
+  const [draftSheet, setDraftSheet] = useState<DraftDefaults | null>(null);
   const draftOn = canDraft && draftMode;
   // A draft is a week: Month and Agenda keep to Clockify.
   const draftView = view === 'day' || view === 'week';
   const draftWeekStart = dayKey(weekStart(date));
   const draft = useDraftWeek(draftWeekStart, allowed && draftOn && draftView);
   const draftData = draftOn && draftView && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
+  const edit = useSessionEdit(draftData);
   const person = useMemo<DraftPerson | undefined>(() => (staffId ? { kind: 'staff', id: staffId } : clientId ? { kind: 'client', id: clientId } : undefined), [staffId, clientId]);
   const drafts = useMemo(() => draftsToCalendar(draftsFor(unpublished(draftData), person)), [draftData, person, draftsToCalendar]);
   const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
-  const addDraft = (date?: string, start?: string) => setDraftSheet({ session: null, defaults: { staffId, clientId, date, start } });
+  const addDraft = (date?: string, start?: string) => setDraftSheet({ staffId, clientId, date, start });
   const openSession = (id: string) => {
-    if (!edit.leave(id)) return;
-    const d = draftData?.sessions.find((s) => s.id === id);
-    if (d) setDraftSheet({ session: d });
-    else setOpenId(id);
+    if (drafts.some((d) => d.id === id)) edit.drafts?.edit(id);
+    else if (edit.leave(id)) setOpenId(id);
   };
 
   // A client profile asks for the range and keeps that client's sessions (no client id in the query).
@@ -275,10 +273,11 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
     // With an unsaved move or copy; one given to someone else leaves this therapist's calendar.
     const booked = edit.apply(mine, from, to, data?.staff).filter((s) => !staffId || s.staffId === staffId);
     if (!draftData?.week) return booked;
-    if (onlyCheck && drafts.some((d) => d.warnings?.length)) return drafts.filter((d) => d.warnings?.length);
+    const planned = edit.apply(drafts, from, to, data?.staff, true).filter((s) => !staffId || s.staffId === staffId);
+    if (onlyCheck && drafts.some((d) => d.warnings?.length)) return planned.filter((d) => d.warnings?.length || d.unsaved);
     // The switch isn't offered once everything of theirs is published.
-    if (onlyDrafts && (draftData.week.status !== 'published' || drafts.length > 0)) return drafts;
-    return [...booked, ...drafts].sort((a, b) => a.startAt.localeCompare(b.startAt));
+    if (onlyDrafts && (draftData.week.status !== 'published' || drafts.length > 0)) return planned;
+    return [...booked, ...planned].sort((a, b) => a.startAt.localeCompare(b.startAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, clientId, staffId, draftData, drafts, onlyCheck, onlyDrafts, edit.apply, from.getTime(), to.getTime()]);
 
@@ -403,7 +402,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
         // One column for a staff profile's Day view: give it room (full width on phones).
         minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
         onOpen={openSession}
-        selectedId={openId}
+        selectedId={edit.selected ?? openId}
         emptyColumnHint={view === 'day' ? 'No sessions' : undefined}
         // Week: a day with more than 3 sessions at once shows hourly counts; a click opens the day there.
         maxLanes={view === 'week' && !own ? 3 : undefined}
@@ -489,7 +488,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
             </Button>
           </div>
         )}
-        <DraftSessionSheet weekStart={draftWeekStart} state={draftData ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
+        <DraftSessionSheet weekStart={draftWeekStart} defaults={draftData ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
         {data?.truncated && (
           <Alert>
             <TriangleAlert />
@@ -502,7 +501,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.weekSummary}>
                 {scoped.length === 0 ? EMPTY_TITLE[view] : `${counts.length.toLocaleString()} ${counts.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
-                {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft).length} draft`}
+                {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft && s.unsaved !== 'was').length} draft`}
                 {sessions.some((s) => s.warnings?.length) && ` · ${sessions.filter((s) => s.warnings?.length).length} to check`}
                 {narrowed && scoped.length > 0 && ' (filtered)'}
               </HelpTarget>

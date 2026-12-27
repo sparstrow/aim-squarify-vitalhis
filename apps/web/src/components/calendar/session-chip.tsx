@@ -62,8 +62,8 @@ export function SessionChip({
   style?: CSSProperties;
   /** One line only (month grid, short blocks). */
   compact?: boolean;
-  /** Where it's placed by time: its bottom edge (and its top, with room for it) can be dragged to change how long it is. */
-  edges?: 'end' | 'both';
+  /** Where it's placed by time: its top and bottom edges can be dragged to change when it starts and ends. */
+  edges?: boolean;
 }) {
   const edit = useCalendarEdit();
   const openMenu = useSessionMenu();
@@ -85,8 +85,10 @@ export function SessionChip({
   const live = useSessionConflict(s);
   const liveSetting = useSessionWrongSetting(s);
   // Marked as their time off: being away is the point, not a problem.
-  const conflict = s.draft || s.timeOff || s.unsaved === 'was' ? null : live;
-  const issues = s.draft
+  // While a draft is being changed, its saved checks say nothing about the new time: these do.
+  const checked = s.draft && !waiting;
+  const conflict = checked || s.timeOff || s.unsaved === 'was' ? null : live;
+  const issues = checked
     ? (s.warnings ?? [])
     : [
         ...(s.excluded ? [CLIENT_EXCLUDED_TEXT] : []),
@@ -95,7 +97,7 @@ export function SessionChip({
         ...(liveSetting ? [wrongSettingText(liveSetting)] : []),
         ...(s.warnings ?? []),
       ];
-  const base = s.draft ? `Draft: ${describeSession(s)}` : waiting ? `Not saved yet: ${describeSession(s)}` : s.unsaved ? `Being moved from here: ${describeSession(s)}` : describeSession(s);
+  const base = `${waiting ? 'Not saved yet: ' : s.unsaved ? 'Being moved from here: ' : ''}${s.draft ? 'Draft: ' : ''}${describeSession(s)}`;
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
   const statusKind = s.status?.kind ?? null;
   const off = s.timeOff;
@@ -154,9 +156,10 @@ export function SessionChip({
       title={label}
       aria-label={label}
       aria-pressed={selected}
+      data-unsaved={waiting || undefined}
       style={style}
       className={cn(
-        '@container block w-full min-w-0 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight',
+        'group/chip @container block w-full min-w-0 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight',
         'transition-[box-shadow,transform,filter] duration-(--dur-instant) ease-(--ease-standard) hover:brightness-[0.97] active:scale-[0.98] dark:hover:brightness-110',
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         tone.chip,
@@ -168,7 +171,7 @@ export function SessionChip({
         selected && 'ring-2 ring-primary',
         movable && 'cursor-grab',
         s.unsaved === 'was' && 'border-dashed opacity-35',
-        waiting && 'border-dashed border-primary shadow-lg ring-2 ring-primary backdrop-blur-xl',
+        waiting && cn('border-dashed shadow-lg ring-2 backdrop-blur-xl', issues.length ? 'border-destructive ring-destructive' : 'border-primary ring-primary'),
         className,
       )}
     >
@@ -223,8 +226,13 @@ export function SessionChip({
           );
         })
       )}
-      {movable && edges === 'both' && <span data-edge="start" className="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize" />}
-      {movable && edges && <span data-edge="end" className={cn('absolute inset-x-0 bottom-0 cursor-ns-resize', compact ? 'h-1.5' : 'h-2.5')} />}
+      {movable &&
+        edges &&
+        (['start', 'end'] as const).map((edge) => (
+          <span key={edge} data-edge={edge} className={cn('absolute inset-x-0 cursor-ns-resize', edge === 'start' ? 'top-0' : 'bottom-0', compact ? 'h-1.5' : 'h-2.5')}>
+            <span className={cn('pointer-events-none absolute inset-x-[35%] h-[3px] rounded-full bg-current opacity-0 transition-opacity duration-(--dur-fast) group-hover/chip:opacity-50', edge === 'start' ? 'top-px' : 'bottom-px')} />
+          </span>
+        ))}
     </button>
   );
 }
