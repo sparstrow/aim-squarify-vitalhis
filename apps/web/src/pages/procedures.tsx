@@ -3,6 +3,7 @@ import { Link, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Sparkles, UserCog, Users, type LucideIcon } from 'lucide-react';
 import {
   GUIDES,
+  canUseGuide,
   PROCEDURE_GROUPS,
   PROCEDURE_RULES,
   PROCEDURE_WARNINGS,
@@ -14,7 +15,8 @@ import {
 } from '@vitalhis/shared';
 import { HelpTarget } from '@/components/help/help-target';
 import { PROCEDURES_HELP } from '@/components/procedures/help';
-import { EmptyState, PageHeader } from '@/components/states';
+import { EmptyState, NoAccess, PageHeader } from '@/components/states';
+import { useCan, useSession } from '@/lib/session';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -24,7 +26,9 @@ import { cn } from '@/lib/utils';
  */
 export function ProceduresPage() {
   const { situation } = useSearch({ from: '/app/procedures' });
+  const allowed = useCan('procedures.read');
   const procedure = PROCEDURES.find((p) => p.id === situation);
+  if (!allowed) return <NoAccess />;
   return (
     <div className="@container space-y-6">
       <PageHeader
@@ -194,8 +198,10 @@ function Overview() {
 }
 
 function Situation({ p }: { p: Procedure }) {
+  const canGuides = useCan('knowledge.read');
+  const permissions = useSession().data?.user.permissions ?? [];
   const group = PROCEDURE_GROUPS.find((g) => g.procedures.includes(p))!;
-  const guides = p.guides.flatMap((id) => GUIDES.find((g) => g.id === id) ?? []);
+  const guides = p.guides.flatMap((id) => GUIDES.find((g) => g.id === id && canUseGuide(g, permissions)) ?? []);
   return (
     <article className="space-y-5" aria-labelledby="situation-title">
       <Button asChild variant="outline" size="sm">
@@ -253,7 +259,7 @@ function Situation({ p }: { p: Procedure }) {
         </div>
       </div>
 
-      {guides.length > 0 && (
+      {canGuides && guides.length > 0 && (
         <section aria-labelledby="situation-guides" className="space-y-1.5">
           <h3 id="situation-guides" className="text-sm font-semibold">
             See the screens

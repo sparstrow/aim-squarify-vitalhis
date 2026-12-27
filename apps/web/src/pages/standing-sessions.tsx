@@ -86,6 +86,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import type { HelpEntry } from '@/components/help/types';
+import { MyRecurring, RecurringBySelect, RecurringLayoutSwitch, RecurringMatrix, useRecurringLayout, type RecurringBy } from '@/components/schedule/person-recurring';
 import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import {
   dayName,
@@ -253,6 +254,20 @@ function renderCell(column: string, s: StandingListRow) {
 }
 
 export function StandingSessionsPage() {
+  const plan = useCan('schedule.plan');
+  const own = useCan('appointments.read_own');
+  if (plan) return <PlannerPage />;
+  if (!own) return <NoAccess />;
+  return (
+    <>
+      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.ownPage} description="Your regular weekly sessions, as agreed with each family. To change one, ask the scheduling team." />
+      <MyRecurring />
+    </>
+  );
+}
+
+/** Every client's, with everything to change them. */
+function PlannerPage() {
   const allowed = useCan('schedule.plan');
   const canExport = useCan('data.export');
   const phone = usePhone();
@@ -264,8 +279,11 @@ export function StandingSessionsPage() {
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSize>(loadPageSize);
+  const [listPageSize, setPageSize] = useState<PageSize>(loadPageSize);
 
+  const [layout, setLayout] = useRecurringLayout('list');
+  const [by, setBy] = useState<RecurringBy>('staff');
+  const calendar = layout === 'calendar';
   const [openId, setOpenId] = useState<string | null>(null);
   const [form, setForm] = useState<{ row: StandingListRow | null } | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -293,11 +311,11 @@ export function StandingSessionsPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(PAGE_SIZE_KEY, String(pageSize));
+      localStorage.setItem(PAGE_SIZE_KEY, String(listPageSize));
     } catch {
       // Ignore storage failures.
     }
-  }, [pageSize]);
+  }, [listPageSize]);
 
   const prefs = useTablePrefs<StandingGroupBy>({ tableKey: 'standing_sessions', allColumns: COLUMNS, validGroupBys: STANDING_GROUP_BY });
 
@@ -340,6 +358,8 @@ export function StandingSessionsPage() {
 
   const groupByOptions = useMemo<GroupByOption<StandingGroupBy>[]>(() => STANDING_GROUP_BY.map((key) => ({ key, label: GROUP_BY_LABELS[key] })), []);
 
+  // The calendar shows a week at once, not a page.
+  const pageSize: PageSize = calendar ? 500 : listPageSize;
   const hasFilter = countFilterConditions(filterTree) > 0;
   const groupBy = prefs.groupBy;
   const filterKey = JSON.stringify([search, tab, onlyWarnings, hasFilter ? filterTree : null, groupBy, sort ?? null, pageSize]);
@@ -499,7 +519,7 @@ export function StandingSessionsPage() {
 
   const { focusedId, setFocusIndex } = useTableKeyboard({
     rows: navigableRows,
-    enabled: allowed && !query.isPending,
+    enabled: allowed && !query.isPending && !calendar,
     headerHeight: densityMetrics.headerHeight,
     scrollContainerRef,
     searchInputRef,
@@ -674,6 +694,9 @@ export function StandingSessionsPage() {
             </HelpTarget>
           </span>
 
+          <RecurringLayoutSwitch value={layout} onChange={(next) => { setLayout(next); setSelected(new Set()); }} />
+          {calendar && <RecurringBySelect by={by} onChange={setBy} />}
+
           <div className="flex w-full items-center gap-1 md:contents">
           <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
             <Label htmlFor="standing-search" className="sr-only">
@@ -749,6 +772,7 @@ export function StandingSessionsPage() {
               <span className="font-mono font-semibold">?</span>
             </Button>
 
+            {!calendar && (
             <GroupByMenu
               options={groupByOptions}
               value={groupBy}
@@ -759,8 +783,9 @@ export function StandingSessionsPage() {
               open={groupByOpen}
               onOpenChange={setGroupByOpen}
             />
+            )}
 
-            {renderedGroups && renderedGroups.length > 0 && (
+            {!calendar && renderedGroups && renderedGroups.length > 0 && (
               <Button
                 type="button"
                 variant="outline"
@@ -780,6 +805,7 @@ export function StandingSessionsPage() {
               </Button>
             )}
 
+            {!calendar && (
             <DisplayMenu
               density={prefs.density}
               onChangeDensity={(d) => {
@@ -803,6 +829,7 @@ export function StandingSessionsPage() {
                 setActiveViewId(null);
               }}
             />
+            )}
 
             <ViewsMenu
               table="standing_sessions"
@@ -871,6 +898,7 @@ export function StandingSessionsPage() {
           </div>
         )}
 
+        {calendar && total > rows.length && rows.length > 0 && <p className="text-xs text-muted-foreground">The first {rows.length} of {total} are shown. Filter to see the others.</p>}
         {query.isError ? (
           <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
         ) : !query.isPending && total === 0 ? (
@@ -902,6 +930,9 @@ export function StandingSessionsPage() {
         ) : (
           /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
           <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
+            {calendar ? (
+              query.isPending ? <Skeleton className="min-w-0 flex-1" /> : <RecurringMatrix rows={rows} by={by} disciplines={query.data?.disciplines ?? []} onOpen={setOpenId} selectedId={openRow?.id ?? null} />
+            ) : (
             <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
               {phone ? (
                 <RowCards
@@ -1034,6 +1065,7 @@ export function StandingSessionsPage() {
                 />
               )}
             </Card>
+            )}
 
             {openRow && (
               <StandingDetailsPane

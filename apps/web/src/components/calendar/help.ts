@@ -55,7 +55,7 @@ export const CALENDAR_HELP = {
   },
   showing: {
     title: 'What the calendar shows',
-    body: 'Booked sessions are what is in Clockify on the dates shown. Recurring sessions are their usual week, one column per weekday with no dates.',
+    body: 'Booked sessions are what is in Clockify on the dates shown. Recurring sessions are the usual week, one column per weekday with no dates.',
   },
   weekSummary: {
     title: 'Totals for this range',

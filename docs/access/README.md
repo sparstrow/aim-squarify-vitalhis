@@ -11,7 +11,7 @@ Each person who signs in has one **role**. Owners and admins add people and give
 | **Admin (no billing)** (`admin_no_billing`) | Office managers who don't handle billing | Everything an Admin can, **without dollar values or whether a session is billable, anywhere**. It can never be given them (see [below](#admin-no-billing)). |
 | **Accountant** | Billing | Everything a Scheduler can do, plus dollar values: session amounts, service and client rates, and price groups. Can set clients' price groups. |
 | **Scheduler** | Front desk and scheduling coordinator | Calendar and appointments (see, book and edit), clients (care status, services taken), services and staff (see only), Clockify sync, approving time off, and the scheduling assistant (plan and publish). **No dollar values anywhere.** Sees and sets billable / non-billable. |
-| **Therapist** (`staff`) | Therapists | Only their own sessions (via the staff member their account is linked to), without amounts. |
+| **Therapist** (`staff`) | Therapists | Only their own sessions and weekly recurring sessions (via the staff member their account is linked to), without amounts. The Knowledge center shows them only the guides they can use; not the Scheduling procedures. |
 
 ### Roles & access page (`/settings/roles`; owner and admin only)
 Open it from the sidebar, the **Roles & access** button on the Users page, or **What each role can do** in a profile's Access section.
@@ -33,6 +33,8 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 | Clockify sync | U sync now | ✓ | ✓ | ✓ | ✓ | – |
 | Clients | R see clients | ✓ | ✓ | ✓ | ✓ | – |
 | | U care status, services taken | ✓ | ✓ | ✓ | ✓ | – |
+| Procedures & guides | R Knowledge center (`knowledge.read`), only the guides for what the role can use; migration 0101 | ✓ | ✓ | ✓ | ✓ | own only |
+| | R Scheduling procedures (`procedures.read`) | ✓ | ✓ | ✓ | ✓ | – |
 | Data export | R export tables to Excel (`data.export`, plus the table's own read permission) | ✓ | ✓ | – | – | – |
 | Services & disciplines | C add disciplines | ✓ | ✓ | – | – | – |
 | | R see services | ✓ | ✓ | ✓ | ✓ | – |

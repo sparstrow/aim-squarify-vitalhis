@@ -68,8 +68,8 @@ afterAll(async () => t?.close());
 
 describe('standing sessions page', () => {
   it('is for schedule.plan only, on every route', async () => {
+    expect((await post('query', {}, 'accountant')).statusCode).toBe(403);
     for (const role of ['accountant', 'staff']) {
-      expect((await post('query', {}, role)).statusCode).toBe(403);
       expect((await post('export', { scope: 'all', columns: ['client'], query: {} }, role)).statusCode).toBe(403);
       expect((await post('bulk-update', { ids: [mon], changes: { endsOn: null } }, role)).statusCode).toBe(403);
       expect((await post('bulk-delete', { ids: [mon] }, role)).statusCode).toBe(403);
@@ -125,13 +125,35 @@ describe('standing sessions page', () => {
     expect(mine.rows.map((r) => r.id)).toEqual([mon, ended]);
     expect(mine.tabCounts).toEqual({ current: 1, to_check: 0, ended: 1, all: 2 });
     expect(mine.facets.staff).toBeDefined();
-    // The disciplines come too, for colouring the usual week.
-    expect(mine.disciplines).toEqual((await t.db.query('SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)')).rows);
     expect((await audits('standing_sessions.viewed')).at(-1)).toMatchObject({ staffId: ann, count: 2 });
     expect((await query({ clientId: c2, tab: 'all' })).rows.map((r) => r.id)).toEqual([tue, ended]);
     // With a filter too: its values are bound after the person.
     expect((await query({ staffId: ann, tab: 'all', filter: { match: 'all', items: [{ field: 'weekday', op: 'is', values: ['1'] }] } })).rows.map((r) => r.id)).toEqual([mon]);
-    expect((await post('query', { staffId: ann }, 'staff')).statusCode).toBe(403);
+  });
+
+  it('gives a therapist only their own, without the warnings, whatever they ask for', async () => {
+    const mine = async (body: object = {}) => {
+      const res = await post('query', body, 'staff');
+      expect(res.statusCode).toBe(200);
+      return res.json() as StandingListResponse;
+    };
+    // Not linked to a staff member: nothing.
+    expect(await mine()).toMatchObject({ rows: [], own: { linkedStaff: 0 } });
+    await t.db.query(`UPDATE staff SET user_id = (SELECT id FROM users WHERE email = 'staff@example.test') WHERE id = $1`, [bob]);
+    const res = await mine({ tab: 'all' });
+    expect(res.rows.map((r) => [r.id, r.staffName, r.warnings])).toEqual([[tue, 'Bob', []]]);
+    expect(res).toMatchObject({ own: { linkedStaff: 1 }, tabCounts: { current: 1, to_check: 0, ended: 0, all: 1 }, summary: { count: 1, withWarnings: 0 } });
+    // Nothing about anyone else, in the filter values either.
+    expect(JSON.stringify(res)).not.toMatch(/Ann|Client One/);
+    expect((await mine({ tab: 'all', staffId: ann })).rows).toEqual([]);
+    expect((await mine({ tab: 'all', clientId: c1 })).rows).toEqual([]);
+    expect((await mine({ onlyWarnings: true })).rows).toEqual([]);
+    expect((await audits('standing_sessions.viewed')).at(-1)).toMatchObject({ own: true });
+    // To look at only.
+    expect((await t.app.inject({ method: 'DELETE', url: `/api/clients/${c2}/standing-sessions/${tue}`, headers: h.staff! })).statusCode).toBe(403);
+    // The planner still gets everything, with the warnings.
+    expect((await query()).own).toBeUndefined();
+    await t.db.query(`UPDATE staff SET user_id = NULL WHERE id = $1`, [bob]);
   });
 
   it('gives the clients and therapists to pick from', async () => {

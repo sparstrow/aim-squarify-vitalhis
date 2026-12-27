@@ -63,7 +63,8 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: StandingListRow; onClose: () => void; onEdit: () => void; onRemove: () => void }) {
+export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: StandingListRow; onClose: () => void; /** Left out: only to look at. */ onEdit?: () => void; onRemove?: () => void }) {
+  const canClients = useCan('clients.read');
   const openProfile = useOpenClientProfile();
   const problems = row.warnings.filter((w) => !isWarningNote(w));
   const notes = row.warnings.filter(isWarningNote);
@@ -74,7 +75,7 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
       title={row.clientName}
       description={`${dayName(row.weekday)}s, ${standingTimeText(row)}`}
       onClose={onClose}
-      footer={
+      footer={onEdit && onRemove &&
         <>
           <Button variant="ghost" size="sm" className="mr-auto text-destructive hover:text-destructive" onClick={onRemove}>
             <Trash2 aria-hidden="true" /> Remove
@@ -118,12 +119,12 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
           <Detail label="Until">{row.endsOn ? shortDate(row.endsOn) : 'Ongoing'}</Detail>
           <Detail label="Next date">{row.checkedOn ? shortDate(row.checkedOn) : 'Ended'}</Detail>
         </dl>
-        <div className="flex items-center gap-1.5">
+        {canClients && <div className="flex items-center gap-1.5">
           <Button variant="outline" size="sm" className="min-w-0 flex-1" onClick={() => openProfile(row.clientId, 'agreed')}>
             <ArrowUpRight aria-hidden="true" /> Open the client’s agreed schedule
           </Button>
           <OpenClientProfile clientId={row.clientId} name={row.clientName} tab="agreed" className="size-8 border" />
-        </div>
+        </div>}
       </div>
     </SidePane>
   );
