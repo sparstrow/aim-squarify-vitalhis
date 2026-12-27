@@ -77,6 +77,8 @@ export const nameRulesSchema = z
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
     /** The Session Status sessions get when the clinic is closed that day (exact name). */
     holidayStatus: word.default('Holiday'),
+    /** The tag those sessions get when the app makes them (exact name). Not in Clockify: they're made without it. */
+    holidayTag: word.default('Holiday'),
     /** The Session Status of a session its therapist is away for (exact name). It doesn't happen and isn't billed; what was decided is kept here. */
     therapistOffStatus: word.default('Therapist time off'),
     /** Statuses starting with one of these mean the therapist cancelled, not the family: a cover that ends so needs a new decision. */
@@ -104,6 +106,7 @@ export const DEFAULT_NAME_RULES: NameRules = {
   cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
   holidayStatus: 'Holiday',
+  holidayTag: 'Holiday',
   therapistOffStatus: 'Therapist time off',
   therapistCancelStatuses: ['Therapist Cancellation'],
   sessionTypes: DEFAULT_SESSION_TYPES,
@@ -115,6 +118,9 @@ export const DEFAULT_NAME_RULES: NameRules = {
 export const cancelledStatusNames = (rules: Pick<NameRules, 'cancelledStatuses' | 'therapistOffStatus'>): readonly string[] => [...rules.cancelledStatuses, rules.therapistOffStatus];
 /** Is this the status of a session its therapist is away for? */
 export const isTherapistOff = (status: string | null | undefined, rules: Pick<NameRules, 'therapistOffStatus'>) => normName(status) !== '' && normName(status) === normName(rules.therapistOffStatus);
+
+/** Is this the status of a session on a day the clinic is closed? Such a session may be on a closed day. */
+export const isHolidayStatus = (status: string | null | undefined, rules: Pick<NameRules, 'holidayStatus'>) => normName(status) !== '' && normName(status) === normName(rules.holidayStatus);
 
 /** Does a name start with any of these, as the rules compare them? */
 export const startsWithAny = (name: string | null | undefined, prefixes: readonly string[]) => {

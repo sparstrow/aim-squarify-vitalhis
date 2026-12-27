@@ -87,7 +87,7 @@ export function NameRulesCard({
                   id="rule-holiday-status"
                   label="Holiday status"
                   help={SETTINGS_HELP.holidayStatus}
-                  description="The exact name of the status used to mark sessions booked on a clinic holiday."
+                  description="The exact name of the status for sessions on a day the clinic is closed."
                 >
                   <TextField
                     id="rule-holiday-status"
@@ -95,6 +95,20 @@ export function NameRulesCard({
                     disabled={disabled}
                     maxLength={NAME_RULE_WORD_MAX}
                     onSave={(holidayStatus) => onSave({ ...rules, holidayStatus })}
+                  />
+                </Row>
+                <Row
+                  id="rule-holiday-tag"
+                  label="Holiday tag"
+                  help={SETTINGS_HELP.holidayTag}
+                  description="The exact name of the tag those sessions get when the app makes them."
+                >
+                  <TextField
+                    id="rule-holiday-tag"
+                    value={rules.holidayTag}
+                    disabled={disabled}
+                    maxLength={NAME_RULE_WORD_MAX}
+                    onSave={(holidayTag) => onSave({ ...rules, holidayTag })}
                   />
                 </Row>
                 <Row

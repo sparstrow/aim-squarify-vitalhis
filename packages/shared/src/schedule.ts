@@ -286,6 +286,8 @@ export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outs
  * schedule as cancelled by the client (they said so in time, and Settings says to).
  */
 export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS), marked: z.literal(true).optional() });
+/** What the app says about a recurring session on a day the clinic is closed: nothing has to be done. */
+export const clinicClosedMarkedText = (name: string) => `Clinic closed (${name}): goes on the schedule as a holiday, not billed`;
 /** What the app says when nothing has to be done about it. */
 export const clientAwayMarkedText = (reason: ClientAwayReason) => `Client away (${CLIENT_AWAY_REASON_LABELS[reason]}): goes on the schedule as cancelled by the client`;
 /** The client's service is paused (until a day, or not known) or has ended: no session should happen for it then. */
@@ -624,8 +626,11 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('time_off_undecided') }),
   /** Marked as its therapist's time off, but they have no time off then (a copied week, or time off that was removed). */
   z.object({ kind: z.literal('not_time_off') }),
-  /** The clinic is closed then (a holiday): publishing leaves it out. */
-  z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
+  /**
+   * The clinic is closed then (a holiday): publishing leaves it out. `marked`: nothing to do, it's a
+   * recurring session and goes on the schedule with the holiday status, not billed.
+   */
+  z.object({ kind: z.literal('clinic_closed'), name: z.string(), marked: z.literal(true).optional() }),
   clientLeftWarningSchema,
   clientOnHoldWarningSchema,
 ]);
@@ -633,18 +638,19 @@ export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that keep a draft session from being published at all. Same rules as `publishWeek`. */
 const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left', 'client_on_hold'];
-export const draftNotPublished = (warnings: readonly DraftWarning[]) => warnings.some((w) => NOT_PUBLISHED.includes(w.kind));
+export const draftNotPublished = (warnings: readonly DraftWarning[]) => warnings.some((w) => NOT_PUBLISHED.includes(w.kind) && !(w.kind === 'clinic_closed' && w.marked));
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
 export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => !isWarningNote(w));
 
 /**
- * The Session Status a draft session gets by itself when it's published, for its time off: cancelled by
+ * The Session Status a draft session gets by itself when it's published: a clinic holiday, cancelled by
  * the client, or its therapist's time off. Null: the usual one. Same rule as `publishWeek`.
  */
-export function draftStatus(warnings: readonly DraftWarning[], s: Pick<ClinicSettings, 'markTimeOffSessions' | 'statusBilling' | 'nameRules'>): { by: 'client' | 'therapist'; status: string } | null {
+export function draftStatus(warnings: readonly DraftWarning[], s: Pick<ClinicSettings, 'markTimeOffSessions' | 'statusBilling' | 'nameRules'>): { by: 'clinic' | 'client' | 'therapist'; status: string } | null {
   // Not published at all.
   if (draftNotPublished(warnings)) return null;
+  if (warnings.some((w) => w.kind === 'clinic_closed' && w.marked)) return { by: 'clinic', status: s.nameRules.holidayStatus };
   if (warnings.some((w) => w.kind === 'client_away' && w.marked)) return { by: 'client', status: s.statusBilling.clientCancelStatus };
   if (s.markTimeOffSessions && warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) return { by: 'therapist', status: s.nameRules.therapistOffStatus };
   return null;
@@ -709,7 +715,9 @@ export const draftWeekSchema = z.object({
   away: z.number().int().optional(),
   /** Create and fill: added though the client is away then. They're saved as cancelled when published. */
   clientAway: z.number().int().optional(),
-  /** Starting a draft: sessions left out because the clinic is closed then. */
+  /** Create and fill: recurring sessions added on a day the clinic is closed. They're saved as a holiday when published. */
+  holiday: z.number().int().optional(),
+  /** Starting a draft: copied sessions left out because the clinic is closed then. */
   closed: z.number().int().optional(),
 });
 export type DraftWeek = z.infer<typeof draftWeekSchema>;
@@ -722,6 +730,7 @@ export const PUBLISH_ERRORS = {
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
   gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
   clinic_closed: 'The clinic is closed then. Move or remove this session.',
+  no_holiday_status: 'The clinic is closed then, and Clockify has no holiday choice in its Session Status field. Add it there (its name is in Settings, Name rules), then publish again.',
   client_left: 'The client has stopped service by then. Remove this session, or correct their last day or status.',
   client_on_hold: 'The client is on hold. Remove this session, or set their status back to Active and publish again.',
   locked: 'Clockify refused it: the date is locked.',

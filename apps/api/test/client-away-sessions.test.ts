@@ -15,7 +15,7 @@ const TYPE = 'f-type';
 const STATUS = 'f-status';
 const OFF = 'Therapist time off';
 const CANCELLED = 'Cancellation - More than 24hr Notice (Non-Billable)';
-const STATUSES = ['Completed', CANCELLED, 'Cancellation - 24hr Notice (Billable)', OFF];
+const STATUSES = ['Completed', CANCELLED, 'Cancellation - 24hr Notice (Billable)', OFF, 'Holiday'];
 
 interface Stored {
   id: string;
@@ -32,9 +32,10 @@ class FakeClockify {
   entries = new Map<string, Stored>();
   seq = 0;
   statuses = [...STATUSES];
+  tags = [{ id: 'g-hol', name: 'Holiday' }, { id: 'g-other', name: 'Unit 1' }];
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
   listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }, { id: 'taba', name: 'ABA Direct - Clinic' }, { id: 'tsup', name: 'ABA Supervision' }];
-  listTags = async () => [];
+  listTags = async () => this.tags;
   listCustomFields = async () => [
     { id: TYPE, name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Standing', 'One-time', 'Coverage'], defaultValue: null },
     { id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: this.statuses, defaultValue: 'Completed' },
@@ -103,8 +104,9 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 beforeEach(async () => {
-  for (const table of ['draft_sessions', 'schedule_weeks', 'staff_time_off', 'client_time_off', 'standing_sessions', 'clockify_time_entries']) await run(`DELETE FROM ${table}`);
+  for (const table of ['draft_sessions', 'schedule_weeks', 'staff_time_off', 'client_time_off', 'standing_sessions', 'clockify_time_entries', 'clinic_holidays']) await run(`DELETE FROM ${table}`);
   fake.statuses = [...STATUSES];
+  fake.tags = [{ id: 'g-hol', name: 'Holiday' }, { id: 'g-other', name: 'Unit 1' }];
   await settings({ markClientAwaySessions: true });
 });
 
@@ -187,6 +189,79 @@ describe('recurring sessions while the client is away', () => {
     await settings({ markClientAwaySessions: false });
     expect(await job()).toMatchObject({ added: 1, published: 1 });
     expect(await made('Kim')).toEqual([]);
+  });
+});
+
+describe('recurring sessions on a day the clinic is closed', () => {
+  const close = (d: string) => run(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed', $1)`, [d]);
+
+  it('go on the schedule with the holiday status and tag, not billed, whoever else is away', async () => {
+    await recurring('Kim', 'Ann', 2, '10:00');
+    await recurring('Kim', 'Ann', 3, '10:00');
+    await recurring('Lee', 'Ann', 2, '10:30');
+    await close(day(1));
+    await away('Kim', day(1));
+    await run(`INSERT INTO staff_time_off (staff_id, kind, status, starts_on, ends_on) VALUES ($1, 'vacation', 'approved', $2, $2)`, [id.Ann, day(1)]);
+    // The draft says so first. Nothing to check: nobody comes, so Ann isn't double booked either.
+    const draft = (await send('POST', '/api/schedule/weeks', { weekStart: W, source: 'standing' })).json() as DraftWeek;
+    expect(draft).toMatchObject({ holiday: 2, closed: 0, clientAway: 0 });
+    const now = (await send('GET', '/api/settings')).json() as ClinicSettings;
+    const tuesday = draft.sessions.filter((s) => s.date === day(1));
+    expect(tuesday.map((s) => s.warnings)).toEqual([[{ kind: 'clinic_closed', name: 'Closed', marked: true }], [{ kind: 'clinic_closed', name: 'Closed', marked: true }]]);
+    expect(tuesday.map((s) => [draftToCheck(s.warnings), draftStatus(s.warnings, now)])).toEqual([[false, { by: 'clinic', status: 'Holiday' }], [false, { by: 'clinic', status: 'Holiday' }]]);
+
+    await send('POST', `/api/schedule/weeks/${W}/ready`);
+    const published = await send('POST', `/api/schedule/weeks/${W}/publish`);
+    expect(published.json()).toMatchObject({ created: 3, failed: 0 });
+    const [off, on] = await made('Kim');
+    expect(off).toMatchObject({ status: 'Holiday', billable: false });
+    expect(on).toMatchObject({ status: 'Completed', billable: true });
+    expect(fake.entries.get(off!.clockify)).toMatchObject({ billable: false, tagIds: ['g-hol'], fields: expect.arrayContaining([{ customFieldId: STATUS, value: 'Holiday' }]) });
+    expect(fake.entries.get(on!.clockify)!.tagIds).toEqual([]);
+    expect((await run(`SELECT tags FROM clockify_time_entries WHERE id = $1`, [off!.id])).rows[0].tags).toEqual(['Holiday']);
+    expect(await warnings(off!.id)).toEqual([]);
+    expect(await lastAudit('schedule.week_published')).toMatchObject({ created: 3, holiday: 2 });
+    // The clinic opens after all: billed again.
+    await run(`DELETE FROM clinic_holidays`);
+    const d = (await send('GET', `/api/appointments/${off!.id}`)).json() as AppointmentDetail;
+    expect((await send('PATCH', `/api/appointments/${off!.id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, tagIds: [], location: null, room: null, status: 'Completed' })).statusCode).toBe(200);
+    expect((await made('Kim'))[0]).toMatchObject({ status: 'Completed', billable: true });
+  });
+
+  it('are made by the job too, once, and added to a week that has none', async () => {
+    await recurring('Kim', 'Ann', 2, '10:00');
+    await close(day(1));
+    await run(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'standing')`, [W]);
+    expect((await send('POST', `/api/schedule/weeks/${W}/fill`, {})).json()).toMatchObject({ added: 1, holiday: 1, closed: 0 });
+    expect(await lastAudit('schedule.week_topped_up')).toMatchObject({ added: 1, holiday: 1 });
+    await run(`DELETE FROM draft_sessions`);
+    await run(`DELETE FROM schedule_weeks`);
+    expect(await job()).toMatchObject({ added: 1, published: 1, failed: 0, withWarnings: 0 });
+    expect(await job()).toMatchObject({ added: 0, published: 0 });
+    expect(await made('Kim')).toMatchObject([{ status: 'Holiday', billable: false }]);
+  });
+
+  it('only the closed hours or location count', async () => {
+    await recurring('Kim', 'Ann', 2, '10:00');
+    await recurring('Kim', 'Ann', 2, '14:00');
+    await run(`INSERT INTO clinic_holidays (name, on_date, start_time, end_time) VALUES ('Afternoon', $1, '13:00', '24:00')`, [day(1)]);
+    await job();
+    expect((await made('Kim')).map((s) => s.status)).toEqual(['Completed', 'Holiday']);
+  });
+
+  it('without the tag in Clockify they’re made without it; without the status they stay a draft and say why', async () => {
+    await recurring('Kim', 'Ann', 2, '10:00');
+    await close(day(1));
+    fake.statuses = ['Completed'];
+    expect(await job()).toMatchObject({ added: 1, published: 0, failed: 1 });
+    const [stuck] = ((await send('GET', `/api/schedule/weeks/${W}`)).json() as DraftWeek).sessions;
+    expect(stuck).toMatchObject({ published: false, publishError: 'no_holiday_status' });
+    fake.statuses = [...STATUSES];
+    fake.tags = [];
+    expect(await job()).toMatchObject({ added: 0, published: 1, failed: 0 });
+    const [s] = await made('Kim');
+    expect(s).toMatchObject({ status: 'Holiday', billable: false });
+    expect(fake.entries.get(s!.clockify)!.tagIds).toEqual([]);
   });
 });
 

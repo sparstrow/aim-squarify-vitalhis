@@ -101,7 +101,7 @@ export const SETTINGS_HELP = {
   autoSessionWeeks: {
     title: 'Weeks of sessions ahead',
     body: 'How many weeks ahead the Make sessions ahead job creates sessions from recurring sessions. It runs on the schedule set in Scheduled jobs.',
-    note: 'It leaves out clinic holidays and client time off, and clients who haven’t started, have finished, or are on hold.',
+    note: 'Sessions on a clinic holiday are made as a holiday, not billed. It leaves out clients who haven’t started, have finished, or are on hold.',
   },
   travelGapMinutes: {
     title: 'Travel time between locations',
@@ -162,8 +162,13 @@ export const SETTINGS_HELP = {
   },
   holidayStatus: {
     title: 'Holiday status',
-    body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
-    note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
+    body: 'The exact Session Status name for sessions on a day the clinic is closed. Recurring sessions get it by themselves, and Settings → Holidays uses it to mark sessions booked earlier.',
+    note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, nothing can be saved on a closed day and the mark button on Holidays tells you so.',
+  },
+  holidayTag: {
+    title: 'Holiday tag',
+    body: 'The exact name of the Clockify tag the app adds to sessions it saves on a day the clinic is closed, beside the holiday status.',
+    note: 'If Clockify has no tag with this name, the sessions are saved without it.',
   },
   therapistOffStatus: {
     title: 'Therapist time off status',
@@ -338,7 +343,7 @@ export const SETTINGS_HELP = {
   },
   holidays: {
     title: 'Holidays',
-    body: 'One list of the days, or parts of a day, the clinic or a location is closed. Nothing is booked, moved or published in a closed time, new drafts skip it, the Slot Finder leaves the day out, and the calendar marks it.',
+    body: 'One list of the days, or parts of a day, the clinic or a location is closed. Recurring sessions then go on the schedule with the holiday status and tag, not billed, so everyone can see them. Nothing else is booked, moved or published in a closed time, the Slot Finder leaves the day out, and the calendar marks it.',
     note: 'Needs the Edit locations permission. Changes apply straight away and are recorded in the audit log.',
   },
   holidaysCard: {

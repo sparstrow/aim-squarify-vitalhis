@@ -95,7 +95,7 @@ export function HolidaysCard() {
               <HelpTarget help={SETTINGS_HELP.holidaysCard}>Closed days</HelpTarget>
             </CardTitle>
             <CardDescription>
-              Nothing can be booked, moved or published in a closed time. Sessions already booked stay until you mark them.
+              Recurring sessions show as a holiday in a closed time, not billed. Nothing else can be booked then. Sessions already booked stay until you mark them.
             </CardDescription>
           </div>
           <Button size="sm" disabled={atLimit} onClick={() => setEditing({ holiday: null })}>
@@ -115,7 +115,7 @@ export function HolidaysCard() {
                 </Button>
               }
             >
-              Add days the clinic is closed so nothing is scheduled then and the calendar marks them.
+              Add days the clinic is closed. Recurring sessions then show as a holiday, and nothing else is scheduled.
             </EmptyState>
           ) : (
             <>
@@ -414,7 +414,7 @@ function HolidayDialog({
         <DialogHeader>
           <DialogTitle>{holiday ? 'Edit holiday' : 'Add holiday'}</DialogTitle>
           <DialogDescription>
-            Nothing can be booked, moved or published during a holiday. Sessions already booked stay until marked.
+            Recurring sessions not made yet show as a holiday then, not billed. Sessions already booked stay until marked.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
@@ -571,7 +571,7 @@ function RemoveHolidayDialog({ holiday, onClose }: { holiday: Holiday; onClose: 
         <DialogHeader>
           <DialogTitle>Remove {holiday.name}?</DialogTitle>
           <DialogDescription>
-            {dateLabel} will be open for scheduling again. Sessions already in Clockify aren’t changed.
+            {dateLabel} will be open for scheduling again. Sessions already in Clockify aren’t changed: ones saved as a holiday stay so until you change their status.
           </DialogDescription>
         </DialogHeader>
         {remove.isError && (

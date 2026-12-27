@@ -19,8 +19,8 @@ import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
 import { clinicMidnight, clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
-import { loadHolidayRows, nextHolidayDate, toClosedDay, type HolidayDbRow } from '../lib/holidays.ts';
-import { fetchStatusOptions, pickStatus } from '../lib/session-status.ts';
+import { holidayOption, loadHolidayRows, nextHolidayDate, toClosedDay, type HolidayDbRow } from '../lib/holidays.ts';
+import { fetchStatusOptions } from '../lib/session-status.ts';
 
 /**
  * Clinic holidays (Settings -> Holidays): days, or part of a day, the whole clinic or one location
@@ -59,7 +59,7 @@ export async function holidayRoutes(
       try {
         const { values } = await fetchStatusOptions(clockify, w, config.clockify.statusFieldId);
         if (values.length) fieldFound = true;
-        const hit = pickStatus(values, name, true) ?? pickStatus(values, name, false);
+        const hit = holidayOption(values, { holidayStatus: name });
         if (hit) return { holidayStatus: hit, holidayStatusProblem: null };
       } catch {
         // Never fail the list if Clockify can't be read.

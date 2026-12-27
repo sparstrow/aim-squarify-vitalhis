@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import {
-  closedAt,
   isCancelledSession,
   standingSessionInputSchema,
   type AddStandingPreview,
@@ -22,7 +21,6 @@ import { loadClinicSettings, workSettingsSql } from './clinic-settings.ts';
 import { clinicToday, localSpan } from './clinic-time.ts';
 import { checkDrafts, type DraftToCheck } from './draft-checks.ts';
 import { HttpError } from './errors.ts';
-import { loadClosedDays } from './holidays.ts';
 import { clockOf, isoWeekday, serviceByName } from './standing-scope.ts';
 
 /**
@@ -286,38 +284,33 @@ async function upcomingDates(q: DbClient, config: Config, standingId: string, we
       ORDER BY x.d`,
     [standingId, from, to, config.timeZone],
   );
-  const closedDays = await loadClosedDays(q, from, to);
-  const drafts = rows
-    .filter((r) => {
-      const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
-      return !closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location);
-    })
-    .map(
-      (r): DraftToCheck => ({
-        id: randomUUID(),
-        clientId: r.client_id,
-        serviceId: r.service_id,
-        projectId: r.project_id,
-        staffId: r.staff_id,
-        workspaceId: r.workspace_id,
-        clockifyUserId: r.clockify_user_id,
-        staffStartsOn: r.staff_starts_on,
-        lastDay: r.last_day,
-        bookingStatus: r.booking_status,
-        serviceName: r.service_name,
-        discipline: r.discipline,
-        workSettings: r.work_settings,
-        // An avoided pair is refused before this point.
-        excluded: false,
-        date: r.date,
-        start: r.start,
-        minutes: r.minutes,
-        startAt: r.start_at,
-        endAt: r.end_at,
-        location: r.location,
-        room: r.room,
-      }),
-    );
+  const drafts = rows.map(
+    (r): DraftToCheck => ({
+      id: randomUUID(),
+      clientId: r.client_id,
+      serviceId: r.service_id,
+      projectId: r.project_id,
+      staffId: r.staff_id,
+      workspaceId: r.workspace_id,
+      clockifyUserId: r.clockify_user_id,
+      staffStartsOn: r.staff_starts_on,
+      lastDay: r.last_day,
+      bookingStatus: r.booking_status,
+      serviceName: r.service_name,
+      discipline: r.discipline,
+      workSettings: r.work_settings,
+      // An avoided pair is refused before this point.
+      excluded: false,
+      date: r.date,
+      start: r.start,
+      minutes: r.minutes,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      location: r.location,
+      room: r.room,
+      recurring: true,
+    }),
+  );
   const warnings = await checkDrafts(q, config.clockify.workspaceIds, config.timeZone, drafts);
   return drafts.map((d) => ({ date: d.date, warnings: warnings.get(d.id) ?? [] }));
 }

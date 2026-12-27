@@ -12,7 +12,7 @@ How far ahead is the clinic setting **Weeks of sessions ahead** (Settings, Sched
 5. **Weekly groups:** programs that repeat every week get their coming dates in the same run, and are booked once somebody has booked the group by hand ([programs](../programs/README.md)). Their sessions count in published, linked and failed; `groupDates` is the number of dates added.
 
 What is left out of the sessions it makes:
-- clinic holidays ([holidays](../holidays/README.md)), and services that are paused or ended;
+- services that are paused or ended;
 - a session already in Clockify at the same time (for example from a weekly series);
 - clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with recurring sessions follows the same client rules. A session drafted before the client's last day was entered, or before they were put on hold, stays a draft: publishing refuses it (`client_left`, `client_on_hold`) and it counts as failed.
 
@@ -50,5 +50,5 @@ Also for scoped changes: `GET /api/appointments/:id/series`, `PATCH` and `DELETE
 - Help: the setting has an ⓘ ("Weeks of sessions ahead").
 - A recurring session falls on one day a week, so "already in the week" is by recurring session: moving a draft session to another day does not bring the recurring day back.
 - A session already in Clockify when the job looks (for example from a weekly series) is kept in the week as a published row linked to that session, so if it is later deleted or cancelled in Clockify the job doesn't make it again. (A person's own New draft only leaves it out, as before.)
-- Sessions left out for a holiday are not remembered: if the holiday is removed later, the next run adds the session. One made as cancelled for a client's time off stays: removing the time off offers to put it back.
+- Sessions on a [clinic holiday](../holidays/README.md) are made with the holiday status and tag, not billed. If the holiday is removed later they stay so: change their status to have them. One made as cancelled for a client's time off stays: removing the time off offers to put it back.
 - Tests: `apps/api/test/auto-sessions.test.ts` covers building and publishing N weeks with warnings counted, holidays, start date, last day, on hold and discharged, a session already in Clockify, the second run changing nothing, top-up, a removed session staying removed, Clockify off, a person's draft week topped up but not published, a ready week untouched, and audit rows. `draft-weeks.test.ts` and `publish-weeks.test.ts` cover the shared routes.

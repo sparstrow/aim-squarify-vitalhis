@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   clientAwayAt,
+  closedAt,
   goalProgress,
   goalsInWeek,
   goTogether,
@@ -40,6 +41,7 @@ import { draftToCheckRow, loadAgreedRows, loadDraftRows, type AgreedRow, type Dr
 import { fromMin, sessionLengths, windowsOn } from './schedule-proposals.ts';
 import { isoWeekday, toMin } from './slot-finder.ts';
 import { loadOffers } from './staff-offers.ts';
+import { loadClosedDays } from './holidays.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 
 /**
@@ -107,6 +109,8 @@ const spanOf = (s: Pick<DraftToCheck, 'date' | 'start' | 'minutes'>): Span => ({
 const agreedKey = (s: Pick<Session, 'clientId' | 'serviceId' | 'staffId' | 'date' | 'start' | 'minutes'>) => [s.clientId, s.serviceId, s.staffId, s.date, s.start, s.minutes].join('|');
 const placeOf = (s: Session): DraftPlace => ({ staffId: s.staffId, staffName: s.staffName, date: s.date, start: s.start, minutes: s.minutes, location: s.location, room: s.room });
 
+/** On the schedule, but nobody comes: cancelled by the client, or a clinic holiday. */
+const wontHappen = (w: readonly DraftWarning[]) => w.some((x) => (x.kind === 'client_away' || x.kind === 'clinic_closed') && x.marked);
 const acted = (w: readonly DraftWarning[]) => w.filter((x) => !isWarningNote(x) && !LEFT_TO_PEOPLE.has(x.kind));
 /** Has it a problem to solve? */
 const isProblem = (w: readonly DraftWarning[]) => acted(w).length > 0;
@@ -278,6 +282,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     else undrafted.push({ staff_id: r.staff_id, client_id: r.client_id, service: r.service_name, location: r.location, date: r.date, from: toMin(r.start), minutes: r.minutes });
   }
   const undraftedOff = byClient(await loadClientTimeOff(q, [...new Set(undrafted.map((u) => u.client_id))], weekStart, weekEnd));
+  const closedDays = await loadClosedDays(q, weekStart, weekEnd);
   const agreedById = new Map(agreedRows.map((r) => [r.standing_session_id, r]));
   const checks = await prepareDraftChecks(q, ws, tz, [...sessions, ...missing], {
     staff: staff.map((s) => ({ staffId: s.id, clockifyUserId: s.clockify_user_id, bookingStatus: s.booking_status })),
@@ -306,8 +311,8 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     seen: new Set(seen.map((x) => x.k)),
     windows,
     promised: [
-      // Not when that client is away: then the therapist is free.
-      ...undrafted.filter((u) => !clientAwayAt(undraftedOff.get(u.client_id) ?? [], u.date, u.from, u.from + u.minutes)).map((u) => ({ staffId: u.staff_id, clientId: u.client_id, date: u.date, from: u.from, to: u.from + u.minutes })),
+      // Not when that client is away or the clinic is closed: then the therapist is free.
+      ...undrafted.filter((u) => !clientAwayAt(undraftedOff.get(u.client_id) ?? [], u.date, u.from, u.from + u.minutes) && !closedAt(closedDays, { date: u.date, startMin: u.from, endMin: u.from + u.minutes }, u.location)).map((u) => ({ staffId: u.staff_id, clientId: u.client_id, date: u.date, from: u.from, to: u.from + u.minutes })),
       ...held.map((h) => ({ staffId: h.staff_id, clientId: h.client_id, date: addDaysIso(weekStart, h.weekday - 1), from: h.from, to: h.to })),
     ],
     other: [
@@ -385,9 +390,9 @@ class Plan {
     const c = this.changes.get(s.id);
     return c && (c.kind === 'change' || !!c.standingSessionId) && !this.asAgreed(s) ? true : c ? false : undefined;
   }
-  /** Not cancelled because the client is away. */
+  /** Not cancelled because the client is away or the clinic is closed. */
   private happens(s: Session) {
-    return !this.warnings(s).some((x) => x.kind === 'client_away' && x.marked);
+    return !wontHappen(this.warnings(s));
   }
   problems(): Session[] {
     return this.scope().filter((s) => isProblem(this.warnings(s)));
@@ -473,6 +478,8 @@ class Plan {
     const all = [...this.sessions.filter((s) => s.id !== next.id), next];
     const after = w.check(next, all, was ? !this.asAgreed(next) : false);
     if (worse(before, after)) return null;
+    // Moved to a day it wouldn't happen: that solves nothing.
+    if (was && wontHappen(after) && !wontHappen(before)) return null;
     // Without weekly hours nobody knows whether they work then.
     if (newStaff && after.some((x) => x.kind === 'no_hours')) return null;
     // Solving part of it is enough; the session is listed with what's left.
@@ -599,16 +606,16 @@ class Plan {
   /**
    * The recurring sessions the week doesn't have, as agreed. They come first, so they're added even with
    * a problem (their therapist is away): that is then solved, or listed. A client who is away has them
-   * too, as cancelled.
+   * too, as cancelled, and so has a day the clinic is closed, as a holiday.
    */
   private addRecurring(): number {
     for (const s of this.w.missing) {
       const found = this.w.check(s, [...this.sessions, s], false);
-      if (found.some((x) => x.kind === 'clinic_closed' || (x.kind === 'client_away' && !this.w.keepAway))) continue;
+      if (found.some((x) => x.kind === 'client_away' && !this.w.keepAway)) continue;
       this.sessions = [...this.sessions, s];
       this.changes.set(s.id, {
         kind: 'add', sessionId: null, clientId: s.clientId, clientName: s.clientName, serviceId: s.serviceId!, serviceName: s.serviceName, standingSessionId: s.id,
-        why: found.filter((x) => x.kind === 'client_away' && x.marked), goal: null, before: null, after: placeOf(s), notes: ['recurring'],
+        why: found.filter((x) => (x.kind === 'client_away' || x.kind === 'clinic_closed') && x.marked), goal: null, before: null, after: placeOf(s), notes: ['recurring'],
       });
     }
     this.known.clear();

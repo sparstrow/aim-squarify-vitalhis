@@ -7,6 +7,7 @@ import {
   CANCELLED_LABEL,
   CLIENT_AWAY_REASON_LABELS,
   clientAwayMarkedText,
+  clinicClosedMarkedText,
   DRAFT_SOURCES,
   DRAFT_SOURCE_LABELS,
   draftSessionCreateSchema,
@@ -143,7 +144,7 @@ export function draftWarningText(w: DraftWarning): string {
     case 'not_time_off':
       return 'Marked as therapist time off, but they aren’t away then';
     case 'clinic_closed':
-      return `Clinic closed: ${w.name}`;
+      return w.marked ? clinicClosedMarkedText(w.name) : `Clinic closed: ${w.name}`;
     case 'client_left':
       return w.lastDay ? `After the client’s last day (${dayLabel(w.lastDay)})` : 'The client has stopped service';
     case 'client_on_hold':
@@ -187,7 +188,7 @@ const draftToCalendar = (d: DraftSession, rules: NameRules, gets: ReturnType<typ
   staffName: d.staffName,
   location: d.location,
   room: d.room,
-  // Somebody is away: shown as it will be once published.
+  // A holiday, or somebody is away: shown as it will be once published.
   status: gets && { label: gets.by === 'client' ? CANCELLED_LABEL : gets.status, kind: 'cancelled' },
   ...(gets?.by === 'therapist' ? { timeOff: { state: 'undecided', staffId: d.staffId } } : {}),
   setting: sessionSetting(d.serviceName, [], rules),
@@ -195,7 +196,7 @@ const draftToCalendar = (d: DraftSession, rules: NameRules, gets: ReturnType<typ
   warnings: draftIssues(d),
 });
 
-/** The status a draft session gets when it's published, when somebody is away (null: the usual one). */
+/** The status a draft session gets when it's published, on a holiday or when somebody is away (null: the usual one). */
 export function useDraftStatus() {
   const settings = useClinicSettings().data;
   return useCallback((d: DraftSession) => (settings ? draftStatus(d.warnings, settings) : null), [settings]);
@@ -318,10 +319,11 @@ export function DraftBar({
   const fill = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/fill`, { method: 'POST', body: person ? { person } : {} }),
     onSuccess: (next) => {
-      settle({ ...next, added: undefined, linked: undefined, away: undefined, clientAway: undefined, closed: undefined });
+      settle({ ...next, added: undefined, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined });
       const leftOut = [
         next.linked && `${next.linked} already in Clockify`,
         next.clientAway && `${next.clientAway} during a client’s time off`,
+        next.holiday && `${next.holiday} on a day the clinic is closed`,
         next.away && `${next.away} left out: client away or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
       ].filter(Boolean);
@@ -625,15 +627,16 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
   const create = useMutation({
     mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}), ...(everyone ? {} : { person }) } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, clientAway: undefined, closed: undefined, oneOff: undefined, givenBack: undefined });
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined, oneOff: undefined, givenBack: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
       const off = next.clientAway ? ` · ${next.clientAway} during a client’s time off` : '';
+      const holiday = next.holiday ? ` · ${next.holiday} on a day the clinic is closed` : '';
       const away = next.away ? ` · ${next.away} left out: client away or service paused` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
       const oneOff = next.oneOff ? ` · ${count(next.oneOff, 'left out: only for that day', 'left out: only for that day')}` : '';
       const back = next.givenBack ? ` · ${count(next.givenBack, 'cover given back to its therapist', 'covers given back to their therapists')}` : '';
-      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${off}${away}${closed}${oneOff}${back}`);
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${off}${holiday}${away}${closed}${oneOff}${back}`);
       onClose();
     },
   });
@@ -901,7 +904,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             </HelpTarget>
             <SessionStatusBadge status={{ label: gets.status, kind: 'cancelled' }} />
             <p className="text-xs text-muted-foreground">
-              {gets.by === 'client' ? 'The client is away. Not billed, and the therapist is free.' : 'The therapist is away. Not billed. Give it to someone else here, or publish it and decide then: cover, move or cancel.'}
+              {gets.by === 'clinic' ? 'The clinic is closed. Not billed, and the therapist is free.' : gets.by === 'client' ? 'The client is away. Not billed, and the therapist is free.' : 'The therapist is away. Not billed. Give it to someone else here, or publish it and decide then: cover, move or cancel.'}
             </p>
           </div>
         )}

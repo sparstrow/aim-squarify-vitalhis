@@ -15,6 +15,7 @@ import {
   appointmentUpdateSchema,
   closedAt,
   cancelledStatusNames,
+  isHolidayStatus,
   isTherapistOff,
   startsWithAny,
   statusPreviewSchema,
@@ -55,7 +56,7 @@ import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { offeredOnSql } from '../lib/staff-offers.ts';
-import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
+import { closedMessage, fetchHolidayTags, holidayOption, loadClosedDays } from '../lib/holidays.ts';
 import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
 import { undoBefore, decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { priceEntry } from '../lib/pricing.ts';
@@ -629,8 +630,9 @@ export async function appointmentEditRoutes(
         const { target, undo } = markOff(row, baseTarget.status!);
         return applyEdit(req, row, { ...baseTarget, taskId: target.taskId, billable: false }, settings.nameRules, { ...extra, policy: 'not_billed' }, undo, closedDays);
       }
-      // Marked by the app (time off of the therapist or the client), and going ahead after all.
-      const marked = isTherapistOff(row.session_status, settings.nameRules) || (startsWithAny(row.session_status, [settings.statusBilling.clientCancelStatus]) && !startsWithAny(baseTarget.status, settings.nameRules.cancelledStatuses));
+      // Marked by the app (time off of the therapist or the client, or a holiday), and going ahead after all.
+      const byApp = startsWithAny(row.session_status, [settings.statusBilling.clientCancelStatus]) || isHolidayStatus(row.session_status, settings.nameRules);
+      const marked = isTherapistOff(row.session_status, settings.nameRules) || (byApp && !startsWithAny(baseTarget.status, settings.nameRules.cancelledStatuses));
       const before = marked && !settings.statusBilling.enabled ? undoBefore(row) : null;
       if (before) return applyEdit(req, row, { ...baseTarget, ...before }, settings.nameRules, { ...extra, policy: 'restored' }, null, closedDays);
     }
@@ -1172,6 +1174,10 @@ export async function appointmentEditRoutes(
     const spans = c.sessions.map((s) => localSpan(new Date(s.start), new Date(s.end), config.timeZone));
     const sessionDates = spans.map((s) => s.date).sort();
     const closedDays = await loadClosedDays(db, sessionDates[0]!, sessionDates[sessionDates.length - 1]!);
+    const rules = await loadNameRules(db);
+    /** The holiday status in Clockify (null: not there, so nothing can be booked on a closed day). */
+    const holidayStatusOf = async () => holidayOption((await statusOptions(ws).catch(() => ({ values: [] as string[] }))).values, rules);
+    const holidayTags = () => fetchHolidayTags({ listTags: (w) => tags(w) }, ws, rules);
 
     await inBatches(
       c.sessions.map((_, i) => String(i)),
@@ -1180,8 +1186,10 @@ export async function appointmentEditRoutes(
         const start = new Date(c.sessions[i]!.start);
         const end = new Date(c.sessions[i]!.end);
 
+        // On a closed day only a holiday: chosen by hand, or a date of a session that repeats weekly.
         const closed = closedAt(closedDays, spans[i]!, location);
-        if (closed) return fail(i, bulk ? 'skipped' : 'failed', 'clinic_closed', closedMessage(closed));
+        const holiday = closed ? (isHolidayStatus(status, rules) || standing ? await holidayStatusOf() : null) : null;
+        if (closed && !holiday) return fail(i, bulk ? 'skipped' : 'failed', 'clinic_closed', closedMessage(closed));
 
         const res = await bookSession({
           db,
@@ -1193,14 +1201,16 @@ export async function appointmentEditRoutes(
           staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
           project,
           task,
-          tags: tagList,
-          billable,
+          tags: holiday ? [...tagList, ...(await holidayTags()).filter((x) => !tagList.some((y) => y.id === x.id))] : tagList,
+          // Never billed: the clinic is closed.
+          billable: billable && !holiday,
           start,
           end,
           location,
           room,
-          customFields,
-          status,
+          customFields: holiday ? [...customFields.filter((f) => f.customFieldId !== config.clockify.statusFieldId), { customFieldId: config.clockify.statusFieldId!, value: holiday }] : customFields,
+          status: holiday ?? status,
+          ...(holiday ? { checkRoom: false, statusUndo: billable ? { before: { taskId: task.id, billable: true }, after: { taskId: task.id, billable: false } } : null } : {}),
           type: typeName,
           coveredStaffId,
           ...(standing

@@ -104,7 +104,7 @@ describe('clinic holidays API and scheduling rules', () => {
 
   let statusChoices: string[] = ['Completed', 'Holiday', 'Cancellation', 'To Be Confirmed'];
   let failCustomFields = false;
-  let clockifyCreates: { userId: string; start: string; end: string }[] = [];
+  let clockifyCreates: { userId: string; start: string; end: string; billable: boolean; tagIds: string[]; status: unknown }[] = [];
   let clockifyUpdates: { entryId: string; update: EntryUpdate }[] = [];
   let nextClockifyId = 1;
   const fakeEntries = new Map<string, ApiEntry>();
@@ -176,7 +176,7 @@ describe('clinic holidays API and scheduling rules', () => {
     const fakeClockify: ClockifyClient = {
       listProjects: async () => [{ id: 'cp1', name: 'Client One' }],
       listTasks: async () => [{ id: 'ct1', name: 'ABA Direct - Clinic' }],
-      listTags: async () => [],
+      listTags: async () => [{ id: 'tag-hol', name: 'Holiday' }],
       listCustomFields: async () => {
         if (failCustomFields) throw new Error('clockify down');
         return [{ id: STATUS_FIELD, name: 'Session Status', allowedValues: statusChoices, defaultValue: 'Completed' }];
@@ -203,7 +203,7 @@ describe('clinic holidays API and scheduling rules', () => {
         return next;
       },
       createEntry: async (_ws: string, userId: string, entry: EntryUpdate) => {
-        clockifyCreates.push({ userId, start: entry.start, end: entry.end });
+        clockifyCreates.push({ userId, start: entry.start, end: entry.end, billable: entry.billable, tagIds: entry.tagIds, status: entry.customFields.find((f) => f.customFieldId === STATUS_FIELD)?.value });
         const id = `created-${nextClockifyId++}`;
         const created: ApiEntry = {
           id,
@@ -668,6 +668,35 @@ describe('clinic holidays API and scheduling rules', () => {
       expect(clockifyCreates).toHaveLength(1);
     });
 
+    it('books a session with the holiday status on a closed day, never billed, and the closed dates of a weekly one', async () => {
+      clockifyCreates = [];
+      const book = async (body: object) => (await req('POST', '/api/appointments', owner, { staffId: staffBId, projectId: 'cp1', taskId: 'ct1', tagIds: [], location: 'Brampton', room: null, ...body })).json<AppointmentCreateResult>();
+      const hand = await book({ status: 'Holiday', billable: true, sessions: [{ start: est(TUE, '12:00'), end: est(TUE, '13:00') }] });
+      expect(hand).toMatchObject({ created: 1, failed: 0 });
+      expect(clockifyCreates).toMatchObject([{ billable: false, tagIds: ['tag-hol'], status: 'Holiday' }]);
+      const { rows } = await t.db.query(`SELECT session_status, billable, tags, status_undo FROM clockify_time_entries WHERE id = $1`, [hand.results[0]!.id]);
+      expect(rows[0]).toMatchObject({ session_status: 'Holiday', billable: false, tags: ['Holiday'], status_undo: { before: { taskId: 'ct1', billable: true } } });
+      // Another cancelled status isn't a holiday.
+      expect((await book({ status: 'Cancellation', sessions: [{ start: est(TUE, '14:00'), end: est(TUE, '15:00') }] })).results[0]).toMatchObject({ status: 'failed', code: 'clinic_closed' });
+
+      clockifyCreates = [];
+      const weekly = await book({
+        sessions: [{ start: est(TUE, '16:00'), end: est(TUE, '17:00') }, { start: est(THU, '16:00'), end: est(THU, '17:00') }],
+        standing: { weekdays: [2, 4], startsOn: TUE, endsOn: THU, skip: [] },
+      });
+      expect(weekly).toMatchObject({ created: 2, skipped: 0, failed: 0 });
+      expect([...clockifyCreates].sort((a, b) => a.start.localeCompare(b.start))).toMatchObject([
+        { billable: false, tagIds: ['tag-hol'], status: 'Holiday' },
+        { billable: true, tagIds: [], status: 'Completed' },
+      ]);
+      // Without the status in Clockify nothing can be saved then.
+      await t.db.query(`UPDATE clinic_settings SET name_rules = name_rules || '{"holidayStatus": "Stat day"}'`);
+      expect((await book({ status: 'Holiday', sessions: [{ start: est(TUE, '08:00'), end: est(TUE, '09:00') }] })).results[0]).toMatchObject({ status: 'failed', code: 'clinic_closed' });
+      await t.db.query(`UPDATE clinic_settings SET name_rules = name_rules || '{"holidayStatus": "Holiday"}'`);
+      await t.db.query(`DELETE FROM draft_sessions`);
+      await t.db.query(`DELETE FROM standing_sessions`);
+    });
+
     it('PATCH & bulk-update refuse moving onto a holiday, allow marking status on a holiday, and allow moving a cancelled session', async () => {
       clockifyUpdates = [];
       const openEntry = await insertEntry({ day: THU, start: '10:00', end: '11:00', location: 'Mississauga', status: 'Completed' });
@@ -736,11 +765,11 @@ describe('clinic holidays API and scheduling rules', () => {
       expect(clockifyUpdates).toHaveLength(0);
     });
 
-    it('draft start leaves out closed sessions and counts them (also when the client is away); manual draft gets warning; publish refuses clinic_closed', async () => {
+    it('draft start keeps recurring sessions on a closed day as a holiday (also when the client is away); one added by hand gets a warning and isn’t published', async () => {
       // Standing sessions for the week of MON 2028-03-06:
       // 1) Mon 09:00 (open) -> drafted
-      // 2) Tue 09:00 (clinic holiday) -> left out as closed
-      // 3) Wed 15:00 Brampton (location holiday) + client away -> closed too: nothing to cancel
+      // 2) Tue 09:00 (clinic holiday) -> drafted, as a holiday
+      // 3) Wed 15:00 Brampton (location holiday) + client away -> a holiday too: nothing to cancel
       // 4) Thu 09:00 (open) -> drafted
       for (const [wd, start, loc] of [
         [1, '09:00', 'Brampton'],
@@ -762,15 +791,15 @@ describe('clinic holidays API and scheduling rules', () => {
       const started = await req('POST', '/api/schedule/weeks', owner, { weekStart: MON, source: 'standing' });
       expect(started.statusCode).toBe(201);
       const draft = started.json<DraftWeek>();
-      expect(draft.closed).toBe(2);
+      expect(draft).toMatchObject({ holiday: 2, closed: 0, clientAway: 0 });
       expect(draft.away).toBe(0);
       expect(draft.linked).toBe(0);
-      expect(draft.sessions.map((s) => s.date)).toEqual([MON, THU]);
+      expect(draft.sessions.map((s) => s.date)).toEqual([MON, TUE, WED, THU]);
 
-      const { rows: weekAudits } = await t.db.query<{ metadata: { closed: number; away: number } }>(
+      const { rows: weekAudits } = await t.db.query<{ metadata: { holiday: number; closed: number; away: number } }>(
         `SELECT metadata FROM audit_log WHERE action = 'schedule.week_created' ORDER BY id DESC LIMIT 1`,
       );
-      expect(weekAudits[0]!.metadata).toMatchObject({ closed: 2, away: 0 });
+      expect(weekAudits[0]!.metadata).toMatchObject({ holiday: 2, closed: 0, away: 0 });
 
       // Manually adding a draft session on the holiday is allowed and gets the clinic_closed warning
       const added = await req('POST', `/api/schedule/weeks/${MON}/sessions`, owner, {
@@ -803,12 +832,12 @@ describe('clinic holidays API and scheduling rules', () => {
       await req('POST', `/api/schedule/weeks/${MON}/ready`, owner);
       clockifyCreates = [];
       const pub = (await req('POST', `/api/schedule/weeks/${MON}/publish`, owner)).json<DraftPublishResult>();
-      expect(pub.created).toBe(2); // Mon 09:00 and Thu 09:00
+      expect(pub.created).toBe(4); // Mon and Thu 09:00, and Tue 09:00 and Wed 15:00 as a holiday
       expect(pub.matched).toBe(1); // Tue 16:00 already in Clockify
       expect(pub.failed).toBe(1); // Tue 15:00 refused as clinic_closed
       expect(pub.errors).toContainEqual({ code: 'clinic_closed', count: 1 });
       expect(pub.sessions.find((s) => s.id === tueDraft.id)?.publishError).toBe('clinic_closed');
-      expect(clockifyCreates.some((c) => c.start.startsWith(TUE))).toBe(false);
+      expect(clockifyCreates.filter((c) => c.start.startsWith(TUE) || c.start.startsWith(WED))).toMatchObject([{ billable: false, status: 'Holiday' }, { billable: false, status: 'Holiday' }]);
     });
 
     it('staff-availability check and check-many return closed name or null', async () => {

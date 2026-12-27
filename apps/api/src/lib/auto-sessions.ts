@@ -17,7 +17,7 @@ import { clientLeftSql, clientOnHoldSql } from './client-left.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
-import { loadClosedDays } from './holidays.ts';
+import { fetchHolidayTags, holidayOption, loadClosedDays } from './holidays.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { during, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
 import { runWeeklyPrograms } from './program-weeks.ts';
@@ -144,19 +144,23 @@ export interface FillCounts {
   away: number;
   /** Among the ones created: recurring sessions in the client's time off. They're kept to show as cancelled. */
   clientAway: number;
-  /** Left out: clinic closed (holiday). */
+  /** Among the ones created: recurring sessions on a day the clinic is closed. They're kept to show as a holiday. */
+  holiday: number;
+  /** Left out: a copy on a day the clinic is closed (holiday). */
   closed: number;
   /** Copies: left out because it was only for that day (one-time, or coverage for someone not known). */
   oneOff: number;
   /** Copies: coverage, given back to the therapist who was covered (among the ones created). */
   givenBack: number;
 }
-const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAway: 0, closed: 0, oneOff: 0, givenBack: 0 };
+const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAway: 0, holiday: 0, closed: 0, oneOff: 0, givenBack: 0 };
 
 /**
  * Add the sessions of `source` to a week's draft. A candidate that's already in Clockify that week
  * (same client, therapist, service and start, for example from a weekly series) is left out and counted
- * as linked; one of a service that's on hold or ended is counted as away; one on a clinic holiday as closed.
+ * as linked; one of a service that's on hold or ended is counted as away.
+ * A recurring one on a clinic holiday is added, and saved with the holiday status, not billed, when it's
+ * published. A copy is left out and counted as closed.
  * A recurring one in the client's time off is added, and saved as cancelled by them when it's published
  * (`client-time-off.ts`), unless the clinic setting `markClientAwaySessions` is off. A copy is left out.
  * `topUp`: only standing sessions that have no draft row at all in this week (not even a removed one),
@@ -252,12 +256,14 @@ export async function fillWeek(
       continue;
     }
     const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
-    if (closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location)) {
+    const closed = !!closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location);
+    if (closed && !r.standing_session_id) {
       counts.closed++;
       continue;
     }
     if (r.copied === 'given_back') counts.givenBack++;
-    if (r.client_off) counts.clientAway++;
+    if (closed) counts.holiday++;
+    else if (r.client_off) counts.clientAway++;
     toInsert.push(r);
   }
   if (toInsert.length) {
@@ -351,6 +357,7 @@ export async function createDraftWeek(
       linked: counts.linked,
       away: counts.away,
       ...(counts.clientAway ? { clientAway: counts.clientAway } : {}),
+      ...(counts.holiday ? { holiday: counts.holiday } : {}),
       closed: counts.closed,
       ...(counts.oneOff ? { oneOff: counts.oneOff } : {}),
       ...(counts.givenBack ? { givenBack: counts.givenBack } : {}),
@@ -377,7 +384,7 @@ export async function topUpWeek(
       outcome: 'success',
       entityType: 'schedule_weeks',
       entityId: week.id,
-      metadata: { weekStart: week.weekStart, added: counts.created, linked: counts.linked, away: counts.away, ...(counts.clientAway ? { clientAway: counts.clientAway } : {}), closed: counts.closed, ...personMeta(opts.person), ...(via ? { via } : {}) },
+      metadata: { weekStart: week.weekStart, added: counts.created, linked: counts.linked, away: counts.away, ...(counts.clientAway ? { clientAway: counts.clientAway } : {}), ...(counts.holiday ? { holiday: counts.holiday } : {}), closed: counts.closed, ...personMeta(opts.person), ...(via ? { via } : {}) },
     });
   }
   return counts;
@@ -423,8 +430,9 @@ export interface PublishOutcome {
  * Publish: create the week's draft sessions in Clockify (a week in one of the `allowed` statuses).
  * Clockify's create isn't idempotent, so each draft keeps its entry id the moment Clockify answers, and
  * a session already in Clockify with the same therapist, client and times is matched instead of created
- * again. A retry creates only what's still missing. Warnings don't stop it, but a session on a closed
- * day, of a pair that's never booked together, after the client's last day or of a client on hold stays a
+ * again. A retry creates only what's still missing. A recurring session on a closed day is created with the
+ * holiday status and tag, not billed. Warnings don't stop publishing, but any other session on a closed day,
+ * or one of a pair that's never booked together, after the client's last day or of a client on hold stays a
  * draft. One publish at a time per week (`409 publish_running`). The week becomes published when anything was created or matched.
  * `person`: only that client's, or that therapist's, sessions. The week keeps its status, so the others
  * can still be planned, until nothing is left to publish.
@@ -452,6 +460,7 @@ export async function publishWeek(
   let matched = 0;
   let markedOff = 0;
   let clientAway = 0;
+  let holiday = 0;
   const errors = new Map<PublishError, number>();
   try {
     const closedDays = await loadClosedDays(db, weekStart, addDaysIso(weekStart, 6));
@@ -477,22 +486,25 @@ export async function publishWeek(
     // Clockify's lists, once per workspace / project for this publish.
     const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
     const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
-    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; clientOff: string | null }>>();
+    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; clientOff: string | null; holiday: string | null }>>();
+    const holidayTags = new Map<string, Promise<{ id: string; name: string }[]>>();
     const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
     const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
     const settings = await loadClinicSettings(db);
     const { nameRules: rules, markTimeOffSessions } = settings;
-    /** The status new sessions get, and the ones for a therapist's or a client's time off (null: not set up in Clockify). */
+    /** The status new sessions get, and the ones for a therapist's or a client's time off and a clinic holiday (null: not set up in Clockify). */
     const statusesOf = (w: string) => {
       let p = statusLists.get(w);
       if (!p) {
         p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
-          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, rules), clientOff: pickStatus(o.values, settings.statusBilling.clientCancelStatus, false) }))
-          .catch(() => ({ usual: null, off: null, clientOff: null }));
+          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, rules), clientOff: pickStatus(o.values, settings.statusBilling.clientCancelStatus, false), holiday: holidayOption(o.values, rules) }))
+          .catch(() => ({ usual: null, off: null, clientOff: null, holiday: null }));
         statusLists.set(w, p);
       }
       return p;
     };
+    /** The clinic's holiday tag, when Clockify has it. */
+    const holidayTagsOf = (w: string) => holidayTags.get(w) ?? (holidayTags.set(w, fetchHolidayTags(api, w, rules)), holidayTags.get(w)!);
     // Sessions made while their therapist is away are marked so (Settings: Mark sessions during time off).
     const approvedOff = markTimeOffSessions ? await loadApprovedOff(db, [...new Set(rows.map((r) => r.staff_id))], weekStart, addDaysIso(weekStart, 6)) : null;
 
@@ -549,19 +561,22 @@ export async function publishWeek(
       if (r.client_on_hold) return fail(r.id, 'client_on_hold');
 
       const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
-      if (closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location)) {
-        return fail(r.id, 'clinic_closed');
-      }
-
-      const statuses = await statusesOf(r.workspace_id);
       const span = { date: r.date, startMin, endMin: startMin + r.minutes };
-      const clientOff = r.recurring && !!statuses.clientOff && !!cancelledByAway(clientsOff.get(r.client_id) ?? [], awayRule(settings), { ...span, startAt: r.start_at });
+      const closed = !!closedAt(closedDays, span, r.location);
+      if (closed && !r.recurring) return fail(r.id, 'clinic_closed');
+      const statuses = await statusesOf(r.workspace_id);
+      // Never an ordinary session on a closed day: without the status in Clockify it stays a draft.
+      if (closed && !statuses.holiday) return fail(r.id, 'no_holiday_status');
+      const tags = closed ? await holidayTagsOf(r.workspace_id) : [];
+
+      // Closed: that says it all, whoever else is away.
+      const clientOff = !closed && r.recurring && !!statuses.clientOff && !!cancelledByAway(clientsOff.get(r.client_id) ?? [], awayRule(settings), { ...span, startAt: r.start_at });
       // Both away: the client's cancellation says it all, as nobody has to cover it.
-      const staffOff = !clientOff && !!statuses.off && !!approvedOff?.get(r.staff_id)?.some((t) => during(span, t));
-      const away = clientOff || staffOff;
-      const status = clientOff ? statuses.clientOff : staffOff ? statuses.off : statuses.usual;
-      // Not billed while either is away; what it goes back to if that changes.
-      const undo: StatusUndo | null = away ? { before: { taskId: task.id, billable: true }, after: { taskId: task.id, billable: false } } : null;
+      const staffOff = !closed && !clientOff && !!statuses.off && !!approvedOff?.get(r.staff_id)?.some((t) => during(span, t));
+      const unbilled = closed || clientOff || staffOff;
+      const status = closed ? statuses.holiday : clientOff ? statuses.clientOff : staffOff ? statuses.off : statuses.usual;
+      // Not billed when closed or while either is away; what it goes back to if that changes.
+      const undo: StatusUndo | null = unbilled ? { before: { taskId: task.id, billable: true }, after: { taskId: task.id, billable: false } } : null;
       const customFields: EntryUpdate['customFields'] = [];
       if (r.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: r.location });
       if (r.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: r.room });
@@ -575,11 +590,11 @@ export async function publishWeek(
         entry = await api.createEntry(r.workspace_id, r.clockify_user_id, {
           start: r.start_at.toISOString(),
           end: r.end_at.toISOString(),
-          billable: !away,
+          billable: !unbilled,
           description: '',
           projectId: project.id,
           taskId: task.id,
-          tagIds: [],
+          tagIds: tags.map((x) => x.id),
           customFields,
         });
       } catch (err) {
@@ -593,6 +608,7 @@ export async function publishWeek(
       created++;
       if (staffOff) markedOff++;
       if (clientOff) clientAway++;
+      if (closed) holiday++;
       await withTransaction(db, async (tx) => {
         const entityId = await mirrorCreatedEntry(tx, {
           workspaceId: r.workspace_id,
@@ -601,8 +617,8 @@ export async function publishWeek(
           staff: { clockifyUserId: r.clockify_user_id, name: r.staff_name },
           project: project!,
           task: task!,
-          tags: [],
-          billable: !away,
+          tags,
+          billable: !unbilled,
           end: r.end_at.toISOString(),
           customFields,
           location: r.location,
@@ -646,7 +662,7 @@ export async function publishWeek(
       outcome: created + matched > 0 || failed === 0 ? 'success' : 'failure',
       entityType: 'schedule_weeks',
       entityId: week.id,
-      metadata: { weekStart, created, matched, failed, ...personMeta(opts.person), ...(markedOff ? { timeOff: markedOff } : {}), ...(clientAway ? { clientAway } : {}), ...(opts.via ? { via: opts.via } : {}) },
+      metadata: { weekStart, created, matched, failed, ...personMeta(opts.person), ...(markedOff ? { timeOff: markedOff } : {}), ...(clientAway ? { clientAway } : {}), ...(holiday ? { holiday } : {}), ...(opts.via ? { via: opts.via } : {}) },
     });
   });
   return { weekId: week.id, created, matched, failed, errors };

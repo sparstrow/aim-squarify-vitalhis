@@ -1,4 +1,5 @@
 import type { ClosedDay } from '@vitalhis/shared';
+import type { StatusUndo } from './status-billing.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
@@ -50,6 +51,8 @@ export interface BookSessionInput {
   coveredStaffId?: string | null;
   /** The clinic holiday this session falls in, if any: an entry already in Clockify is still found, a new one is refused. */
   closed?: ClosedDay;
+  /** Not billed because of its status: what it goes back to if that changes. */
+  statusUndo?: StatusUndo | null;
   /** Check room capacity before creating (default true). Programs skip this. */
   checkRoom?: boolean;
   /** Runs right after Clockify confirms the create and before mirroring (e.g. to persist the entry id first). */
@@ -80,6 +83,7 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
     type = null,
     coveredStaffId = null,
     closed,
+    statusUndo = null,
     checkRoom = true,
     onCreated,
     auditMetadata,
@@ -158,6 +162,7 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       status,
       type,
     });
+    if (statusUndo) await tx.query(`UPDATE clockify_time_entries SET status_undo = $2::jsonb WHERE id = $1`, [newId, JSON.stringify(statusUndo)]);
     if (coveredStaffId) await saveCoverage(tx, newId, coveredStaffId, ctx.actorUserId ?? null);
     await writeAudit(tx, {
       ...ctx,

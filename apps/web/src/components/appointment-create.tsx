@@ -9,6 +9,7 @@ import {
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
+  isHolidayStatus,
   notOfferedText,
   isOtherLocation,
   usualLocationText,
@@ -320,10 +321,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 30_000,
   });
   const checks = new Map(check.data && check.data.results.length === checkedSessions.length ? checkedSessions.map((s, i) => [s.start, check.data!.results[i]!]) : []);
-  // Sessions on a clinic holiday can't be booked: left out of the count and not sent.
-  const closedStarts = new Set([...checks.entries()].filter(([, c]) => !!c.closed).map(([k]) => k));
+  // On a clinic holiday only a holiday can be saved: picked as the status, or a date of a weekly session.
+  // Anything else is left out of the count and not sent.
+  const holidayStatus = lists.data?.statuses.find((s) => isHolidayStatus(s, rules)) ?? null;
+  const asHoliday = holidayStatus && (form.repeat || isHolidayStatus(form.status, rules)) ? holidayStatus : null;
+  const onHoliday = [...checks.entries()].filter(([, c]) => !!c.closed).map(([k]) => k);
+  const closedStarts = new Set(asHoliday ? [] : onHoliday);
   const sessions = checkedSessions.filter((s) => !closedStarts.has(s.start));
-  const singleClosed = !form.repeat && first ? (checks.get(key(first))?.closed ?? null) : null;
+  // The server never bills these.
+  const neverBilled = !!asHoliday && sessions.length > 0 && sessions.every((s) => onHoliday.includes(s.start));
+  const singleClosed = !form.repeat && !asHoliday && first ? (checks.get(key(first))?.closed ?? null) : null;
 
   const assistantCheck = useQuery({
     queryKey: ['staff-availability', 'check-many', assistantStaffId, location, form.clientId, setting, sessions],
@@ -926,6 +933,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             outcome={outcome}
             assistantOutcome={assistantOutcome}
             assistantRequested={assistantRequested}
+            asHoliday={asHoliday}
+            holidayStatus={holidayStatus}
             assistantError={assistantError}
             tooMany={tooMany}
             showAll={form.repeat}
@@ -1000,9 +1009,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               </span>
               <span className="flex-1">
                 <span className="block text-sm font-medium">Billable</span>
-                <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
+                <span className="block text-xs text-muted-foreground">{neverBilled ? 'Not billed: the clinic is closed' : 'Counts toward invoices'}</span>
               </span>
-              <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} disabled={locked} />
+              <Switch id={`${ids}-billable`} checked={form.billable && !neverBilled} onCheckedChange={(billable) => set({ billable })} disabled={locked || neverBilled} />
             </label>
           )}
         </fieldset>
@@ -1155,6 +1164,10 @@ function SessionList(p: {
   assistantRequested: Set<string>;
   assistantError: string | null;
   tooMany: boolean;
+  /** The status sessions on a clinic holiday are saved with; null: they can't be booked. */
+  asHoliday: string | null;
+  /** The holiday status there is to pick. */
+  holidayStatus: string | null;
   /** false: one session, shown only for its warning. */
   showAll: boolean;
 }) {
@@ -1186,7 +1199,7 @@ function SessionList(p: {
   };
   const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
-  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && !p.checks.get(key(d))?.closed).length;
+  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && (!!p.asHoliday || !p.checks.get(key(d))?.closed)).length;
   return (
     <section aria-label="Sessions to book" className="space-y-1.5">
       {p.showAll && (
@@ -1209,16 +1222,19 @@ function SessionList(p: {
           const r = p.outcome.get(k);
           const ar = p.assistantOutcome.get(k);
           const aWasRequested = p.assistantRequested.has(k);
-          const closed = !r ? (c?.closed ?? null) : null;
+          const holiday = !r && p.asHoliday ? (c?.closed ?? null) : null;
+          const closed = !r && !holiday ? (c?.closed ?? null) : null;
           const end = new Date(d.getTime() + p.durationMinutes * 60_000);
           const note = r
             ? r.status === 'created'
               ? null
               : (r.message ?? (r.code === 'clinic_closed' ? 'The clinic is closed then.' : r.status === 'failed' ? 'Not booked' : 'Skipped'))
-            : closed
+            : holiday
+              ? `Clinic closed (${holiday}): saved as ${p.asHoliday}, not billed`
+              : closed
               ? p.showAll
                 ? `Clinic closed: ${closed}`
-                : `The clinic is closed then: ${closed}.`
+                : `The clinic is closed then: ${closed}.${p.holidayStatus ? ` To save it as a holiday, pick the status ${p.holidayStatus}.` : ''}`
               : c?.conflict
               ? conflictText(c.conflict)
               : c && doubleBooked(c)
@@ -1237,7 +1253,7 @@ function SessionList(p: {
                         ? travelGapText(c.travel)
                         : null;
           // Not warnings: a dyad, or nothing to check this day against.
-          const dyadNote = !r && !note && c?.dyad === 'ok';
+          const dyadNote = !r && !holiday && !note && c?.dyad === 'ok';
           const noHours = !r && !note && c && !c.hoursSet;
           const assistantNote = ar
             ? ar.status === 'created'
@@ -1270,6 +1286,8 @@ function SessionList(p: {
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
                 ) : closed ? (
                   <CircleSlash className="size-4 text-destructive" />
+                ) : holiday ? (
+                  <CalendarX2 className="size-4 text-muted-foreground" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
                 ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.notOffered || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.notOffered || ac?.onHold ? (
@@ -1290,7 +1308,7 @@ function SessionList(p: {
                     role={closed && !p.showAll ? 'alert' : undefined}
                     className={cn(
                       'block text-xs',
-                      r?.status === 'skipped' ? 'text-muted-foreground' : !r && !closed && !c?.conflict ? 'text-warning' : 'text-destructive',
+                      r?.status === 'skipped' || holiday ? 'text-muted-foreground' : !r && !closed && !c?.conflict ? 'text-warning' : 'text-destructive',
                     )}
                   >
                     {hasAssistantOutcome && r ? `Therapist: ${note}` : note}
