@@ -3,11 +3,13 @@ import { z } from 'zod';
 import {
   closedAt,
   isTherapistOff,
+  startsWithAny,
   timeOffDecisionInputSchema,
   timeOffSessionsApplySchema,
   timeOffSessionsQuerySchema,
   type AppointmentDetail,
   type ClinicSettings,
+  type NameRules,
   type SessionType,
   type TimeOffPlanSession,
   type TimeOffSessionsPlan,
@@ -28,7 +30,7 @@ import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
 import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
-import { byTherapistSql, during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
+import { byTherapistSql, during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql, withoutCancelTags } from '../lib/time-off-sessions.ts';
 import { rawTags } from '../lib/clockify-entry.ts';
 import { followProgramRow } from '../lib/program-booking.ts';
 import type { EntryRow, Target } from './appointment-edit.ts';
@@ -70,9 +72,9 @@ export const asItIs = (row: EntryRow): Target => ({
   status: row.session_status,
 });
 
-/** Marking: never billed, and how it was is kept so it can be put back. */
-export function markOff(row: EntryRow, status: string): { target: Target; undo: StatusUndo } {
-  const before = undoBefore(row) ?? { taskId: row.clockify_task_id, billable: row.billable };
+/** Marking: never billed, and how it was is kept so it can be put back. A cancelled one isn't billed because of that, not by choice. */
+export function markOff(row: EntryRow, status: string, rules: NameRules): { target: Target; undo: StatusUndo } {
+  const before = undoBefore(row) ?? { taskId: row.clockify_task_id, billable: row.billable || startsWithAny(row.session_status, rules.therapistCancelStatuses) };
   return { target: { ...asItIs(row), taskId: before.taskId, status, billable: false }, undo: { before, after: { taskId: before.taskId, billable: false } } };
 }
 /** Back to a normal session: the usual status, and the billing it had (sessions are billed unless we know otherwise). */
@@ -205,7 +207,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
           if (isOff) return void out.marked++;
           if (!inside) return fail('not_time_off', 'Some sessions aren’t during approved time off.');
           if (cancelled.has(id)) return fail('cancelled', 'Some sessions were cancelled in the meantime.');
-          const { target, undo } = markOff(row, status!);
+          const { target, undo } = markOff(row, status!, settings.nameRules);
           await kit.apply(req, row, target, settings, { via: 'time_off' }, undo);
           out.marked++;
         } else {
@@ -245,11 +247,12 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const d = timeOffDecisionInputSchema.parse(req.body);
     if (d.action === 'cover' || d.action === 'move') await requireAllPermissions(db, ['appointments.create'])(req);
     return kit.alone(`time-off:${id}`, async () => {
-      const [row, settings] = await Promise.all([kit.loadRow(id), loadClinicSettings(db)]);
+      const [found, settings] = await Promise.all([kit.loadRow(id), loadClinicSettings(db)]);
+      let row = found;
       const rules = settings.nameRules;
-      if (!isTherapistOff(row.session_status, rules)) throw new HttpError(409, 'not_time_off', 'This session isn’t marked as the therapist’s time off. Reload the page.');
       const now = (await loadTimeOffInfo(db, [id], rules)).get(id)?.timeOff;
-      if (now?.state === 'covered' || now?.state === 'moved') {
+      if (!now) throw new HttpError(409, 'not_time_off', 'This session isn’t marked as the therapist’s time off or cancelled by them. Reload the page.');
+      if (now.state === 'covered' || now.state === 'moved') {
         throw new HttpError(409, 'already_decided', `${now.by?.staffName ?? 'Someone'} already has this session. Change or cancel that session first.`);
       }
       const save = (decision: Parameters<typeof saveTimeOffDecision>[2], metadata: Record<string, unknown>) =>
@@ -257,6 +260,15 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
           await saveTimeOffDecision(tx, id, decision, req.auth!.user.id);
           await writeAudit(tx, { ...auditContext(req), action: 'appointment.time_off_decided', outcome: 'success', entityType: 'clockify_time_entries', entityId: id, metadata: { action: d.action, ...metadata } });
         });
+
+      // One the therapist cancelled can still be billed (the cancellation policy is off): never both it and its cover.
+      // First, so a cover is never booked when this fails.
+      if (d.action !== 'undecided' && row.billable && row.end_at) {
+        const { target, undo } = markOff(row, row.session_status!, rules);
+        await kit.apply(req, row, target, settings, { via: 'time_off' }, undo);
+        row = await kit.loadRow(id);
+        await kit.queueSync(req, RESYNC_DELAY_SECONDS);
+      }
 
       if (d.action === 'declined' || d.action === 'clinic_cancelled') await save({ action: d.action }, {});
       else if (d.action === 'undecided') await save(null, {});
@@ -272,7 +284,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     });
   });
 
-  /** Books the session in place of a marked one: same client, service, length, tags and billing. */
+  /** Books the session in place of a marked or cancelled one: same client, service, length, tags (not the ones that say cancelled) and billing. */
   async function bookInPlace(
     req: FastifyRequest,
     row: EntryRow,
@@ -299,7 +311,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const end = new Date(start.getTime() + (row.end_at.getTime() - row.start_at.getTime()));
     const span = localSpan(start, end, tz);
     if (d.action === 'move') {
-      if (start.getTime() === row.start_at.getTime()) throw new HttpError(400, 'same_time', 'Pick another day or time: they’re away then.');
+      if (start.getTime() === row.start_at.getTime()) throw new HttpError(400, 'same_time', 'Pick another day or time: they can’t do this one.');
       if (((await loadApprovedOff(db, [staff.id], span.date, span.date)).get(staff.id) ?? []).some((t) => during(span, t))) {
         throw new HttpError(400, 'still_away', 'They’re on time off then too. Pick another day or time.');
       }
@@ -330,7 +342,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
       project: { id: row.clockify_project_id, name: row.project_name },
       task: { id: row.clockify_task_id, name: row.task_name },
-      tags: rawTags(row.raw),
+      tags: withoutCancelTags(rawTags(row.raw), settings.nameRules),
       billable: before.billable,
       start,
       end,
@@ -355,7 +367,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       // They had it, cancelled, and can take it after all: that session goes ahead again.
       const back = await kit.loadRow(res.entry.id);
       const billing = undoBefore(back) ?? { taskId: back.clockify_task_id, billable: before.billable };
-      await kit.apply(req, back, { ...asItIs(back), ...billing, location: d.location, room: d.room, status }, settings, { via: 'time_off' }, null);
+      await kit.apply(req, back, { ...asItIs(back), ...billing, tagIds: withoutCancelTags(rawTags(back.raw), settings.nameRules).map((x) => x.id), location: d.location, room: d.room, status }, settings, { via: 'time_off' }, null);
       return back.id;
     }
     if (taken[0]?.off) throw new HttpError(409, 'duplicate_cancelled', 'There’s a cancelled session with this therapist at that time. Change its status instead, or pick another time.');

@@ -116,7 +116,16 @@ describe('missing information on clients', () => {
     await place(null, null);
     await t.db.query(`UPDATE standing_sessions SET ends_on = '2020-02-01' WHERE id = $1`, [first]);
     expect(await missing('Full')).toEqual([]);
-    await t.db.query(`UPDATE standing_sessions SET ends_on = NULL WHERE id = $1`, [first]);
+    // Nor does one that ends before its next date: over, though its Until date is still to come.
+    const today = clinicToday(t.config.timeZone);
+    const { weekday: was } = (await t.db.query<{ weekday: number }>(`SELECT weekday FROM standing_sessions WHERE id = $1`, [first])).rows[0]!;
+    const ends = (inDays: number) => t.db.query(`UPDATE standing_sessions SET weekday = EXTRACT(ISODOW FROM $2::date + 3), ends_on = $2::date + $3::int WHERE id = $1`, [first, today, inDays]);
+    await ends(2);
+    expect(await missing('Full')).toEqual([]);
+    expect(await plan('Full')).toEqual(NONE);
+    await ends(3);
+    expect(await missing('Full')).toEqual(['standingLocation', 'standingRoom']);
+    await t.db.query(`UPDATE standing_sessions SET ends_on = NULL, weekday = $2 WHERE id = $1`, [first, was]);
     // In-home and online sessions have no clinic room, and the assistant goes where the session is.
     for (const name of ['OT - In home', 'OT - Online', 'Therapy Assistance']) {
       await t.db.query(`UPDATE services SET name = $2 WHERE id = $1`, [ot, name]);

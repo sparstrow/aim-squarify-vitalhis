@@ -27,6 +27,7 @@ import {
   DYAD_TEXT,
   keepTherapistText,
   dyadRefusedText,
+  isPastStanding,
   isWarningNote,
   standingToCheckCount,
   NOTICE_TEXT, groupingText,
@@ -37,6 +38,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox, durationTo, endTimeOf } from '@/components/appointment-panel';
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
@@ -175,23 +177,40 @@ export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: 
   );
 }
 
-const isPast = (s: StandingSession, on: string) => s.endsOn !== null && s.endsOn < on;
+/** Shows the past ones too. Off each time the page opens; not there when nothing is past. */
+export function PastStandingSwitch({ standing, on, onChange }: { standing: readonly StandingSession[]; on: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  const count = standing.filter(isPastStanding).length;
+  if (!count) return null;
+  return (
+    <span className="flex items-center gap-1.5">
+      <Switch id={id} size="sm" checked={on} onCheckedChange={onChange} />
+      <HelpTarget help={SCHEDULE_HELP.pastStanding}>
+        <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+          Show past ({count})
+        </Label>
+      </HelpTarget>
+    </span>
+  );
+}
 
 export function StandingList({
   schedule,
+  showPast,
   onEdit,
   onDelete,
   deletingId,
 }: {
   schedule: AgreedSchedule;
+  showPast: boolean;
   onEdit: (s: StandingSession) => void;
   onDelete: (s: StandingSession) => void;
   deletingId: string | null;
 }) {
-  const [showPast, setShowPast] = useState(false);
   const on = isoToday();
-  const current = schedule.standing.filter((s) => !isPast(s, on));
-  const past = schedule.standing.filter((s) => isPast(s, on));
+  const current = schedule.standing.filter((s) => !isPastStanding(s));
+  // The latest to end first.
+  const past = schedule.standing.filter(isPastStanding).sort((a, b) => (b.endsOn ?? '').localeCompare(a.endsOn ?? ''));
   const card = (s: StandingSession) => (
     <StandingCard key={s.id} s={s} onEdit={() => onEdit(s)} onDelete={() => onDelete(s)} deleting={deletingId === s.id} today={on} noLocation={schedule.missing.locationStandingIds.includes(s.id)} noRoom={schedule.missing.roomStandingIds.includes(s.id)} />
   );
@@ -199,18 +218,15 @@ export function StandingList({
     <div className="space-y-2">
       {current.length === 0 ? (
         <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
-          No recurring sessions yet. Add how the goal is normally booked, one weekly session at a time.
+          {past.length ? 'No current recurring sessions.' : 'No recurring sessions yet.'} Add how the goal is normally booked, one weekly session at a time.
         </p>
       ) : (
         <ul className="space-y-2">{current.map(card)}</ul>
       )}
-      {past.length > 0 && (
-        <>
-          <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
-            {showPast ? 'Hide' : 'Show'} ended recurring sessions ({past.length})
-          </Button>
-          {showPast && <ul className="space-y-2 opacity-75">{past.map(card)}</ul>}
-        </>
+      {showPast && past.length > 0 && (
+        <ul className="space-y-2" aria-label="Past recurring sessions">
+          {past.map(card)}
+        </ul>
       )}
     </div>
   );
@@ -234,17 +250,23 @@ function StandingCard({
   noLocation: boolean;
   noRoom: boolean;
 }) {
+  const past = isPastStanding(s);
   const place = [s.location, s.room].filter(Boolean).join(' · ');
   const notes = s.warnings.filter(isWarningNote);
   const problems = s.warnings.filter((w) => !isWarningNote(w));
   const dates = s.endsOn ? `${shortDate(s.startsOn)} – ${shortDate(s.endsOn)}` : s.startsOn > today ? `From ${shortDate(s.startsOn)}` : null;
   return (
-    <li className={cn('rounded-lg border p-3', problems.length && 'border-amber-500/50')}>
+    <li className={cn('rounded-lg border p-3', problems.length && 'border-amber-500/50', past && 'border-dashed bg-muted/60 text-muted-foreground')}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <p className="text-sm font-medium">
             {dayShort(s.weekday)} {standingTimeText(s)}
             <span className="font-normal text-muted-foreground"> · {minutesText(s.minutes)}</span>
+            {past && (
+              <Badge variant="secondary" className="ml-2 align-middle">
+                Past
+              </Badge>
+            )}
           </p>
           <p className="text-sm">
             {s.serviceName} <span className="text-muted-foreground">with</span> {s.staffName}

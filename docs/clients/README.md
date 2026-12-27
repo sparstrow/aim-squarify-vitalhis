@@ -44,7 +44,7 @@ What scheduling needs to know about a client and nobody has filled in, in one li
 | Weekly goal, Recurring sessions, Client availability | none that is running or starts later (`schedule.plan`) |
 | Replacement therapist | the only therapist kept for a service has left and nobody takes over (`schedule.plan`); on Overview it is a red issue of its own, see [caseload](../caseload/README.md) |
 | Therapist for a service | a service they take has nobody under Therapists who is still here (`schedule.plan`). Not asked for the assistant's service and fees, nor when a kept therapist left: that is Replacement therapist |
-| Recurring session location, Recurring session room | a recurring session that hasn't ended has none (`schedule.plan`). Not asked for in-home, online, community and school services (read from the service's name with the name rules) or the assistant's; a room isn't asked for at a location with no rooms |
+| Recurring session location, Recurring session room | a recurring session with a date still to come has none (`schedule.plan`). Not asked for in-home, online, community and school services (read from the service's name with the name rules) or the assistant's; a room isn't asked for at a location with no rooms |
 | Service location | "Different locations per service" is on and a service has none (`schedule.plan`) |
 
 - Nothing counts as missing for clients who stopped service or are archived in Clockify.

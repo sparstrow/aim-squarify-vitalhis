@@ -15,7 +15,7 @@ import {
   type StandingSession,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
-import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
+import { PastStandingSwitch, StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
@@ -122,6 +122,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const query = useAgreedScheduleQuery(canPlan ? clientId : null);
   const [editing, setEditing] = useState<Editing>(null);
   const [showPast, setShowPast] = useState(false);
+  const [showPastStanding, setShowPastStanding] = useState(false);
   const queryClient = useQueryClient();
 
   const remove = useMutation({
@@ -247,13 +248,17 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           <HelpTarget help={SCHEDULE_HELP.standingSessions}>Recurring sessions</HelpTarget>
           <StandingWarningsBadge standing={data.standing} />
         </h3>
-        <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
-          <Plus aria-hidden="true" />
-          Add
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <PastStandingSwitch standing={data.standing} on={showPastStanding} onChange={setShowPastStanding} />
+          <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
+            <Plus aria-hidden="true" />
+            Add
+          </Button>
+        </div>
       </div>
       <StandingList
         schedule={data}
+        showPast={showPastStanding}
         onEdit={(row) => setEditing({ mode: 'edit-standing', standing: row })}
         onDelete={(row) => removeStanding.mutate(row)}
         deletingId={removeStanding.isPending ? (removeStanding.variables?.id ?? null) : null}

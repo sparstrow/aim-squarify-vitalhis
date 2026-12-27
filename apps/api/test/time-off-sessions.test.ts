@@ -36,7 +36,7 @@ class FakeClockify {
   statuses = [...STATUSES, OFF];
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
   listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }];
-  listTags = async () => [];
+  listTags = async () => [{ id: 'tc', name: 'Therapist Cancellation' }, { id: 'tx', name: 'Community' }];
   listCustomFields = async () => [
     { id: TYPE, name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Standing', 'One-time', 'Coverage'], defaultValue: null },
     { id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: this.statuses, defaultValue: 'Completed' },
@@ -387,6 +387,136 @@ describe('when the cover changes', () => {
   });
 });
 
+describe('when the therapist cancelled', () => {
+  const CANCELLED = 'Therapist Cancellation';
+  /** A session of Ann's on Monday 9:00 that Ann cancelled. No time off is entered. */
+  const cancelled = async (change: object = {}, extra: object = {}) => {
+    const id = await book(W, '09:00', extra);
+    expect((await patch(id, { status: CANCELLED, ...change })).statusCode).toBe(200);
+    return id;
+  };
+  const kinds = async (id: string) => ((await send('GET', `/api/appointments/${id}/warnings`)).json() as SessionWarnings).warnings;
+  const coverOf = async (date: string) => (await send('POST', '/api/cover', { staffId: staff.Ann, date })).json() as CoverResult;
+
+  it('asks for the same decision as time off, with or without time off entered', async () => {
+    const id = await cancelled();
+    const undecided = { state: 'undecided', staffId: staff.Ann, therapistCancelled: true };
+    expect(await state(id)).toEqual(undecided);
+    expect(await kinds(id)).toEqual([{ kind: 'time_off_undecided', therapistCancelled: true }]);
+    expect((await coverOf(W)).sessions.map((s) => [s.id, s.undecided])).toEqual([[id, true]]);
+    await addOff(W);
+    expect(await state(id)).toEqual(undecided);
+    expect((await preview({ startsOn: W, endsOn: W, hours: [] })).mark).toEqual([]);
+  });
+
+  it('books a cover that is billed and has no tag saying it was cancelled', async () => {
+    const id = await cancelled({ billable: false, tagIds: ['tc', 'tx'] });
+    expect((await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) })).statusCode).toBe(200);
+    const by = (await state(id))!;
+    expect(by).toMatchObject({ state: 'covered', therapistCancelled: true, by: { staffName: 'Ben', sameTime: true } });
+    expect(await clockify(by.by!.id)).toEqual({ user: 'u-Ben', billable: true, status: 'Completed', type: 'Coverage' });
+    const cover = await detail(by.by!.id);
+    expect(cover.tagIds).toEqual(['tx']);
+    expect(cover.insteadOf).toMatchObject({ id, kind: 'cover', staffName: 'Ann' });
+    expect(await kinds(id)).toEqual([]);
+    expect(await clockify(id)).toMatchObject({ user: 'u-Ann', billable: false, status: CANCELLED });
+    expect((await coverOf(W)).decided.map((s) => s.timeOff.state)).toEqual(['covered']);
+  });
+
+  it('never bills both the cancelled session and its cover, and bills it again when it goes ahead', async () => {
+    const id = await cancelled();
+    expect(await clockify(id)).toMatchObject({ billable: true });
+    await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) });
+    expect(await clockify(id)).toMatchObject({ billable: false, status: CANCELLED });
+    expect(await clockify((await state(id))!.by!.id)).toMatchObject({ billable: true });
+    const declined = await book(day(1), '09:00');
+    await patch(declined, { status: CANCELLED });
+    await decide(declined, { action: 'declined' });
+    expect(await clockify(declined)).toMatchObject({ billable: false });
+    await patch(declined, { status: 'Completed' });
+    expect(await clockify(declined)).toMatchObject({ billable: true });
+  });
+
+  it('moves it, or keeps that the family declined or the clinic cancelled, and takes it back', async () => {
+    const id = await cancelled();
+    for (const action of ['declined', 'clinic_cancelled', 'undecided']) {
+      expect((await decide(id, { action })).statusCode).toBe(200);
+      expect((await state(id))!.state).toBe(action);
+    }
+    expect((await decide(id, { action: 'move', ...(await inPlace(W, '09:00')) })).json()).toMatchObject({ error: { code: 'same_time' } });
+    await decide(id, { action: 'move', ...(await inPlace(day(2), '10:00')) });
+    expect(await state(id)).toMatchObject({ state: 'moved', by: { staffName: 'Ann' } });
+  });
+
+  it('asks once: a cover that is cancelled asks on the original, booked with Decide or by hand', async () => {
+    const id = await cancelled();
+    await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) });
+    const cover = (await state(id))!.by!.id;
+    await patch(cover, { status: CANCELLED });
+    expect(await state(id)).toMatchObject({ state: 'undecided', fellThrough: true });
+    expect(await detail(cover)).toMatchObject({ insteadOf: { id, now: { state: 'undecided' } } });
+    expect(await state(cover)).toBeUndefined();
+
+    const other = await book(day(1), '09:00');
+    await patch(other, { status: CANCELLED });
+    const byHand = await book(day(1), '09:00', { type: 'coverage', coveringFor: staff.Ann }, 'Ben');
+    expect((await state(other))!.state).toBe('covered');
+    await patch(byHand, { status: CANCELLED });
+    expect((await state(other))!.state).toBe('undecided');
+    expect(await state(byHand)).toBeUndefined();
+  });
+
+  it('the one covering can take it after all, without the tag that said they cancelled', async () => {
+    const id = await cancelled();
+    const again = { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) };
+    await decide(id, again);
+    const cover = (await state(id))!.by!.id;
+    await patch(cover, { status: CANCELLED, tagIds: ['tc'] });
+    expect((await decide(id, again)).statusCode).toBe(200);
+    expect(await state(id)).toMatchObject({ state: 'covered', by: { id: cover } });
+    expect((await detail(cover)).tagIds).toEqual([]);
+  });
+
+  it('forgets the decision when it goes ahead again, and keeps it when it becomes time off', async () => {
+    const id = await cancelled({ billable: false });
+    await decide(id, { action: 'declined' });
+    await patch(id, { status: OFF });
+    expect(await state(id)).toEqual({ state: 'declined', staffId: staff.Ann });
+    // Cancelled sessions aren't billed because they were cancelled: going ahead, it is again.
+    await patch(id, { status: 'Completed' });
+    expect(await state(id)).toBeUndefined();
+    expect(await clockify(id)).toMatchObject({ billable: true, status: 'Completed' });
+    await patch(id, { status: CANCELLED });
+    expect((await state(id))!.state).toBe('undecided');
+  });
+
+  it('leaves alone what the family cancelled, and old cancellations nothing was decided for', async () => {
+    const family = await book(W, '11:00');
+    await patch(family, { status: 'Cancellation - More than 24hr Notice' });
+    expect(await state(family)).toBeUndefined();
+    expect((await decide(family, { action: 'declined' })).json()).toMatchObject({ error: { code: 'not_time_off' } });
+    const [old, settled] = [await cancelled(), await book(W, '13:00')];
+    await patch(settled, { status: CANCELLED });
+    await decide(settled, { action: 'declined' });
+    await t.db.query(`UPDATE clockify_time_entries SET start_at = now() - interval '9 days', end_at = now() - interval '9 days' + interval '1 hour' WHERE id = ANY($1::uuid[])`, [[old, settled]]);
+    expect(await state(old)).toBeUndefined();
+    expect((await state(settled))!.state).toBe('declined');
+    await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE id = ANY($1::uuid[])`, [[old, settled]]);
+  });
+
+  it('copies last week with the session back to normal, and without its cover', async () => {
+    const id = await cancelled({}, { type: null });
+    await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(day(3), '14:00')) });
+    const next = addDaysIso(W, 7);
+    const { rows } = await t.db.query<{ id: string }>(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'last_week') RETURNING id`, [next]);
+    await fillWeek(t.db, t.config, { id: rows[0]!.id, weekStart: next }, 'last_week', { userId: null });
+    const made = await t.db.query<{ name: string; day: string }>(`SELECT s.name, to_char(d.on_date, 'YYYY-MM-DD') AS day FROM draft_sessions d JOIN staff s ON s.id = d.staff_id WHERE d.week_id = $1`, [rows[0]!.id]);
+    expect(made.rows).toEqual([{ name: 'Ann', day: next }]);
+    await t.db.query(`UPDATE draft_sessions SET deleted_at = now() WHERE week_id = $1`, [rows[0]!.id]);
+    await t.db.query(`UPDATE schedule_weeks SET deleted_at = now() WHERE id = $1`, [rows[0]!.id]);
+  });
+});
+
 describe('where it shows', () => {
   it('counts what is still to decide, covered and declined', async () => {
     const ids = [await book(W, '09:00'), await book(W, '10:00'), await book(W, '11:00'), await book(W, '12:00')];
@@ -516,6 +646,13 @@ describe('through the assistant’s connector', () => {
     expect(await use('find_sessions', { from: W, to: W, needsDecision: true })).toMatchObject({ total: 0 });
     expect((await use('find_sessions', { from: W, to: W, sessionType: 'coverage' })).sessions).toMatchObject([{ sessionId: cover, sessionType: 'Coverage', coveringFor: 'Ann', insteadOf: { sessionId: id, therapist: 'Ann', start: '09:00' } }]);
     expect((await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).error).toMatch(/already has this session/);
+  });
+
+  it('finds and decides a session its therapist cancelled', async () => {
+    const id = await book(W, '09:00');
+    await patch(id, { status: 'Therapist Cancellation' });
+    expect(await use('find_sessions', { from: W, to: W, needsDecision: true })).toMatchObject({ total: 1, sessions: [{ sessionId: id, therapistTimeOff: { decision: 'undecided', therapistCancelled: true } }] });
+    expect(await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'declined' } } });
   });
 
   it('books a cover past its warnings once the person said so', async () => {

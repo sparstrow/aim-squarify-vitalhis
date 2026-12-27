@@ -16,6 +16,11 @@ export const TIME_OFF_SESSIONS_HELP = {
     body: 'The therapist is away then, so this session isn’t happening with them and isn’t billed. It stays on their calendar to show what was decided: covered by someone else, moved to another day, or not covered because the family didn’t want it or the clinic cancelled it.',
     note: 'It follows the session booked in its place. If that one is moved or given to someone else, this changes too. If its therapist can’t come, a new decision is needed.',
   },
+  cancelledOutcome: {
+    title: 'Therapist cancelled',
+    body: 'The therapist, not the family, cancelled this session, so the client still needs someone. Decide who covers it, move it to another day, or record that the family didn’t want cover or the clinic cancelled it.',
+    note: 'It follows the session booked in its place, as with time off. If they’re away, add their time off too: a cancellation alone leaves their time open.',
+  },
   decide: {
     title: 'Decide what happens',
     body: 'Ask the family, then record the answer here. If the clinic had to cancel, pick The clinic cancelled it. Covering or moving books the new session in Clockify, as long as this one and for the same service, and links the two.',

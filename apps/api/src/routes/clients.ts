@@ -85,7 +85,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
-import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, loadMissingOn, missingKeys, missingListSql, needsInfoSql, therapistLeftFrom, type MissingOn } from '../lib/client-missing.ts';
+import { anyMissingSql, currentSql, currentStandingSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, loadMissingOn, missingKeys, missingListSql, needsInfoSql, therapistLeftFrom, type MissingOn } from '../lib/client-missing.ts';
 import { genderPairs } from '../lib/gender-rule.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
@@ -433,7 +433,7 @@ function sortSql(sort: ClientSort | undefined, canPlan: boolean, on: MissingOn):
       return `(SELECT string_agg(lower(sv.name), ', ' ORDER BY lower(sv.name)) FROM client_goals cg JOIN services sv ON sv.id = cg.service_id
                 WHERE cg.client_id = c.id AND ${currentSql('cg', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'standing':
-      return `(SELECT NULLIF(count(*), 0) FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+      return `(SELECT NULLIF(count(*), 0) FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'lastSession':
       return `sess.last_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'nextSession':
@@ -471,7 +471,7 @@ const planColumns = (canPlan: boolean, today: string) =>
     ? `,
   coalesce((SELECT json_agg(json_build_object('service', sv.name, 'unit', cg.unit, 'amount', cg.amount) ORDER BY lower(sv.name), cg.starts_on)
      FROM client_goals cg JOIN services sv ON sv.id = cg.service_id WHERE cg.client_id = c.id AND ${currentSql('cg', today)}), '[]') AS goals,
-  (SELECT count(*)::int FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', today)}) AS standing_count,
+  (SELECT count(*)::int FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', today)}) AS standing_count,
   coalesce((SELECT json_agg(d.weekday ORDER BY d.weekday) FROM (SELECT DISTINCT ca.weekday FROM client_availability ca WHERE ca.client_id = c.id AND ${currentSql('ca', today)}) d), '[]') AS available_days`
     : '';
 

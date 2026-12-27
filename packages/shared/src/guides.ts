@@ -28,6 +28,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
+        text: 'Past recurring sessions, with no date left before they end, are hidden so the list stays short. Switch on Show past, beside Add, to see them under the current ones: grey, with a dashed outline and marked Past. The number is how many there are.',
+        shot: { src: 'profile-past-recurring.png', caption: 'Show past switched on.' },
+      },
+      {
         text: 'Availability is where you enter the weekly times the client can come, and the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab: the Flags card and therapists to avoid.' },
       },
@@ -829,7 +833,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Connect Claude as the clinic’s assistant',
     summary:
-      'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away, edit clients and the services they take, and plan recurring sessions, weekly goals, when a client can come, therapists’ hours, services and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
+      'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away or cancelled, edit clients and the services they take, and plan recurring sessions, weekly goals, when a client can come, therapists’ hours, services and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
     who: 'Owners (with access to the app’s server)',
     needs: 'users.manage',
     prereqs: [
@@ -942,7 +946,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those whose Until date has passed. Narrow the list with Search, Filter and Group by.',
+        text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those with no date left. Narrow the list with Search, Filter and Group by.',
         shot: { src: 'standing-list.png', caption: 'Every client’s weekly sessions, with how many have a warning.' },
       },
       {
@@ -1876,7 +1880,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Cover a sick day',
     summary:
-      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off” you can decide right there; for the others you make the change yourself.',
+      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off”, or that the therapist cancelled, you can decide right there; for the others you make the change yourself.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
     needs: 'schedule.plan',
     prereqs: [
@@ -1951,6 +1955,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'off-decide.png', caption: 'Booking Leo to cover the session at the same time.' },
       },
       {
+        text: 'A therapist cancels a session without being away? Set its status to Therapist Cancellation. It then has the same Decide button and choices. If they’re away, add their time off too, so nobody books them.',
+        shot: { src: 'off-therapist-cancelled.png', caption: 'The therapist cancelled this session: Decide opens the same choices as time off.' },
+      },
+      {
         text: 'If whoever covers cancels, set their session’s status to Therapist Cancellation. A note reminds you to add their time off if they’re away. Then click Find cover again and pick somebody else.',
         shot: { src: 'off-cover-again.png', caption: 'Tess cancelled the cover: find someone again from her session.' },
       },
@@ -1967,6 +1975,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'The status is Therapist Cancellation', shows: '“Needs a decision”, the same as time off, also on Sick-day cover. Sessions cancelled more than a week ago with nothing decided stay plain cancelled ones.' },
       { when: 'The cover is moved, or given to someone else', shows: 'The away therapist’s tile shows the new time or name by itself.' },
       { when: 'The covering therapist cancels (status Therapist Cancellation), or their session is deleted', shows: '“Cover fell through, needs a decision”: the original tile turns amber again. The cancelled session has a Find cover again button too, and later says who has it now.' },
       { when: 'You look for cover again after someone cancelled', shows: 'They’re still listed, after the others and marked as having cancelled this session: a cancellation alone leaves their time open. Enter their time off, for example when they’re sick, and they aren’t offered.' },

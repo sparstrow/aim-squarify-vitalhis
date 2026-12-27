@@ -192,11 +192,12 @@ const shownSession = (config: Config, a: Appointment) => ({
   ...(a.warnings && toLook(a.warnings).length ? { warnings: toLook(a.warnings) } : {}),
   ...(a.type ? { sessionType: SESSION_TYPE_LABELS[a.type] } : {}),
   ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
-  // Its therapist is away: what was decided, and who has it instead.
+  // Its therapist is away or cancelled: what was decided, and who has it instead.
   ...(a.timeOff
     ? {
         therapistTimeOff: {
           decision: a.timeOff.state,
+          ...(a.timeOff.therapistCancelled ? { therapistCancelled: true } : {}),
           ...(a.timeOff.fellThrough ? { coverFellThrough: true } : {}),
           ...(a.timeOff.by ? { newSession: { sessionId: a.timeOff.by.id, therapist: a.timeOff.by.staffName, ...when(config, a.timeOff.by.startAt, a.timeOff.by.endAt) } } : {}),
         },
@@ -682,7 +683,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'find_sessions',
     title: 'Find sessions',
-    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet. Each session shows its warnings (time off, double booking…), withWarnings counts them, and onlyWarnings lists only those. totals gives the hours of every session that matches, cancelled ones included, split into billable and non-billable, and the billable amount.`,
+    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off or cancelled them and nobody has decided what happens yet. Each session shows its warnings (time off, double booking…), withWarnings counts them, and onlyWarnings lists only those. totals gives the hours of every session that matches, cancelled ones included, split into billable and non-billable, and the billable amount.`,
     needs: ['appointments.read'],
     readOnly: true,
     input: z.object({
@@ -700,7 +701,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const [start, end] = await Promise.all([localInstant(ctx.db, ctx.config.timeZone, from, '00:00'), localInstant(ctx.db, ctx.config.timeZone, next, '00:00')]);
       const items: AppointmentFilterTree['items'] = [];
       if (sessionType) items.push({ field: 'type', op: 'is', values: [sessionType] });
-      if (needsDecision) items.push({ field: 'status', op: 'contains', values: [(await loadNameRules(ctx.db)).therapistOffStatus] });
+      if (needsDecision) {
+        const rules = await loadNameRules(ctx.db);
+        items.push({ field: 'status', op: 'contains', values: [rules.therapistOffStatus, ...rules.therapistCancelStatuses] });
+      }
       const r = await call<AppointmentsResponse>(ctx, 'POST', '/api/appointments/query', {
         from: start.toISOString(),
         to: end.toISOString(),
@@ -923,7 +927,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'find_cover',
     title: 'Find who can cover a therapist’s day',
     description:
-      'A therapist’s sessions on one day, each with who else could take it: fits = free, almost = one thing in the way (in problems). Also what is covered or decided already. Read-only: it books nothing. To act on a session marked as therapist time off, use decide_time_off_session.',
+      'A therapist’s sessions on one day, each with who else could take it: fits = free, almost = one thing in the way (in problems). Also what is covered or decided already. Read-only: it books nothing. To act on a session marked as therapist time off or cancelled by its therapist, use decide_time_off_session.',
     needs: PLAN,
     readOnly: true,
     input: z.object({ staffId: id.describe('The therapist who is away'), date: day }),
@@ -966,9 +970,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   }),
   tool({
     name: 'decide_time_off_session',
-    title: 'Decide about a session its therapist is away for',
+    title: 'Decide about a session its therapist is away for or cancelled',
     description:
-      'For one session marked as therapist time off (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
+      'For one session marked as therapist time off, or cancelled by its therapist (status Therapist Cancellation) (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
@@ -983,7 +987,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     }),
     run: async (ctx, a) => {
       const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${a.sessionId}`);
-      if (!now.timeOff) throw new ToolError('This session isn’t marked as the therapist’s time off.');
+      if (!now.timeOff) throw new ToolError('This session isn’t marked as the therapist’s time off or cancelled by them.');
       const url = `/api/appointments/${a.sessionId}/time-off`;
       const done = (d: AppointmentDetail) => ({ saved: true, session: shownSession(ctx.config, d) });
       if (a.decision === 'declined' || a.decision === 'clinic_cancelled' || a.decision === 'undecided') return done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision }));
@@ -999,7 +1003,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const same = date === old.date && from === old.start;
       const start = same ? now.startAt : (await localInstant(ctx.db, ctx.config.timeZone, date, from)).toISOString();
       const end = new Date(Date.parse(start) + Date.parse(now.endAt) - Date.parse(now.startAt)).toISOString();
-      if (a.decision === 'move' && same) throw new ToolError('Send another day or time: they’re away then.');
+      if (a.decision === 'move' && same) throw new ToolError('Send another day or time: they can’t do this one.');
       const location = a.location === undefined ? now.location : a.location;
       const room = a.room !== undefined ? a.room : location === now.location ? now.room : null;
       const setting = await settingOf(ctx, now.workspaceId, now.serviceName, now.tagIds);

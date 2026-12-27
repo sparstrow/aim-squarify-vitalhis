@@ -63,7 +63,7 @@ export async function connectorRoutes(app: FastifyInstance, { config, db }: { co
             'When the client, therapist, date or time isn’t certain, ask instead of guessing.',
             'A change with warnings isn’t saved at first. Tell the person every warning. For a session or a recurring session, ask if they want to save it anyway; only if they say yes, send the same change again with the saveAnyway code from the answer. For anything else (a client’s dates, services or availability, a therapist’s services), leave it for the team. Don’t try another time or therapist unless the person asks.',
             'The exceptions are a therapist’s weekly hours and scheduling details, and anyone’s time off: they save, and you report the sessions that no longer fit.',
-            'A session marked as therapist time off stays on the calendar until someone decides: cover, move, or the family declines. Use decide_time_off_session for that.',
+            'A session marked as therapist time off, or cancelled by its therapist, stays on the calendar until someone decides: cover, move, or the family declines. Use decide_time_off_session for that.',
             'When someone describes what happened (time off, a cancellation, a client pausing), get_procedure says what the clinic updates.',
             'Nothing can be deleted here. Cancel a session by changing its status.',
           ].join(' '),

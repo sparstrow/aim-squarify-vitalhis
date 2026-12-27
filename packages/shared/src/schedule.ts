@@ -384,12 +384,15 @@ export type StandingSession = z.infer<typeof standingSessionSchema>;
 /** How many of these have a warning that is a problem, not only a note. */
 export const standingToCheckCount = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
 
+/** Over: no date left before it ends, even when its Until date is still a few days away. */
+export const isPastStanding = (s: Pick<StandingSession, 'checkedOn'>) => s.checkedOn === null;
+
 /**
  * The ones with a date still to come, and what a week of them adds up to today. Ones that start later
  * are counted apart, so a change of schedule from a future date isn't counted twice.
  */
 export function recurringWeek<T extends StandingSession>(standing: readonly T[], today: string) {
-  const current = standing.filter((s) => s.checkedOn !== null);
+  const current = standing.filter((s) => !isPastStanding(s));
   const running = current.filter((s) => s.startsOn <= today);
   return { current, running, later: current.length - running.length, minutes: running.reduce((sum, s) => sum + s.minutes, 0) };
 }
@@ -622,8 +625,8 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
   /** Coverage at the same weekly time as last week's: it may have been copied by mistake. */
   z.object({ kind: z.literal('coverage_again') }),
-  /** Marked as its therapist's time off, and nobody decided yet whether it's covered, moved or cancelled. */
-  z.object({ kind: z.literal('time_off_undecided') }),
+  /** Marked as its therapist's time off (or `therapistCancelled`: cancelled by them), and nobody decided yet whether it's covered, moved or cancelled. */
+  z.object({ kind: z.literal('time_off_undecided'), therapistCancelled: z.literal(true).optional() }),
   /** Marked as its therapist's time off, but they have no time off then (a copied week, or time off that was removed). */
   z.object({ kind: z.literal('not_time_off') }),
   /**
