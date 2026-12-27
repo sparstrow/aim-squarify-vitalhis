@@ -23,12 +23,15 @@ const rowParams = z.object({
   standingId: z.string().uuid(),
 });
 
-/** `onlyIfClear`: refuse the save, in the same transaction, when the session would have a warning (the assistant's connector). */
-const saveQuery = z.object({ onlyIfClear: z.stringbool().default(false) });
+/**
+ * For the assistant's connector. `onlyIfClear`: refuse the save, in the same transaction, when the
+ * session would have a warning. `preview`: do the save, undo it and answer `{ warnings }`.
+ */
+const saveQuery = z.object({ onlyIfClear: z.stringbool().default(false), preview: z.stringbool().default(false) });
 
-function needClear(schedule: AgreedSchedule, standingId: string) {
+function warningsOf(schedule: AgreedSchedule, standingId: string): string[] {
   const found = schedule.standing.find((s) => s.id === standingId)?.warnings.filter((w) => !isWarningNote(w)) ?? [];
-  if (found.length) throw new HttpError(409, 'has_warnings', `Not saved. ${[...new Set(found.map((w) => STANDING_WARNING_LABELS[w.kind]))].join('; ')}.`);
+  return [...new Set(found.map((w) => STANDING_WARNING_LABELS[w.kind]))];
 }
 
 type Input = z.output<typeof standingSessionInputSchema>;
@@ -164,31 +167,38 @@ export async function deleteStandingSession(tx: DbClient, req: FastifyRequest, c
 export async function standingSessionRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
 
-  app.post('/api/clients/:id/standing-sessions', { preHandler: plan }, async (req, reply) => {
-    const { id } = idParams.parse(req.params);
-    const { onlyIfClear } = saveQuery.parse(req.query);
-    const input = standingSessionInputSchema.parse(req.body);
-    const result = await withTransaction(db, async (tx) => {
-      const client = await findClient(tx, config, id, true);
-      const standingId = await createStandingSession(tx, req, client, input);
+  /** Saves with `save` (it returns the row's id) and answers the schedule, or for a preview only its warnings. */
+  const saveOne = (req: FastifyRequest, clientId: string, save: (tx: DbClient, client: AgreedClient) => Promise<string>) => {
+    const { onlyIfClear, preview } = saveQuery.parse(req.query);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, clientId, true);
+      if (preview) await tx.query('SAVEPOINT before_save');
+      const standingId = await save(tx, client);
       const schedule = await loadSchedule(tx, config, client);
-      if (onlyIfClear) needClear(schedule, standingId);
+      const warnings = warningsOf(schedule, standingId);
+      if (preview) {
+        await tx.query('ROLLBACK TO SAVEPOINT before_save');
+        await writeAudit(tx, { ...auditContext(req), action: 'client.goals_viewed', outcome: 'success', entityType: 'clients', entityId: clientId, metadata: { preview: true, warnings: warnings.length } });
+        return { warnings };
+      }
+      if (onlyIfClear && warnings.length) throw new HttpError(409, 'has_warnings', `Not saved. ${warnings.join('; ')}.`);
       return schedule;
     });
-    return reply.code(201).send(result);
+  };
+
+  app.post('/api/clients/:id/standing-sessions', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const input = standingSessionInputSchema.parse(req.body);
+    return reply.code(201).send(await saveOne(req, id, (tx, client) => createStandingSession(tx, req, client, input)));
   });
 
   /** Change a standing session. A service no longer taken, or an inactive therapist, may stay as it was. */
   app.put('/api/clients/:id/standing-sessions/:standingId', { preHandler: plan }, async (req) => {
     const { id, standingId } = rowParams.parse(req.params);
-    const { onlyIfClear } = saveQuery.parse(req.query);
     const input = standingSessionInputSchema.parse(req.body);
-    return withTransaction(db, async (tx) => {
-      const client = await findClient(tx, config, id, true);
+    return saveOne(req, id, async (tx, client) => {
       await updateStandingSession(tx, req, client, standingId, () => input);
-      const schedule = await loadSchedule(tx, config, client);
-      if (onlyIfClear) needClear(schedule, standingId);
-      return schedule;
+      return standingId;
     });
   });
 

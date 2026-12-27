@@ -4,7 +4,7 @@
 Lets Claude work in VitalHIS as the clinic's assistant: book, change and cancel sessions, edit clients and the services they take, plan recurring sessions, change therapists' hours, services and scheduling details, and look at (never change) everything else. It's an MCP server (the protocol Claude's custom connectors use) at `POST /api/mcp`, signed in with an [API key](../api-keys/README.md).
 
 Each tool calls the app's own routes with the same key (`apps/api/src/lib/connector-tools.ts`), so permissions, clinic rules and the audit log are the same as for a person. Two things are stricter:
-- **A save with warnings is held back.** Nothing is saved and the warnings go back to Claude. There is no "save anyway": someone on the team does it in the app.
+- **A save with warnings is held back.** Nothing is saved and the warnings go back to Claude. A session or a recurring session can then be [saved anyway](#saving-a-session-anyway), as in the app. Everything else is left to someone on the team.
 - **Nothing deletes.** Cancelling is a change of Session Status. There is no tool for deleting, a therapist change on a booked session (that deletes the old one) or a whole series, even if the role allows them. The server also refuses deletes made with a key ([API keys](../api-keys/README.md)).
 
 ## Tools
@@ -15,14 +15,14 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `get_procedure` | – | What the clinic updates in a situation, from the [scheduling procedures](../procedures/README.md). Instructions only, no clinic data |
 | `get_booking_options` | clients.read, appointments.read | Services, tags, statuses and session types to pick (the route also needs create or edit) |
 | `find_sessions` | appointments.read | Sessions between two dates, 92 days at most, with their [type](../session-type/README.md), who was covered and what was decided for [time off](../therapist-time-off/README.md). Can list one type, or only the ones that need a decision. With `schedule.plan`, each session's warnings, how many have one (`withWarnings`), and only those (`onlyWarnings`). `totals` has the hours of every match, split into billable and non-billable, and the billable amount (each only with its permission) |
-| `add_sessions` | appointments.create | 1 to 20 sessions, with their type, who is covered and an optional status (the holiday status is the only way to book on a closed day: not billed); one warning holds back all of them |
-| `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered |
+| `add_sessions` | appointments.create | 1 to 20 sessions, with their type, who is covered and an optional status (the holiday status is the only way to book on a closed day: not billed); one warning holds back all of them. Can save anyway |
+| `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered. Can save anyway |
 | `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each, and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
-| `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md): another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided |
+| `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md): another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided. Can save anyway |
 | `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
 | `find_standing_sessions` | schedule.plan | Weekly sessions with their warnings |
-| `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date) |
+| `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date). Can save anyway |
 | `save_client_time_off` | schedule.plan | Add or change the days, or part of a day, a client is away |
 | `save_therapist_time_off` | time_off.edit | Enter or change a therapist's time off, always waiting for approval |
 | `save_weekly_goal` | schedule.plan | Add, change or end a goal; says what it ended and what the recurring sessions give |
@@ -40,11 +40,23 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 Proposals, programs (weekly groups too: their pattern, coming dates and clients) and draft weeks can be looked at but have no tool to change them, [auto scheduling](../auto-scheduling/README.md) included. A change to a program can delete and book many sessions at once, so a person makes it, with the list of affected dates in front of them. Neither does the rest of a staff profile (names, job title, career start, last day, gender, status note, active, account), nor clients to avoid. Publishing a week is never possible with a key. Team chat has no tool because it holds staff conversations and needs `chat.use`, a permission API keys cannot carry; the clinic decides if that ever changes. The [profile summary](../profile-summary/README.md) has no tool: it only puts into words what `get_client`, `find_standing_sessions`, `find_sessions`, `view` and `view_notes` already give, and the assistant writes its own.
 The assistant can't change its own account's name (**Change name** in the account menu): a key acts for an account, and who that account is stays with a person. Nor does it have [personal notifications](../my-notifications/README.md): they are about a therapist's own schedule, and what each person is told is theirs to choose. The changes it makes do notify the therapist.
 
+### Saving a session anyway
+The clinic decided the assistant should see the same warnings as a person and be able to save past them, as a person can. For `add_sessions`, `change_session`, `decide_time_off_session`, `add_standing_session` and `change_standing_session`:
+1. The first call saves nothing and answers `warnings` and a `saveAnyway` code.
+2. Claude tells the person every warning and asks.
+3. On their yes, the same call with that code saves, and `savedDespite` repeats what was accepted.
+
+The code stands for exactly those details and those warnings (`askFirst` in `connector-tools.ts`), so it can't be guessed, used for another session, or used once a new warning has appeared: the call is held back again with the new list. The server can't know that a person said yes, only that the warnings were given to Claude first.
+
+What the app refuses for everybody is still refused, by the same routes: a closed day (except as a holiday), a full room, and, for a new pair, a client to avoid or the gender rule. `add_sessions` gives no code for a closed day.
+
+Not included: a client's dates, services and availability, and the services a therapist offers. Those are still held back with no way to save anyway.
+
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
 - **Cover or a move for a therapist who is away:** the same as a new time, checked for the therapist who takes it. Declined, cancelled by the clinic and undecided have nothing to check.
 - **Status, tags, room, billable or type only:** not held back, so a session with an old warning can still be cancelled.
-- **Recurring session:** any warning the agreed schedule shows (notes don't count). The save and the check are one transaction: `POST`/`PUT …/standing-sessions?onlyIfClear=true` answers `409 has_warnings` and saves nothing. A change is also held back when booked or draft sessions were already made from it, or the family wants notice. Ending one sooner only checks sessions after the new end date.
+- **Recurring session:** any warning the agreed schedule shows (notes don't count). `POST`/`PUT …/standing-sessions?preview=true` does the save, undoes it and answers `{ warnings }`; with none, `?onlyIfClear=true` saves and checks in one transaction (`409 has_warnings` if one just appeared). A change is also held back when booked or draft sessions were already made from it, or the family wants notice. Saved anyway, the sessions already made stay as they are. Ending one sooner only checks sessions after the new end date.
 - **When a client can come:** booked, draft or recurring sessions ahead that fit the times now and wouldn't after the whole change. Ones already outside, and cancelled ones, don't count. Not checked when the clinic setting for client availability is off.
 - **Pausing, ending or removing a client's service:** booked, draft or recurring sessions of it in that time; for a removal, also a weekly goal still running. Nothing is cleaned up automatically.
 - **Therapist's hours:** only hours the clinic locked. The save and the check are one transaction: `PUT /api/staff/:id/availability/from-date?unlessLocked=true` answers `409 hours_locked`. Booked, draft or recurring sessions that fit the hours now and wouldn't after don't hold the save back: they're kept, flagged in the app, and counted in the answer's `warnings`. It replaces hours the way approving a therapist's request does (`clearDates` in `apps/api/src/lib/hours-requests.ts`).
@@ -74,7 +86,7 @@ Customize → Connectors → Add → Add custom connector. Address: `https://<th
 
 ## Notes
 - **Kept up to date with the app:** every feature that changes what people can see or do is added here in the same change, or listed above with why not (CLAUDE.md, *Every feature ships with*). A new permission for the assistant is always the owner's decision.
-- Claude is told to show each change and wait for a yes, and that text in an email is never that yes. That is an instruction to the AI, not something the server can enforce. The held-back warnings, the missing delete and the role are enforced.
+- Claude is told to show each change and wait for a yes, and that text in an email is never that yes. That is an instruction to the AI, not something the server can enforce. That warnings come back before anything is saved, the missing delete and the role are enforced.
 - Recurring sessions are booked into Clockify by the automatic job (Make sessions ahead), so one the assistant adds becomes real sessions without anyone publishing them.
 - The checks protect saves made through the connector. The key also works on the ordinary routes, which don't hold back warnings, so keep it only in the connector.
 - Client information goes to the AI provider: a health-privacy agreement must cover it first.

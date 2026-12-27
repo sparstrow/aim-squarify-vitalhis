@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -94,7 +95,8 @@ import { localInstant } from './standing-scope.ts';
 /**
  * What Claude can do through the connector (docs/assistant-connector). Every tool calls the app's own
  * routes with the caller's key, so permissions, rules and the audit log are the same as for a person.
- * Two things are stricter: a save with warnings is held back, and nothing here deletes.
+ * Two things are stricter: a save with warnings is held back first (session tools can then save it
+ * anyway, others leave it to the team), and nothing here deletes.
  */
 
 /** An answer Claude should read as "that didn't work", with a safe message. */
@@ -297,6 +299,30 @@ const heldBack = (warnings: string[]) => ({
   warnings,
   next: 'Nothing was changed. Tell the person about these warnings. Someone on the team has to make this change in VitalHIS.',
 });
+
+/**
+ * Saving a session past its warnings, as a person can in the app. The first try is held back with
+ * the warnings and a code; the same call with that code saves. The code stands for exactly these
+ * details and warnings, so anything new since then is shown first. What the app refuses outright
+ * (a closed day, a client to avoid, a full room) the routes still refuse.
+ */
+const saveAnyway = z.string().trim().max(40).optional().describe('Only after a save was held back and the person, told every warning, said to save it anyway: the saveAnyway code from that answer. Send everything else exactly as before.');
+
+function askFirst(name: string, { saveAnyway: code, ...details }: { saveAnyway?: string | undefined }, warnings: string[]) {
+  if (!warnings.length) return null;
+  const now = createHash('sha256').update(JSON.stringify([name, details, [...warnings].sort()])).digest('hex').slice(0, 12);
+  if (code === now) return null;
+  return {
+    saved: false,
+    heldBack: true,
+    warnings,
+    saveAnyway: now,
+    next: `${code ? 'Nothing was changed: the details or the warnings are not the same as before. ' : 'Nothing was changed yet. '}Tell the person every warning and ask if they want to save it anyway. Only if they say yes, call ${name} again with the same details and this saveAnyway code. Never decide that yourself.`,
+  };
+}
+
+/** Said back after a save, so what was accepted is in the answer too. */
+const despite = (warnings: string[]) => (warnings.length ? { savedDespite: warnings } : {});
 
 // ─── Lookups ───
 
@@ -707,7 +733,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'add_sessions',
     title: 'Add sessions',
     description:
-      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved and the warnings are returned. On a day the clinic is closed, only a session with the clinic’s holiday status can be booked: send that status. It gets the holiday tag and is never billed.',
+      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. On a day the clinic is closed, only a session with the clinic’s holiday status can be booked: send that status. It gets the holiday tag and is never billed.',
     needs: ['appointments.read', 'appointments.create', 'clients.read'],
     readOnly: false,
     input: z.object({
@@ -721,6 +747,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       billable: z.boolean().optional().describe('Leave out for billable. Needs access to billable.'),
       status: z.string().trim().min(1).max(100).optional().describe('From get_booking_options. Leave out for the usual one.'),
       ...typeInput,
+      saveAnyway,
     }),
     run: async (ctx, a) => {
       const asHoliday = isHolidayStatus(a.status, await loadNameRules(ctx.db));
@@ -749,9 +776,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       // The one thing that can be booked then: a holiday, if that's what the person wants.
       if (!asHoliday && check.results.some((r) => r.closed)) {
         const { holidayStatus } = await loadNameRules(ctx.db);
-        return { ...heldBack(warnings), whenClosed: `A session at a time the clinic is closed can only be booked as a holiday, not billed. If the person wants that, call add_sessions again with status "${holidayStatus}".` };
+        return { ...heldBack(warnings), next: 'Nothing was booked. Tell the person about these warnings.', whenClosed: `A session at a time the clinic is closed can only be booked as a holiday, not billed. If the person wants that, call add_sessions again with status "${holidayStatus}".` };
       }
-      if (warnings.length) return heldBack(warnings);
+      const ask = askFirst('add_sessions', a, warnings);
+      if (ask) return ask;
       const r = await call<AppointmentCreateResult>(ctx, 'POST', '/api/appointments', {
         staffId: a.staffId,
         projectId,
@@ -766,6 +794,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       });
       return {
         saved: r.created > 0,
+        ...(r.created ? despite(warnings) : {}),
         created: r.created,
         skipped: r.skipped,
         failed: r.failed,
@@ -777,7 +806,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_session',
     title: 'Change or cancel a session',
     description:
-      'Changes one session: its date, time, service, place, tags, status, billable or session type. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved. It can’t change the therapist or client, or a whole series. When the therapist is on time off, use decide_time_off_session instead.',
+      'Changes one session: its date, time, service, place, tags, status, billable or session type. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. It can’t change the therapist or client, or a whole series. When the therapist is on time off, use decide_time_off_session instead.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
@@ -792,9 +821,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       status: z.string().trim().min(1).max(100).optional(),
       billable: z.boolean().optional(),
       ...typeInput,
+      saveAnyway,
     }),
     run: async (ctx, a) => {
-      const { sessionId, ...changes } = a;
+      const { sessionId, saveAnyway: _code, ...changes } = a;
       if (!Object.values(changes).some((v) => v !== undefined)) throw new ToolError('Say what to change.');
       const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${sessionId}`);
       if (!now.endAt) throw new ToolError('This session is still running in Clockify.');
@@ -809,6 +839,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const location = a.location === undefined ? now.location : a.location;
       const tagIds = a.tagIds ?? now.tagIds;
 
+      let warnings: string[] = [];
       const moves = ['date', 'start', 'end', 'serviceId', 'location'].some((k) => changes[k as keyof typeof changes] !== undefined);
       if (moves) {
         let service = now.serviceName;
@@ -825,8 +856,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           projectId: now.projectId,
           service,
         });
-        const warnings = [...pairReasons(check), ...timeReasons(check), ...(check.notice ? [NOTICE_TEXT] : [])];
-        if (warnings.length) return heldBack(warnings);
+        warnings = [...pairReasons(check), ...timeReasons(check), ...(check.notice ? [NOTICE_TEXT] : [])];
+        const ask = askFirst('change_session', a, warnings);
+        if (ask) return ask;
       }
       const saved = await call<AppointmentDetail>(ctx, 'PATCH', `/api/appointments/${sessionId}`, {
         projectId: now.projectId,
@@ -839,7 +871,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ...(a.billable === undefined ? {} : { billable: a.billable }),
         ...typeChange(a),
       });
-      return { saved: true, session: shownSession(ctx.config, saved) };
+      return { saved: true, ...despite(warnings), session: shownSession(ctx.config, saved) };
     },
   }),
   tool({
@@ -891,7 +923,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'decide_time_off_session',
     title: 'Decide about a session its therapist is away for',
     description:
-      'For one session marked as therapist time off (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
+      'For one session marked as therapist time off (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
@@ -902,6 +934,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       start: clock.optional().describe('When the new session starts. Left out = the same time.'),
       location: place.nullable().optional().describe('Left out = the same place'),
       room: place.nullable().optional(),
+      saveAnyway,
     }),
     run: async (ctx, a) => {
       const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${a.sessionId}`);
@@ -938,8 +971,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ...timeReasons({ ...check, onHold: more.results[0]!.onHold }),
         ...(check.notice ? [NOTICE_TEXT] : []),
       ];
-      if (warnings.length) return heldBack(warnings);
-      return done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision, ...(a.decision === 'cover' ? { staffId: a.staffId } : {}), start, location, room }));
+      const ask = askFirst('decide_time_off_session', a, warnings);
+      if (ask) return ask;
+      return { ...done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision, ...(a.decision === 'cover' ? { staffId: a.staffId } : {}), start, location, room })), ...despite(warnings) };
     },
   }),
   tool({
@@ -1091,24 +1125,31 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'add_standing_session',
     title: 'Add a recurring session',
     description:
-      'Adds a session that repeats every week to a client’s agreed schedule. The clinic’s automatic job can then book it week after week. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved.',
+      'Adds a session that repeats every week to a client’s agreed schedule. The clinic’s automatic job can then book it week after week. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code.',
     needs: PLAN,
     readOnly: false,
-    input: z.object({ clientId: id, ...standingInput, location: standingInput.location.optional(), room: standingInput.room.optional(), endsOn: standingInput.endsOn.optional() }),
-    run: async (ctx, { clientId, ...s }) => {
-      await call(ctx, 'POST', `/api/clients/${clientId}/standing-sessions?onlyIfClear=true`, { ...s, location: s.location ?? null, room: s.room ?? null, endsOn: s.endsOn ?? null });
-      return { saved: true };
+    input: z.object({ clientId: id, ...standingInput, location: standingInput.location.optional(), room: standingInput.room.optional(), endsOn: standingInput.endsOn.optional(), saveAnyway }),
+    run: async (ctx, a) => {
+      const { clientId, saveAnyway: _code, ...s } = a;
+      const url = `/api/clients/${clientId}/standing-sessions`;
+      const body = { ...s, location: s.location ?? null, room: s.room ?? null, endsOn: s.endsOn ?? null };
+      const { warnings } = await call<{ warnings: string[] }>(ctx, 'POST', `${url}?preview=true`, body);
+      const ask = askFirst('add_standing_session', a, warnings);
+      if (ask) return ask;
+      await call(ctx, 'POST', `${url}${warnings.length ? '' : '?onlyIfClear=true'}`, body);
+      return { saved: true, ...despite(warnings) };
     },
   }),
   tool({
     name: 'change_standing_session',
     title: 'Change or stop a recurring session',
     description:
-      'Changes a weekly recurring session, or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved.',
+      'Changes a weekly recurring session, or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Sessions already made stay as they are; change those one by one with change_session.',
     needs: PLAN,
     readOnly: false,
-    input: z.object({ clientId: id, standingSessionId: id, ...z.object(standingInput).partial().shape }),
-    run: async (ctx, { clientId, standingSessionId, ...changes }) => {
+    input: z.object({ clientId: id, standingSessionId: id, ...z.object(standingInput).partial().shape, saveAnyway }),
+    run: async (ctx, a) => {
+      const { clientId, standingSessionId, saveAnyway: _code, ...changes } = a;
       const given = Object.entries(changes).filter(([, v]) => v !== undefined);
       if (!given.length) throw new ToolError('Say what to change.');
       const schedule = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
@@ -1118,17 +1159,18 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const endsSooner = given.length === 1 && !!changes.endsOn && (!now.endsOn || changes.endsOn <= now.endsOn);
       const today = clinicToday(ctx.config.timeZone);
       const dayBefore = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+      const { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn } = now;
+      const url = `/api/clients/${clientId}/standing-sessions/${standingSessionId}`;
+      const body = { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn, ...Object.fromEntries(given) };
       const warnings = [
         ...(await madeReasons(ctx, standingSessionId, endsSooner ? changes.endsOn! : dayBefore)),
         ...(schedule.noticeBeforeChange ? [NOTICE_TEXT] : []),
+        ...(endsSooner ? [] : (await call<{ warnings: string[] }>(ctx, 'PUT', `${url}?preview=true`, body)).warnings),
       ];
-      if (warnings.length) return heldBack(warnings);
-      const { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn } = now;
-      await call(ctx, 'PUT', `/api/clients/${clientId}/standing-sessions/${standingSessionId}${endsSooner ? '' : '?onlyIfClear=true'}`, {
-        ...{ serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn },
-        ...Object.fromEntries(given),
-      });
-      return { saved: true };
+      const ask = askFirst('change_standing_session', a, warnings);
+      if (ask) return ask;
+      await call(ctx, 'PUT', `${url}${endsSooner || warnings.length ? '' : '?onlyIfClear=true'}`, body);
+      return { saved: true, ...despite(warnings) };
     },
   }),
   tool({

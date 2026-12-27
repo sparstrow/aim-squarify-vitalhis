@@ -518,6 +518,20 @@ describe('through the assistant’s connector', () => {
     expect((await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).error).toMatch(/already has this session/);
   });
 
+  it('books a cover past its warnings once the person said so', async () => {
+    const { id } = await marked();
+    await book(W, '13:00', {}, 'Ben', 'p2');
+    const cover = { sessionId: id, decision: 'cover', staffId: staff.Ben, start: '13:00' };
+    const held = await use('decide_time_off_session', cover);
+    expect(held).toMatchObject({ saved: false, warnings: expect.arrayContaining(['The therapist already has a session then']) });
+    expect((await state(id))!.state).toBe('undecided');
+    expect(await use('decide_time_off_session', { ...cover, saveAnyway: held.saveAnyway })).toMatchObject({
+      saved: true,
+      savedDespite: held.warnings,
+      session: { therapistTimeOff: { decision: 'covered', newSession: { therapist: 'Ben', start: '13:00' } } },
+    });
+  });
+
   it('moves one to another day, or notes that the family declined and takes it back', async () => {
     const { id } = await marked();
     expect((await use('decide_time_off_session', { sessionId: id, decision: 'move' })).error).toMatch(/another day or time/);
