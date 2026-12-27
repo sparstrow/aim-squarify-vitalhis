@@ -2760,6 +2760,7 @@ export const GUIDES: Guide[] = [
     summary:
       'VitalHIS tells therapists when their own sessions, time off or weekly hours change: in the bell at the top, on the Notifications page and as an alert on their phone. Each person chooses what they hear about.',
     who: 'Therapists, and anyone else whose account is linked to a staff member. Everyone can choose whether Team chat alerts their phone.',
+    needs: 'everyone',
     steps: [
       {
         text: 'A red number on the bell means something changed. Click the bell to see what is new. The X marks one as read.',
