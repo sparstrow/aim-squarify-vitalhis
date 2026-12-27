@@ -50,6 +50,7 @@ import { clinicSettingsRoutes } from './routes/clinic-settings.ts';
 import { exclusionRoutes } from './routes/exclusions.ts';
 import { genderRuleRoutes } from './routes/gender-rule.ts';
 import { slotFinderRoutes } from './routes/slot-finder.ts';
+import { therapistPickerRoutes } from './routes/therapist-picker.ts';
 import { coverRoutes } from './routes/cover.ts';
 import { clientAvailabilityRoutes } from './routes/client-availability.ts';
 import { scheduleProposalRoutes } from './routes/schedule-proposals.ts';
@@ -200,6 +201,7 @@ export async function buildApp({
   await app.register(exclusionRoutes, { config, db });
   await app.register(genderRuleRoutes, { config, db });
   await app.register(slotFinderRoutes, { config, db });
+  await app.register(therapistPickerRoutes, { config, db });
   await app.register(coverRoutes, { config, db });
   await app.register(clientAvailabilityRoutes, { config, db });
   await app.register(scheduleProposalRoutes, { config, db });

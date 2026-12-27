@@ -69,6 +69,7 @@ import { api } from '@/lib/api';
 import { toInputDate } from '@/lib/date-ranges';
 import { cn } from '@/lib/utils';
 import { SessionStatusBadge } from '@/components/session-status';
+import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { useCan } from '@/lib/session';
 
@@ -887,6 +888,8 @@ export function DraftSessionForm({
   const newTime = !!source && (date !== source.date || start !== source.start || minutes !== source.minutes);
   // A copy still on top of its original: it would be the same session twice.
   const notMoved = copy && !!source && date === source.date && start === source.start && staffId === source.staffId;
+  const times = pickerTimes([begin], minutes);
+  const pickerSlot = times && { ...times, clientId: clientId || null, serviceId: serviceId || null, location: location.trim() || null, ...(s ? { draftId: s.id } : {}) };
   const current = JSON.stringify({ ...fields, scope });
   const untouched = useMemo(
     () => source && JSON.stringify({ serviceId: source.serviceId, staffId: source.staffId, date: source.date, start: source.start, minutes: source.minutes, location: source.location, room: source.room, scope: 'week' }),
@@ -1030,27 +1033,37 @@ export function DraftSessionForm({
                 <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
                 {source && <OpenStaffProfile staffId={staffId} name={staff.find((x) => x.id === staffId)?.name ?? 'therapist'} />}
               </span>
-              <Combobox
-                id={`${ids}-staff`}
+              <TherapistPicker
+                slot={pickerSlot}
                 value={staffId}
-                narrow={narrowToService(staff, [serviceId], date)}
-                options={staff
-                  .filter((x) => x.bookingStatus !== 'not_bookable')
-                  .map((x) => ({
-                    ...x,
-                    disabled: avoid.has(x.id),
-                    note: avoid.get(x.id) ?? (x.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined),
-                  }))}
-                groups={[
-                  {
-                    heading: 'Not taking sessions',
-                    options: notBookable.map((x) => ({ ...x, disabled: avoid.has(x.id), note: avoid.get(x.id) ?? 'not taking sessions' })),
-                  },
-                ]}
-                placeholder="Pick a therapist"
-                searchPlaceholder="Search therapists…"
-                onChange={setStaffId}
-              />
+                currentStaffId={s?.staffId}
+                about={[source?.clientName ?? clients.find((c) => c.id === clientId)?.name, services.find((x) => x.id === serviceId)?.name]}
+                canPick={(id) => staff.some((x) => x.id === id) && !avoid.has(id)}
+                watch={!s || newTime || staffId !== s.staffId}
+                onPick={setStaffId}
+              >
+                <Combobox
+                  id={`${ids}-staff`}
+                  value={staffId}
+                  narrow={narrowToService(staff, [serviceId], date)}
+                  options={staff
+                    .filter((x) => x.bookingStatus !== 'not_bookable')
+                    .map((x) => ({
+                      ...x,
+                      disabled: avoid.has(x.id),
+                      note: avoid.get(x.id) ?? (x.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined),
+                    }))}
+                  groups={[
+                    {
+                      heading: 'Not taking sessions',
+                      options: notBookable.map((x) => ({ ...x, disabled: avoid.has(x.id), note: avoid.get(x.id) ?? 'not taking sessions' })),
+                    },
+                  ]}
+                  placeholder="Pick a therapist"
+                  searchPlaceholder="Search therapists…"
+                  onChange={setStaffId}
+                />
+              </TherapistPicker>
               {avoid.has(staffId) && (
                 <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                   <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />

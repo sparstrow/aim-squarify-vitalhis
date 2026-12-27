@@ -52,6 +52,7 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 
 /**
  * Standing weekly sessions (scheduling assistant step 3): how a client's agreed schedule is normally
@@ -366,6 +367,12 @@ export function StandingForm({
   const moving =
     !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || minutes !== standing.minutes);
 
+  // Who can take it is checked over the coming weeks, like a proposed schedule.
+  const checkWeeks = useClinicSettings().data?.proposalCheckWeeks ?? 1;
+  const weeks = first ? Array.from({ length: checkWeeks }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7 * i, first.getHours(), first.getMinutes())) : [];
+  const times = pickerTimes(weeks.filter((d, i) => i === 0 || !endsOn || format(d, 'yyyy-MM-dd') <= endsOn), minutes);
+  const pickerSlot = times && { ...times, clientId, serviceId: serviceId || null, location: location.trim() || null, ...(standing ? { standingId: standing.id } : {}) };
+
   const canTouchMade = useCanTouchMade('update');
   const madePrompt = useMadePrompt(onDone);
   const save = useMutation({
@@ -435,27 +442,37 @@ export function StandingForm({
             <Label htmlFor={`${ids}-staff`}>Therapist</Label>
             <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
           </span>
-          <Combobox
-            id={`${ids}-staff`}
+          <TherapistPicker
+            slot={pickerSlot}
             value={staffId}
-            narrow={narrowToService(staff, [serviceId], onDay)}
-            options={staff
-              .filter((s) => s.bookingStatus !== 'not_bookable')
-              .map((s) => ({
-                ...s,
-                disabled: avoid.has(s.id),
-                note: avoid.get(s.id) ?? (s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined),
-              }))}
-            groups={[
-              {
-                heading: 'Not taking sessions',
-                options: notBookable.map((s) => ({ ...s, disabled: avoid.has(s.id), note: avoid.get(s.id) ?? 'not taking sessions' })),
-              },
-            ]}
-            placeholder="Pick a therapist"
-            searchPlaceholder="Search therapists…"
-            onChange={setStaffId}
-          />
+            currentStaffId={standing?.staffId}
+            about={['Every week', services.find((x) => x.id === serviceId)?.name]}
+            canPick={(id) => staff.some((x) => x.id === id) && !avoid.has(id)}
+            watch={!standing || moving}
+            onPick={setStaffId}
+          >
+            <Combobox
+              id={`${ids}-staff`}
+              value={staffId}
+              narrow={narrowToService(staff, [serviceId], onDay)}
+              options={staff
+                .filter((s) => s.bookingStatus !== 'not_bookable')
+                .map((s) => ({
+                  ...s,
+                  disabled: avoid.has(s.id),
+                  note: avoid.get(s.id) ?? (s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined),
+                }))}
+              groups={[
+                {
+                  heading: 'Not taking sessions',
+                  options: notBookable.map((s) => ({ ...s, disabled: avoid.has(s.id), note: avoid.get(s.id) ?? 'not taking sessions' })),
+                },
+              ]}
+              placeholder="Pick a therapist"
+              searchPlaceholder="Search therapists…"
+              onChange={setStaffId}
+            />
+          </TherapistPicker>
         </div>
 
         <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
