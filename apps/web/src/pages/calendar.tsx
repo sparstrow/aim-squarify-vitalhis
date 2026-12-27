@@ -28,7 +28,7 @@ import { formatHours } from '@/lib/format';
 import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCan, useCanAny, useOwnSessionsOnly } from '@/lib/session';
-import { RecurringWeek } from '@/components/schedule/person-recurring';
+import { ClinicRecurring, RecurringWeek, ShowingSelect } from '@/components/schedule/person-recurring';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { useMedia, usePhone } from '@/lib/use-media';
@@ -164,26 +164,6 @@ function ViewSwitch({ view, onChange }: { view: ScheduleView; onChange: (v: Sche
   );
 }
 
-/** A profile's Schedule tab, with schedule.plan: what is booked, or their usual week. */
-function ShowingSelect({ recurring, onChange }: { recurring: boolean; onChange: (recurring: boolean) => void }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <Select value={recurring ? 'recurring' : 'booked'} onValueChange={(v) => onChange(v === 'recurring')}>
-        <SelectTrigger size="sm" className="h-8 text-xs" aria-label="What the calendar shows">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="booked">Booked sessions</SelectItem>
-          <SelectItem value="recurring">Recurring sessions</SelectItem>
-        </SelectContent>
-      </Select>
-      <HelpTarget help={CALENDAR_HELP.showing} label="what the calendar shows">
-        {null}
-      </HelpTarget>
-    </span>
-  );
-}
-
 /** Grey blocks while the first range loads. */
 function ScheduleSkeleton() {
   return (
@@ -258,7 +238,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
   const draftsToCalendar = useDraftsToCalendar();
   const canDraft = canPlan && single && !own;
-  const recurring = canDraft && showRecurring;
+  // Their usual week: a profile's, one's own, or everyone's.
+  const canRecurring = own || canPlan;
+  const recurring = canRecurring && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
@@ -331,13 +313,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   if (!allowed) return <NoAccess />;
 
   if (recurring) {
-    return (
-      <RecurringWeek
-        person={staffId ? { staffId } : { clientId: clientId! }}
-        disciplines={disciplines}
-        head={<ShowingSelect recurring onChange={setShowRecurring} />}
-      />
-    );
+    const head = <ShowingSelect recurring onChange={setShowRecurring} />;
+    if (!single) return <ClinicRecurring by="staff" head={head} />;
+    return <RecurringWeek person={own ? { own: true } : staffId ? { staffId } : { clientId: clientId! }} head={head} />;
   }
 
   const closed = data?.closed ?? [];
@@ -470,7 +448,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
           searchRef={searchRef}
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
-            {canDraft && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
+            {canRecurring && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
             <FilterPopover data={data} filters={filters} onChange={setFilters} own={own} />
             {canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
             <ViewSwitch view={view} onChange={setView} />

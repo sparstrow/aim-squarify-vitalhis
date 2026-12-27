@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import {
   EXPORT_MAX_ROWS,
   STANDING_WARNING_LABELS,
+  can,
   countFilterConditions,
   filterFieldNames,
   standingBulkDeleteSchema,
@@ -38,7 +39,8 @@ import { deleteStandingSession, updateStandingSession } from './standing-session
 /**
  * The Standing sessions page: every client's standing weekly sessions, checked, filtered, grouped and
  * paged, their Excel export, and bulk changes. Adding and editing one uses the per-client routes.
- * PHI: `schedule.plan` on every route, every read and write audited with ids and counts only.
+ * PHI: `schedule.plan` on every route, every read and write audited with ids and counts only. A therapist
+ * (`appointments.read_own`) may list their own, without the warnings: those are for whoever plans.
  *
  * A clinic has a few hundred standing sessions, so each request checks them all (the To check tab
  * needs that) and pages the result here.
@@ -252,9 +254,17 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
     metadata: Record<string, unknown>,
   ) => writeAudit(db, { ...auditContext(req), action, outcome: 'success', entityType: 'standing_sessions', metadata });
 
-  app.post('/api/standing-sessions/query', { preHandler: plan }, async (req) => {
+  app.post('/api/standing-sessions/query', { preHandler: requirePermission(db, ['schedule.plan', 'appointments.read_own']) }, async (req) => {
     const q = standingQuerySchema.parse(req.body);
-    const all = await loadAll(db, config);
+    let all = await loadAll(db, config);
+    let own: StandingListResponse['own'];
+    if (!can(req.auth!.user.permissions, 'schedule.plan')) {
+      const { rows: mine } = await db.query<{ id: string }>(`SELECT id FROM staff WHERE user_id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`, [req.auth!.user.id, config.clockify.workspaceIds]);
+      const ids = new Set(mine.map((s) => s.id));
+      all = new Map([...all].filter(([, s]) => ids.has(s.staffId)).map(([id, s]) => [id, { ...s, warnings: [] }]));
+      own = { linkedStaff: ids.size };
+    }
+    const { rows: disciplines } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`);
     const matches = await match(db, config, q, all);
     const rows = matches.filter((s) => inTab(s, q.tab));
     const inOpenTab = [...all.values()].filter((s) => inTab(s, q.tab));
@@ -274,7 +284,7 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
     }
 
     const page = rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
-    await audit(req, 'standing_sessions.viewed', { count: page.length, page: q.page, ...queryMetadata(q) });
+    await audit(req, 'standing_sessions.viewed', { count: page.length, page: q.page, ...queryMetadata(q), ...(own ? { own: true } : {}) });
     const count = (tab: StandingTab) => matches.filter((s) => inTab(s, tab)).length;
     const body: StandingListResponse = {
       rows: page,
@@ -283,6 +293,8 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
       summary: { count: rows.length, minutes: rows.reduce((sum, s) => sum + s.minutes, 0), withWarnings: rows.filter(needsCheck).length },
       tabCounts: { current: count('current'), to_check: count('to_check'), ended: count('ended'), all: matches.length },
       ...(groups ? { groups } : {}),
+      disciplines,
+      ...(own ? { own } : {}),
       facets: {
         client: buckets(inOpenTab.map((s) => s.clientName)),
         service: buckets(inOpenTab.map((s) => s.serviceName)),

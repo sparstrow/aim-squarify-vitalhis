@@ -2,6 +2,10 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for the scheduling assistant (agreed schedule, goals, standing sessions). */
 export const SCHEDULE_HELP = {
+  recurringLayout: {
+    title: 'List or Calendar',
+    body: 'The same recurring sessions as a list, or as a usual week with a column for each weekday. It has no dates: it’s what every week should look like. Click a session for its details.',
+  },
   personRecurring: {
     title: 'Their usual week',
     body: 'The recurring sessions that still have a date to come, and what they add up to in a week. Ones that start later are counted apart. Click one to see it, change it or remove it.',

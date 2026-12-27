@@ -32,6 +32,7 @@ import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
+import { ClinicRecurring, ShowingSelect } from '@/components/schedule/person-recurring';
 import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';
 
@@ -217,6 +218,7 @@ function StaffViewSkeleton({ mode }: { mode: StaffMode }) {
 
 /** Staff view (`/calendar/staff`): per-therapist Week matrix and Day resource columns. */
 export function StaffViewPage() {
+  const [showRecurring, setShowRecurring] = useState(false);
   const draftsToCalendar = useDraftsToCalendar();
   const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const canOpenStaff = useCan('staff.read');
@@ -468,6 +470,14 @@ export function StaffViewPage() {
   );
 
   if (!canRead) return <NoAccess />;
+  if (canPlan && showRecurring) {
+    return (
+      <>
+        <CalendarHeader description="Each therapist’s usual week, from the recurring sessions. Click one for details." />
+        <ClinicRecurring by="staff" head={<ShowingSelect recurring onChange={setShowRecurring} />} />
+      </>
+    );
+  }
 
   const heading = mode === 'week' ? weekHeadingFmt.formatRange(days[0]!, days[6]!) : dayHeadingFmt.format(date);
   const rangeLabel = mode === 'week' ? 'this week' : 'this day';
@@ -498,6 +508,7 @@ export function StaffViewPage() {
           searchPlaceholder="Search staff"
           searchRef={searchRef}
         >
+          {canPlan && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
           <PhoneMore label="Options">
             <div className="flex items-center gap-2 pr-1">
               <Switch

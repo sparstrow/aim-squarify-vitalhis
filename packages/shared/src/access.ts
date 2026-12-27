@@ -40,6 +40,11 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     },
   },
   {
+    key: 'help',
+    label: 'Procedures & guides',
+    ops: { read: { label: 'See the scheduling procedures or the Knowledge center', any: ['procedures.read', 'knowledge.read'] } },
+  },
+  {
     key: 'services',
     label: 'Services & disciplines',
     ops: {
