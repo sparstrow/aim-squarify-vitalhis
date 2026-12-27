@@ -196,7 +196,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
               ...(a.billable === null ? {} : { billable: a.billable }),
               ...(a.type ? { type: SESSION_TYPE_LABELS[a.type] } : {}),
               ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
-              ...(a.timeOff ? { therapistIsOff: a.timeOff.state } : {}),
+              ...(a.timeOff ? { [a.timeOff.therapistCancelled ? 'therapistCancelled' : 'therapistIsOff']: a.timeOff.state } : {}),
               ...(a.assistantMissing ? { needsAnAssistant: true } : {}),
               tags: a.tags,
               ...(money && a.amountCents !== null ? { amount: a.amountCents / 100 } : {}),

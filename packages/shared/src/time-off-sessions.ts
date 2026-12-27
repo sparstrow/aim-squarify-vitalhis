@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 /**
  * A session during its therapist's time off stays on the calendar with the Session Status
- * "Therapist time off" (name rule `therapistOffStatus`), and shows what was decided for it.
+ * "Therapist time off" (name rule `therapistOffStatus`), and shows what was decided for it. So does one its
+ * therapist cancelled (`therapistCancelStatuses`), unless it stood in for another session: then that one asks.
  *
  * - `undecided`: marked, nothing decided yet (or the cover fell through on the clinic's side);
  * - `covered`: another therapist has it, at the same or another time (`by`);
@@ -22,6 +23,8 @@ export const timeOffSessionSchema = z.object({
   by: z.object({ id: z.string().uuid(), staffName: z.string(), startAt: z.string(), endAt: z.string(), sameTime: z.boolean() }).optional(),
   /** Undecided again: the session in its place was cancelled by its therapist, or deleted. */
   fellThrough: z.boolean().optional(),
+  /** Its therapist cancelled this one (name rule `therapistCancelStatuses`), rather than being marked as on time off. */
+  therapistCancelled: z.literal(true).optional(),
 });
 export type TimeOffSession = z.infer<typeof timeOffSessionSchema>;
 

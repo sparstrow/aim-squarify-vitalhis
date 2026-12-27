@@ -120,6 +120,19 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         question: 'Who can take each session?',
         branches: [
           {
+            when: 'They only cancel one session',
+            therapist: [
+              'Not away otherwise? No time off is needed. They stay free for other sessions then.',
+            ],
+            schedule: [
+              'Set that session’s **Status** to **Therapist Cancellation** and save.',
+              'Click **Decide** in the session’s details.',
+            ],
+            tile: { text: 'Needs a decision', tone: 'waiting' },
+            app: 'The same choices as time off: cover, another day, the family doesn’t want cover, or the clinic cancelled it.',
+            next: 'decide',
+          },
+          {
             when: 'Someone is free',
             schedule: [
               'Pick from **Can take it**. The best match is first.',
@@ -152,7 +165,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         id: 'decide',
         label: 'Decide each session',
         title: 'Decide what happens to each session while they’re away',
-        who: 'Anyone who can edit and book appointments. Do this for every amber dashed tile.',
+        who: 'Anyone who can edit and book appointments. Do this for every amber dashed tile: the therapist is on time off, or cancelled the session.',
         guides: ['therapist-time-off'],
         first: {
           title: 'First, ask the family',
@@ -1036,7 +1049,7 @@ export type ProcedureWarningKind = DraftWarning['kind'] | StandingWarning['kind'
 
 /** What each warning means and the procedure that fixes it. `says` is the app's own text, with … where it fills something in. */
 export const PROCEDURE_WARNINGS = [
-  { kinds: ['time_off_undecided'], says: ['Therapist time off: decide who covers it'], means: 'Their therapist is away and nobody has decided yet.', go: 'decide' },
+  { kinds: ['time_off_undecided'], says: ['Therapist time off: decide who covers it', 'Therapist cancelled: decide who covers it'], means: 'Their therapist is away or cancelled, and nobody has decided yet.', go: 'decide' },
   { kinds: ['time_off'], says: ['On time off', 'Time off requested for this day'], means: 'The therapist is away, or has asked to be. Approve or decline a request first.', go: 'time-off' },
   { kinds: ['not_time_off'], says: ['Marked as therapist time off, but they aren’t away then'], means: 'The status was copied with a week in Clockify, or the time off was removed. Set the usual status back.', go: 'cover-changes' },
   { kinds: ['coverage_again'], says: ['Coverage again at the same time as last week'], means: 'The same cover two weeks running. Give it back to the usual therapist, unless the cover carries on.', go: 'regular' },

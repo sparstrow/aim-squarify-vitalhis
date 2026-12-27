@@ -66,7 +66,7 @@ import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { createStandingScope } from './standing-scope.ts';
 import { markOff, timeOffSessionRoutes } from './time-off-sessions.ts';
-import { loadTimeOffInfo, saveTimeOffDecision } from '../lib/time-off-sessions.ts';
+import { isTherapistOut, loadTimeOffInfo, saveTimeOffDecision } from '../lib/time-off-sessions.ts';
 import { deleteSession, rawTags, readFreshEntry, safeClockifyError, sameSet } from '../lib/clockify-entry.ts';
 import { linkBooked, seriesKinds } from '../lib/booked-series.ts';
 import { sessionPeople } from '../lib/session-people.ts';
@@ -601,8 +601,8 @@ export async function appointmentEditRoutes(
         ],
       );
       if (covers !== covered) await saveCoverage(tx, row.id, covers, req.auth!.user.id);
-      // Not their time off any more: nothing left to decide.
-      if (isTherapistOff(row.session_status, rules) && !isTherapistOff(t.status, rules)) await saveTimeOffDecision(tx, row.id, null, req.auth!.user.id);
+      // Their therapist has it again: nothing left to decide.
+      if (isTherapistOut(row.session_status, rules) && !isTherapistOut(t.status, rules)) await saveTimeOffDecision(tx, row.id, null, req.auth!.user.id);
       await writeAudit(tx, audit('success', { changed: covers !== covered ? [...changed, 'coveringFor'] : changed }));
       // Another client or service has another price: ours until the sync brings Clockify's.
       const repriced = t.projectId !== row.clockify_project_id || t.taskId !== row.clockify_task_id || (t.billable && rate === null);
@@ -627,12 +627,13 @@ export async function appointmentEditRoutes(
     // A therapist's time off is never billed, with or without the cancellation policy; taking it back restores the billing.
     if (statusChanged && row.end_at && baseTarget.billable === row.billable && baseTarget.taskId === row.clockify_task_id && baseTarget.projectId === row.clockify_project_id) {
       if (isTherapistOff(baseTarget.status, settings.nameRules)) {
-        const { target, undo } = markOff(row, baseTarget.status!);
+        const { target, undo } = markOff(row, baseTarget.status!, settings.nameRules);
         return applyEdit(req, row, { ...baseTarget, taskId: target.taskId, billable: false }, settings.nameRules, { ...extra, policy: 'not_billed' }, undo, closedDays);
       }
-      // Marked by the app (time off of the therapist or the client, or a holiday), and going ahead after all.
+      // Marked by the app (time off of the therapist or the client, a holiday, or decided after the therapist cancelled), and going ahead after all.
       const byApp = startsWithAny(row.session_status, [settings.statusBilling.clientCancelStatus]) || isHolidayStatus(row.session_status, settings.nameRules);
-      const marked = isTherapistOff(row.session_status, settings.nameRules) || (byApp && !startsWithAny(baseTarget.status, settings.nameRules.cancelledStatuses));
+      const back = isTherapistOut(row.session_status, settings.nameRules) && !isTherapistOut(baseTarget.status, settings.nameRules);
+      const marked = back || (byApp && !startsWithAny(baseTarget.status, settings.nameRules.cancelledStatuses));
       const before = marked && !settings.statusBilling.enabled ? undoBefore(row) : null;
       if (before) return applyEdit(req, row, { ...baseTarget, ...before }, settings.nameRules, { ...extra, policy: 'restored' }, null, closedDays);
     }

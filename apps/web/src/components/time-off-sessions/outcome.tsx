@@ -9,7 +9,7 @@ import { TimeOffDecisionDialog } from './decision-dialog';
 import { TIME_OFF_SESSIONS_HELP } from './help';
 import { insteadText, outcomeText, outcomeTone } from './text';
 
-/** In a session's details: what was decided while its therapist is away, with the buttons; or which session it stands in for. */
+/** In a session's details: what was decided while its therapist is away or cancelled, with the buttons; or which session it stands in for. */
 export function TimeOffPanel({ a, onOpen }: { a: AppointmentDetail; /** Show the other session. */ onOpen?: (id: string) => void }) {
   const canEdit = useCan('appointments.edit');
   const [deciding, setDeciding] = useState(false);
@@ -51,7 +51,7 @@ export function TimeOffPanel({ a, onOpen }: { a: AppointmentDetail; /** Show the
     <div className={cn('mt-3 space-y-2 rounded-lg border px-3 py-2.5 text-sm', open && 'border-warning/50 bg-warning/10')}>
       <p className="flex items-center gap-2">
         <CalendarOff className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <HelpTarget help={TIME_OFF_SESSIONS_HELP.outcome}>Therapist time off</HelpTarget>
+        {t.therapistCancelled ? <HelpTarget help={TIME_OFF_SESSIONS_HELP.cancelledOutcome}>Therapist cancelled</HelpTarget> : <HelpTarget help={TIME_OFF_SESSIONS_HELP.outcome}>Therapist time off</HelpTarget>}
       </p>
       <p className={cn('font-medium', outcomeTone(t))}>{outcomeText(t, a.startAt)}</p>
       <div className="flex flex-wrap gap-2">

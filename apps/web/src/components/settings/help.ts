@@ -177,7 +177,7 @@ export const SETTINGS_HELP = {
   },
   therapistCancelStatuses: {
     title: 'Therapist cancelled: statuses starting with',
-    body: 'When a covering session gets one of these, its therapist couldn’t come, so the client needs someone again: the original session goes back to “Needs a decision”. Any other cancellation counts as the family’s.',
+    body: 'The therapist, not the family, cancelled a session with one of these, so the client still needs someone: it asks for a decision, as during time off. When it was a covering session, the original one goes back to “Needs a decision”. Any other cancellation counts as the family’s.',
   },
   markTimeOffSessions: {
     title: 'Mark sessions during time off',

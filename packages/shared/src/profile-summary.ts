@@ -368,8 +368,8 @@ function staffWeek(m: StaffMember, week: NonNullable<StaffSummaryInput['week']>,
   const goal = weekHoursLabel(m.minWeekHours, m.maxWeekHours);
   const status = goal && weekHoursStatus(hours, m.minWeekHours, m.maxWeekHours);
   if (!n && !m.active) return null;
-  const off = week.filter((s) => s.timeOff).length;
-  const cancelled = week.filter((s) => !s.timeOff && s.status?.kind === 'cancelled').length;
+  const off = week.filter((s) => s.timeOff && !s.timeOff.therapistCancelled).length;
+  const cancelled = week.filter((s) => (!s.timeOff || s.timeOff.therapistCancelled) && s.status?.kind === 'cancelled').length;
   const onToday = week.filter((s) => dayOf(s.startAt, timeZone) === today).length;
   return say(
     `${n ? `${plural(n, 'session')}, ${num(Math.round(hours * 10) / 10)} h in all` : 'No sessions'}${status ? `, ${status === 'in' ? 'within' : status} the goal of ${goal}` : ''}.`,

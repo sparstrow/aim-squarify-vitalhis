@@ -181,6 +181,13 @@ describe('staff summary', () => {
     expect(run({ week: null, recurring: null, caseload: null, warnings: null, avoid: null, notes: null }).map((l) => l.key)).toEqual(['about', 'hours', 'mind']);
   });
 
+  it('counts what they cancelled as cancelled, not as time off', () => {
+    const status = { label: 'Therapist Cancellation', kind: 'cancelled' as const };
+    const week = (timeOff: object) => text(run({ week: [session('2026-12-22T18:00:00Z', { status, timeOff })] })).week;
+    expect(week({ state: 'undecided', staffId: null, therapistCancelled: true })).toMatch(/1 is cancelled\.$/);
+    expect(week({ state: 'undecided', staffId: null })).toMatch(/1 is during their time off\.$/);
+  });
+
   it('says when they are off, and what is still open', () => {
     const lines = run({
       member: { ...member, lastDay: '2027-01-29' },

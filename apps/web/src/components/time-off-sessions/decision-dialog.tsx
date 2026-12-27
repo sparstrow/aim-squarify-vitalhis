@@ -25,7 +25,7 @@ const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'l
 
 type Action = TimeOffDecisionInput['action'];
 
-/** What happens to one session its therapist is away for: covered, moved, or not covered. */
+/** What happens to one session its therapist is away for or cancelled: covered, moved, or not covered. */
 export function TimeOffDecisionDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
@@ -37,7 +37,7 @@ export function TimeOffDecisionDialog({ id, onClose }: { id: string; onClose: ()
             <HelpTarget help={TIME_OFF_SESSIONS_HELP.decide}>What happens to this session?</HelpTarget>
           </DialogTitle>
           <DialogDescription>
-            {a ? `${[a.clientName, a.serviceName].filter(Boolean).join(' · ')}. ${longDate.format(new Date(a.startAt))}, ${formatTimeRange(a.startAt, a.endAt)}. ${a.staffName ?? 'The therapist'} is on time off.` : 'Loading…'}
+            {a ? `${[a.clientName, a.serviceName].filter(Boolean).join(' · ')}. ${longDate.format(new Date(a.startAt))}, ${formatTimeRange(a.startAt, a.endAt)}. ${a.staffName ?? 'The therapist'} ${a.timeOff?.therapistCancelled ? 'cancelled' : 'is on time off'}.` : 'Loading…'}
           </DialogDescription>
         </DialogHeader>
         {detail.isError ? (
@@ -189,7 +189,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              {action === 'move' && sameTime ? 'Pick another day or time: they’re away then.' : `Lasts ${formatDuration(length / 1000)}, like this one.`}
+              {action === 'move' && sameTime ? 'Pick another day or time: they can’t do this one.' : `Lasts ${formatDuration(length / 1000)}, like this one.`}
             </p>
             {(action === 'move' ? !sameTime : !!staffId) && (
               <AvailabilityWarning

@@ -8,6 +8,12 @@ A therapist who is away keeps their sessions on the calendar, marked **Therapist
 - **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default). A draft week shows the status before it's published (`draftStatus` in `packages/shared/src/schedule.ts`), and still counts the session as *to check*;
 - someone picks the status by hand.
 
+A session its therapist **cancelled** (a status from **Therapist cancelled: statuses starting with** in Settings, `Therapist Cancellation` to start with) asks for the same decision, with or without time off entered: the same button, choices, warning and amber tile, and it's on Sick-day cover. It keeps its status, and the cover is billed and doesn't get the tags that say cancelled. Once something is decided the cancelled session itself isn't billed (it can still be when the cancellation policy is off); its billing comes back if it goes ahead after all. It doesn't ask:
+- when it stood in for another session: that one asks (see 3);
+- when it was more than 7 days ago (`ASK_BACK_DAYS`) and nothing was decided: those were dealt with at the time.
+
+Setting its status back to a normal one takes the decision back.
+
 Time off still waiting for approval never marks anything.
 
 **2. Decided**, with **Decide** in the session's details or on [Sick-day cover](../sick-day-cover/README.md):
@@ -19,7 +25,7 @@ Time off still waiting for approval never marks anything.
 | The family doesn't want cover | nothing is booked, no fee | Family declined cover | |
 | The clinic cancelled it | nothing is booked, no fee; the reason goes in a note on the session | Cancelled by the clinic | |
 
-The new session has the same client, service, length, tags and billing. The away one keeps its own type. For cover at the same time the form lists who is free first (the Sick-day cover checks); for any time it shows the usual booking warnings. The new session's tile says "For Ann, was Tue, 9:00 AM" or "Moved from …", and each links to the other.
+The new session has the same client, service, length, tags and billing (without tags that say cancelled). The away one keeps its own type. For cover at the same time the form lists who is free first (the Sick-day cover checks); for any time it shows the usual booking warnings. The new session's tile says "For Ann, was Tue, 9:00 AM" or "Moved from …", and each links to the other.
 
 **3. Followed.** The tile is worked out from the new session each time it's shown:
 - moved or given to someone else: the tile shows it;
@@ -36,7 +42,7 @@ Coverage booked the usual way at an overlapping time, for the same client, is fo
 **Everywhere else** a marked session counts as cancelled (goals, hours, caseload, double bookings, calendar totals), except that one still to decide counts as to cover: the time off badge ("2 sessions to decide, 3 covered, 1 not covered"), Find cover and Sick-day cover.
 
 **Warnings** (session details, Has warnings, upcoming warnings, the job's count):
-- *Therapist time off: decide who covers it* (`time_off_undecided`);
+- *Therapist time off: decide who covers it*, or *Therapist cancelled: decide who covers it* (`time_off_undecided`, with `therapistCancelled`);
 - *Marked as therapist time off, but they aren't away then* (`not_time_off`): a week duplicated in Clockify copies the status too, or the time off was removed without putting the session back.
 
 **Copying a week** in VitalHIS brings the away session back as a normal one, and leaves out the sessions that stood in for it, also a cover that was cancelled.
@@ -61,7 +67,7 @@ Shared: `packages/shared/src/time-off-sessions.ts`.
 | `POST /api/time-off-sessions/apply` | `appointments.edit` | `{ staffId, mark, restore }` after the time off is saved. Each session is checked again; one failure doesn't stop the rest. `409 not_configured` without the Clockify option. |
 | `POST /api/appointments/:id/time-off` | `appointments.edit`, and `appointments.create` to cover or move | `{ action: 'cover', staffId, start, location, room }`, `{ action: 'move', start, … }`, `{ action: 'declined' }`, `{ action: 'clinic_cancelled' }` or `{ action: 'undecided' }`. Returns the session. `409 already_decided`, `409 not_time_off`, `400 still_away`, and the booking refusals (closed day, full room, clients to avoid). |
 
-Sessions carry `timeOff` and `insteadOf` in the calendar, the appointments list and details. Changing a marked session's therapist is refused (`409 time_off_session`): the new therapist gets a session of their own.
+Sessions carry `timeOff` (`therapistCancelled` when they cancelled it) and `insteadOf` in the calendar, the appointments list and details. Changing a marked session's therapist is refused (`409 time_off_session`): the new therapist gets a session of their own.
 
 ## Access & audit
 - `time_off_sessions.viewed` (counts), `time_off_sessions.applied` (`{ marked, restored, failed }`), `appointment.time_off_decided` (`{ action, replacementId?, sameTime? }`), plus the usual `appointment.updated` / `appointment.created`. Never names.

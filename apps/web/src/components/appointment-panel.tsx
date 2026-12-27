@@ -536,8 +536,8 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
   // Changing the therapist creates the session for them and deletes the old one: needs both rights.
   const canCreate = useCan('appointments.create');
   const canDelete = useCan('appointments.delete');
-  // Marked as its therapist's time off: someone else gets a session of their own (Decide), this one stays.
-  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId && !a.timeOff;
+  // Marked as its therapist's time off, or cancelled by them and decided: someone else gets a session of their own (Decide), this one stays.
+  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId && (!a.timeOff || (!!a.timeOff.therapistCancelled && a.timeOff.state === 'undecided'));
   const staffOptions = useQuery({
     queryKey: ['appointments', 'create-options'],
     queryFn: () => api<CreateOptions>('/appointments/create-options'),

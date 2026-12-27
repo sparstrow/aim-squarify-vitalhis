@@ -140,7 +140,7 @@ export function draftWarningText(w: DraftWarning): string {
     case 'coverage_again':
       return 'Coverage again at the same time as last week: check it wasn’t copied';
     case 'time_off_undecided':
-      return 'Therapist time off: decide who covers it';
+      return w.therapistCancelled ? 'Therapist cancelled: decide who covers it' : 'Therapist time off: decide who covers it';
     case 'not_time_off':
       return 'Marked as therapist time off, but they aren’t away then';
     case 'clinic_closed':
