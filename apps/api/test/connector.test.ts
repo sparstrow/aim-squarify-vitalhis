@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_GRANTS } from '@vitalhis/shared';
 import { readFileSync } from 'node:fs';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
@@ -694,6 +694,91 @@ describe('looking at the rest', () => {
     expect((await use('view_notes')).notes).toEqual([]);
     const log = await use('view_audit_log', { person: DUET.email, from: dayAt(-1), to: dayAt(1) });
     expect(log.events[0]).toMatchObject({ who: DUET.email, result: 'success' });
+  });
+
+  describe('a draft week', () => {
+    const WEEK = '2027-02-01';
+    const TUESDAY = '2027-02-02';
+    const look = (more: object = {}) => use('view', { what: 'draft_week', week: WEEK, ...more });
+    let week: string;
+    let service: string;
+    const add = (date: string, start: string, more: { entry?: string; staff?: string; error?: string } = {}) =>
+      t.db.query(
+        `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes, clockify_entry_id, publish_error) VALUES ($1, $2, $3, $4, $5, $6, 60, $7, $8)`,
+        [week, clientId, service, more.staff ?? staffId, date, start, more.entry ?? null, more.error ?? null],
+      );
+
+    beforeEach(async () => {
+      await t.db.query(`INSERT INTO services (workspace_id, name, kind) SELECT $1, 'Speech Therapy - Clinic', 'client' WHERE NOT EXISTS (SELECT 1 FROM services WHERE name = 'Speech Therapy - Clinic')`, [WS]);
+      service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+      await t.db.query(`UPDATE clients SET start_date = NULL, last_day = NULL, care_status = 'active' WHERE id = $1`, [clientId]);
+      week = (await t.db.query(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'empty') RETURNING id`, [WEEK])).rows[0].id;
+    });
+    afterEach(async () => {
+      await t.db.query(`DELETE FROM draft_sessions WHERE week_id = $1`, [week]);
+      await t.db.query(`DELETE FROM schedule_weeks WHERE id = $1`, [week]);
+      await t.db.query(`DELETE FROM clinic_holidays WHERE name = 'Test Day'`);
+    });
+
+    it('says what is a draft and what is booked, per day and for one person', async () => {
+      const other = (await t.db.query(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, 'u2', 'Therapist Two', now()) RETURNING id`, [WS])).rows[0].id;
+      await add(WEEK, '10:00', { entry: 'booked-1' });
+      await add(WEEK, '13:00', { staff: other });
+      await add(TUESDAY, '10:00', { error: 'locked' });
+      const all = await look();
+      expect(all).toMatchObject({ weekStart: WEEK, status: 'draft', drafts: 2, published: 1, days: [{ date: WEEK, drafts: 1, published: 1 }, { date: TUESDAY, drafts: 1, published: 0 }] });
+      expect(all.sessions).toMatchObject([
+        { date: WEEK, start: '10:00', end: '11:00', client: 'Client Alpha (CA)', service: 'Speech Therapy - Clinic', therapist: 'Therapist One', state: 'published' },
+        { date: WEEK, start: '13:00', therapist: 'Therapist Two', state: 'draft' },
+        { date: TUESDAY, state: 'draft', notPublished: 'Clockify refused it: the date is locked.' },
+      ]);
+      expect((await look({ from: TUESDAY, to: TUESDAY })).sessions).toMatchObject([{ date: TUESDAY }]);
+      expect((await look({ id: other })).sessions).toMatchObject([{ therapist: 'Therapist Two' }]);
+      expect(await look({ id: clientId })).toMatchObject({ drafts: 2, published: 1 });
+      expect((await look({ from: TUESDAY, to: WEEK })).error).toBe('The last date must not be before the first.');
+      expect(await use('view', { what: 'draft_week', week: '2027-02-08' })).toEqual({ weekStart: '2027-02-08', status: null, note: 'No draft has been started for this week.' });
+    });
+
+    it('says which status and tag a session gets, and which ones publishing leaves out', async () => {
+      await t.db.query(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Test Day', $1)`, [TUESDAY]);
+      const standing = (
+        await t.db.query(
+          `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 2, '10:00', 60, '2027-01-04') RETURNING id`,
+          [clientId, service, staffId],
+        )
+      ).rows[0].id;
+      await add(TUESDAY, '10:00');
+      await t.db.query(`UPDATE draft_sessions SET standing_session_id = $1 WHERE week_id = $2`, [standing, week]);
+      await add(TUESDAY, '14:00');
+      const { sessions } = await look();
+      expect(sessions[0]).toMatchObject({ recurring: true, statusWhenPublished: 'Holiday', tagsWhenPublished: ['Holiday'], billableWhenPublished: false });
+      expect(sessions[0].publishingLeavesItOut).toBeUndefined();
+      expect(sessions[1]).toMatchObject({ publishingLeavesItOut: true, warnings: expect.arrayContaining(['Clinic closed']) });
+      expect(sessions[1].statusWhenPublished).toBeUndefined();
+      await t.db.query(`DELETE FROM draft_sessions WHERE week_id = $1`, [week]);
+      await t.db.query(`DELETE FROM standing_sessions WHERE id = $1`, [standing]);
+    });
+
+    it('gives a busy week in parts: counts for the whole week, then each day', async () => {
+      // 251 sessions over six days, all in the way of each other so each has warnings.
+      await t.db.query(
+        `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room)
+         SELECT $1, $2, $3, $4, $5::date + (n % 6), make_time(9 + n % 8, 0, 0), 60, 'Main clinic', 'Room 1' FROM generate_series(0, 250) n`,
+        [week, clientId, service, staffId, WEEK],
+      );
+      const whole = await look();
+      expect(whole).toMatchObject({ drafts: 251, sessionsLeftOut: true });
+      expect(whole.sessions).toBeUndefined();
+      expect(whole.days).toHaveLength(6);
+      let seen = 0;
+      for (const d of whole.days as { date: string; drafts: number }[]) {
+        const one = await look({ from: d.date, to: d.date });
+        expect(one.sessions).toHaveLength(d.drafts);
+        expect(JSON.stringify(one).length).toBeLessThan(25_000);
+        seen += one.sessions.length;
+      }
+      expect(seen).toBe(251);
+    });
   });
 
   it('can’t change what it only looks at, or delete anything, even with the key directly', async () => {
