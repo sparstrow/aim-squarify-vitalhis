@@ -7,6 +7,11 @@ export const STANDING_HELP = {
     body: 'Every client’s regular weekly sessions: the day, time, therapist and place they’re normally booked. Each week’s draft starts from these.',
     note: 'Kept in VitalHIS only; nothing is booked in Clockify from this page.',
   },
+  ownPage: {
+    title: 'Weekly recurring sessions',
+    body: 'The sessions you have every week, with each client’s day, time, service, location and room. What is booked on a certain date is in the Calendar.',
+    note: 'You see only your own. The scheduling team changes them.',
+  },
   tabs: {
     title: 'Current, To check, Ended, All',
     body: 'Current ones still have a date to come. To check are current ones with a warning. Ended ones have passed their Until date.',

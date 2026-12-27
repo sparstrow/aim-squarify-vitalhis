@@ -8,7 +8,8 @@ import { filterTreeSchema, type FilterTree } from './table-filter.ts';
 /**
  * The Standing sessions page: every client's standing weekly sessions in one table. Adding and
  * changing one uses the per-client routes (schedule.ts); this file has the list, export and bulk
- * changes. PHI: everything needs `schedule.plan` and is audited.
+ * changes. PHI: everything needs `schedule.plan` and is audited, but someone who sees only their own
+ * sessions (`appointments.read_own`) can list their own recurring ones.
  */
 
 /** Current = still has a date to come; To check = current with warnings; Ended = no more dates. */
@@ -59,6 +60,10 @@ export const standingListResponseSchema = z.object({
   summary: z.object({ count: z.number().int(), minutes: z.number().int(), withWarnings: z.number().int() }),
   tabCounts: z.object({ current: z.number().int(), to_check: z.number().int(), ended: z.number().int(), all: z.number().int() }),
   groups: z.array(z.object({ key: z.string().nullable(), count: z.number().int(), minutes: z.number().int() })).optional(),
+  /** For the calendar view's colours. */
+  disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  /** Only their own sessions are listed: how many staff members the account is linked to. No warnings are given then. */
+  own: z.object({ linkedStaff: z.number().int() }).optional(),
   /** Values for the Filter menu, counted over the open tab (before search and filters). */
   facets: z.object({
     client: z.array(bucketSchema),

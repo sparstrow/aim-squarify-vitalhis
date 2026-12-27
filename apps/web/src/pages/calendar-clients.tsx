@@ -15,6 +15,7 @@ import { PhoneMore } from '@/components/phone-more';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
+import { ClinicRecurring, ShowingSelect } from '@/components/schedule/person-recurring';
 import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -54,6 +55,7 @@ const countLabel = (n: number, one: string, many: string) => `${n.toLocaleString
 
 /** Client view: a week of sessions with one row per client. Read-only; click a session for details. */
 export function ClientViewPage() {
+  const [showRecurring, setShowRecurring] = useState(false);
   const draftsToCalendar = useDraftsToCalendar();
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [date, setDate] = useState(() => new Date());
@@ -259,6 +261,14 @@ export function ClientViewPage() {
     );
   };
 
+  if (canPlan && showRecurring) {
+    return (
+      <>
+        <CalendarHeader description="Each client’s usual week, from the recurring sessions. Click one for details." />
+        <ClinicRecurring by="client" head={<ShowingSelect recurring onChange={setShowRecurring} />} />
+      </>
+    );
+  }
   return (
     <>
       <CalendarHeader description="Each client’s sessions for the week, from Clockify. Click a session for details." />
@@ -276,6 +286,7 @@ export function ClientViewPage() {
           searchPlaceholder="Search clients"
           searchRef={searchRef}
         >
+          {canPlan && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
           <PhoneMore label="Options">
             <div className="flex items-center gap-1 max-md:w-full md:contents">
               <Select value={discipline} onValueChange={setDiscipline}>

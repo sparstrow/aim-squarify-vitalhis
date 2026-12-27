@@ -14,6 +14,14 @@ address, the tables and the audit codes still say `standing`; only the words peo
   alone doesn't count), *Ended* (no more dates) and *All*.
 - **Find:** search (client, service or therapist), Filter, Advanced filter, Group by, Display (columns,
   density, frozen columns), saved Views, sorting, keyboard shortcuts (`?`) and Export to Excel
+- **List or Calendar:** the same sessions as a usual week, a column per weekday and no dates, with a row per
+  therapist or client. It follows the tab, search and filters, up to 500 at once. The choice is kept in the browser.
+- **In the calendars too:** *Booked sessions / Recurring sessions* on Calendar, Staff view, Client view and
+  the Schedule tab of a profile (`apps/web/src/components/schedule/person-recurring.tsx`).
+- **Therapists** (`appointments.read_own`) see only their own, as a calendar or a list, to look at. The server
+  picks them by the staff member their account is linked to, whatever the request asks for, and leaves out the
+  warnings (they can say something about a client or an avoid list). `own.linkedStaff` is 0 when the account
+  isn't linked, and the page says so. The audit event has `own: true`.
 - **Every column** sorts from its header and is in the Filter menu, including start time and Warnings.
   (see [table-toolkit](../table-toolkit/README.md) and [export](../export/README.md)).
 - **Has warnings:** a button that shows only the ones with something to check, on whichever tab is open.
