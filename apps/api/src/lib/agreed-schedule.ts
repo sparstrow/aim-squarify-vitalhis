@@ -36,7 +36,7 @@ import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadAgreedMissing } from './client-missing.ts';
 import { loadServiceLocations } from './service-locations.ts';
-import { loadServiceHolds } from './service-hold.ts';
+import { loadServiceHolds, serviceOffAhead } from './service-hold.ts';
 import { loadOffers, serviceDatesSql } from './staff-offers.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
@@ -359,9 +359,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         const marked = cancelledByAway(away.get(r.client_id)!, awayRule(settings), { ...span, startAt: clinicInstant(config.timeZone, checkedOn, span.startMin) });
         warnings.push({ kind: 'client_away', reason: off.reason, ...(marked ? { marked: true } : {}) });
       }
-      const hold = holds.get(`${r.client_id}|${r.service_id}`);
-      if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
-      else if (hold?.endedOn && (r.ends_on === null || r.ends_on > hold.endedOn)) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
+      const serviceOff = serviceOffAhead(holds.get(`${r.client_id}|${r.service_id}`), today, r.ends_on);
+      if (serviceOff) warnings.push(serviceOff);
       if (settings.checkClientAvailability && clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {

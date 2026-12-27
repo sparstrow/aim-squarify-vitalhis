@@ -115,6 +115,30 @@ export const serviceSchema = z.object({
   kind: z.enum(['client', 'internal']),
 });
 export type Service = z.infer<typeof serviceSchema>;
+/**
+ * One pause of a client's service. It covers the days from `from` up to, not including, `resumedOn`.
+ * `until` is when the family expects to restart (null = not known): it never ends the pause by itself.
+ * `resumedOn` is the first day back once somebody confirmed it (can be ahead); null = still open.
+ */
+export const servicePauseSchema = z.object({
+  id: z.string().uuid(),
+  from: z.string(),
+  until: z.string().nullable(),
+  resumedOn: z.string().nullable(),
+  /** It closed because the service ended, not because they came back. */
+  serviceEnded: z.boolean(),
+});
+export type ServicePause = z.infer<typeof servicePauseSchema>;
+/** The pause that covers a day, if any. */
+export const pauseOn = <P extends Pick<ServicePause, 'from' | 'resumedOn'>>(pauses: readonly P[], day: string): P | undefined =>
+  pauses.find((p) => p.from <= day && (p.resumedOn === null || p.resumedOn > day));
+/** The pauses that aren't over: the one now, and those ahead. */
+export const pausesAhead = <P extends Pick<ServicePause, 'resumedOn'>>(pauses: readonly P[], today: string): P[] => pauses.filter((p) => p.resumedOn === null || p.resumedOn > today);
+
+/** Pauses in plain names, for the assistant and Ask VitalHIS. */
+export const pausesForReader = (pauses: readonly ServicePause[]) =>
+  pauses.map((p) => ({ from: p.from, expectedBack: p.until, firstDayBack: p.serviceEnded ? null : p.resumedOn, ...(p.serviceEnded ? { serviceEndedOn: p.resumedOn } : {}) }));
+
 export const SERVICE_SOURCES = ['user', 'sessions'] as const;
 export type ServiceSource = (typeof SERVICE_SOURCES)[number];
 
@@ -131,8 +155,8 @@ export const linkedServiceSchema = serviceSchema.extend({
   needsReview: z.boolean(),
   /** Who added or kept it (source = user), when known. */
   addedBy: z.string().nullable(),
-  /** Paused (clients only): `until` is the day the family expects to restart, or null when not known yet. Staff services are always null. */
-  hold: z.object({ until: z.string().nullable() }).nullable(),
+  /** Every time it was or will be paused, oldest first (clients only; empty for staff). */
+  pauses: z.array(servicePauseSchema),
   /** The first day a therapist offers it (staff only); null = no limit. Client services are always null. */
   startsOn: z.string().nullable(),
   /** The last day of the service: a client's that has ended, kept as history, or a therapist's (can be ahead). */
@@ -144,13 +168,19 @@ export const SERVICE_REVIEW_ACTIONS = ['remove', 'keep'] as const;
 export const serviceReviewActionSchema = z.object({ action: z.enum(SERVICE_REVIEW_ACTIONS) });
 export type ServiceReviewAction = z.infer<typeof serviceReviewActionSchema>;
 
-/** Pause one service of a client. `until` (a day today or later) is when they expect to restart; null = not known yet. */
-export const serviceHoldSchema = z.object({
-  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+/**
+ * Pause one service of a client, or change a pause's dates. `from` is the first day without sessions (can be ahead
+ * or past); `until` (after it, and today or later) is when they expect to restart; null = not known yet.
+ */
+export const servicePauseSaveSchema = z.object({
+  from: z.iso.date(),
+  until: z.iso.date().nullable(),
   /** Also remove the unpublished draft sessions that fall in the pause (needs schedule access). Booked sessions are cancelled or deleted separately. */
   cleanup: z.boolean().optional(),
 });
-export type ServiceHold = z.infer<typeof serviceHoldSchema>;
+export type ServicePauseSave = z.infer<typeof servicePauseSaveSchema>;
+/** The first day back. The day the pause starts means it never happened: it's taken off. */
+export const servicePauseResumeSchema = z.object({ on: z.iso.date() });
 /** End one service of a client on a day (they keep what they had up to then); null brings it back. */
 export const serviceEndSchema = z.object({
   endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
@@ -159,7 +189,7 @@ export const serviceEndSchema = z.object({
 });
 export type ServiceEnd = z.infer<typeof serviceEndSchema>;
 export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
-export const serviceHoldPreviewRequestSchema = serviceHoldSchema.pick({ until: true });
+export const serviceHoldPreviewRequestSchema = servicePauseSaveSchema.pick({ from: true, until: true });
 
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;

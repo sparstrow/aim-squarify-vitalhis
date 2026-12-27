@@ -14,6 +14,8 @@ import {
   NOTE_ENTITY_TYPES,
   NOTE_READ_PERMISSION,
   notEnded,
+  pauseOn,
+  pausesForReader,
   PLAN_ONLY_MISSING,
   STAFF_MISSING,
   STAFF_MISSING_LABELS,
@@ -138,7 +140,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
               missing: c.missing.map((k) => CLIENT_MISSING_LABELS[k]),
               ...(full
                 ? {
-                    services: notEnded(c.services, today()).map((s) => (s.hold ? `${s.name} (on hold)` : s.name)),
+                    services: notEnded(c.services, today()).map((s) => (pauseOn(s.pauses, today()) ? `${s.name} (on hold)` : s.name)),
                     startDate: c.startDate,
                     lastDay: c.lastDay,
                     parentOrContact: c.contact,
@@ -191,7 +193,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
               dyad: c.dyad,
               tellFamilyBeforeAChange: c.flags.noticeBeforeChange,
               siblingsAndSessionDays: c.grouping,
-              services: c.services.map((s) => ({ name: s.name, onHold: s.hold ? { expectedBack: s.hold.until ?? 'not known' } : false, ended: s.endedOn, needsReview: s.needsReview })),
+              services: c.services.map((s) => ({ name: s.name, onHold: !!pauseOn(s.pauses, now), pauses: pausesForReader(s.pauses), ended: s.endedOn, needsReview: s.needsReview })),
               parentsAndContacts: contacts,
               ...(money ? { priceGroup: c.priceGroup?.name ?? null, suggestedPriceGroup: c.suggestedPriceGroup?.name ?? null, hourlyRates: c.rates } : {}),
               sessionsInTheLastYear: c.sessionsLastYear,

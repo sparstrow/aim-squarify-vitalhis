@@ -12,6 +12,7 @@ import { HttpError } from './errors.ts';
 import { loadClosedDays } from './holidays.ts';
 import { bookProgram, isBookedSql, LIVE_BOOKING_CLAIM_SQL, programNotFound } from './program-booking.ts';
 import { moveSessionRecords } from './session-records.ts';
+import { serviceOffSql } from './service-hold.ts';
 import { isoWeekday } from './standing-scope.ts';
 
 /**
@@ -158,10 +159,7 @@ export async function addComingDates(tx: DbClient, config: Config, p: WeeklyProg
            WHERE t.client_id = c.id AND t.deleted_at IS NULL AND d.on_date BETWEEN t.starts_on AND t.ends_on
              AND (t.start_time IS NULL OR (t.start_time::interval < d.start_time::interval + make_interval(mins => d.minutes)
                   AND d.start_time::interval < t.end_time::interval)))
-        AND NOT EXISTS (
-          SELECT 1 FROM client_services h
-           WHERE pc.billing = 'session' AND h.client_id = c.id AND h.service_id = pc.service_id AND h.deleted_at IS NULL
-             AND (h.on_hold OR d.on_date > h.ended_on))`,
+        AND NOT (pc.billing = 'session' AND ${serviceOffSql('c.id', 'pc.service_id', 'd.on_date')})`,
     [dayIds, p.leadStaffId, userId],
   );
   // The page's version: a save based on the dates before these must not remove them.

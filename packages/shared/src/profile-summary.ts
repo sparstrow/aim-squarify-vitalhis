@@ -2,7 +2,7 @@ import { ageText } from './age.ts';
 import { CLIENT_MISSING_LABELS, needsClientInfo } from './client-missing.ts';
 import { needsSwitch, type Caseload } from './caseload.ts';
 import type { CalendarSession } from './calendar.ts';
-import type { ClientDetail } from './clients.ts';
+import { pauseOn, pausesAhead, type ClientDetail } from './clients.ts';
 import type { Exclusion } from './exclusions.ts';
 import type { Note } from './notes.ts';
 import { goalProgress, goalsInWeek, serviceKey, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
@@ -204,8 +204,8 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
   const { client: c, agreed, warnings, notes, today, timeZone, warningWords } = input;
   const servicesTab = agreed ? 'agreed' : 'services';
   const current = c.services.filter((s) => !s.endedOn || s.endedOn >= today);
-  const running = current.filter((s) => !s.hold);
-  const paused = current.filter((s) => s.hold);
+  const running = current.filter((s) => !pauseOn(s.pauses, today));
+  const paused = current.flatMap((s) => pausesAhead(s.pauses, today).map((p) => ({ name: s.name, ahead: p.from > today, from: p.from, back: p.resumedOn ?? p.until })));
   const served = needsClientInfo(c);
   const toCheck = agreed ? standingToCheckCount(agreed.standing) : 0;
   const review = c.services.filter((s) => s.needsReview).length;
@@ -243,7 +243,7 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
         c.lastDay && c.lastDay < today && `Their last day was ${dayText(c.lastDay, today)}.`,
         c.archived && 'They’re archived in Clockify.',
         running.length ? `They ${c.careStatus === 'discharged' ? 'took' : 'take'} ${listed(running.map((s) => s.name))}.` : served && !paused.length && 'No services are entered yet.',
-        ...paused.map((s) => `${s.name} is paused${s.hold!.until ? ` until ${dayText(s.hold!.until, today)}` : ', with no date to restart'}.`),
+        ...paused.map((p) => `${p.name} ${p.ahead ? `will be paused from ${dayText(p.from, today)}` : 'is paused'}${p.back ? ` until ${dayText(p.back, today)}` : ', with no date to restart'}.`),
       ),
     },
     agreed && { key: 'plan', label: 'Usual week', tab: 'agreed', text: planText(agreed.standing, today) ?? (served ? 'No recurring sessions are entered.' : null) },

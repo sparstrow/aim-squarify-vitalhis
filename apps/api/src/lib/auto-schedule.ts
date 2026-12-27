@@ -207,7 +207,9 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
           await q.query<GoalRow>(
             `${GOAL_SELECT}
                JOIN clients c ON c.id = g.client_id AND c.deleted_at IS NULL AND NOT c.archived AND c.workspace_id = ANY($3::text[])
-               JOIN client_services cs ON cs.client_id = g.client_id AND cs.service_id = g.service_id AND cs.deleted_at IS NULL AND NOT cs.on_hold AND (cs.ended_on IS NULL OR cs.ended_on >= $2::date)
+               JOIN client_services cs ON cs.client_id = g.client_id AND cs.service_id = g.service_id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= $2::date)
+                AND NOT EXISTS (SELECT 1 FROM client_service_pauses p WHERE p.client_id = g.client_id AND p.service_id = g.service_id AND p.deleted_at IS NULL
+                                  AND p.starts_on <= $2::date AND (p.resumed_on IS NULL OR p.resumed_on > $1::date))
               WHERE g.deleted_at IS NULL AND g.starts_on <= $2::date AND (g.ends_on IS NULL OR g.ends_on >= $1::date)
                 AND c.care_status NOT IN ('on_hold', 'discharged') AND (c.start_date IS NULL OR c.start_date <= $1::date) AND (c.last_day IS NULL OR c.last_day >= $2::date)
                 AND ($4::uuid IS NULL OR g.client_id = $4)

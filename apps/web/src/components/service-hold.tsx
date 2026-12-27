@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, Loader2, PauseCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AppointmentBulkDeleteResult, AppointmentBulkResult, ClientDetail, LinkedService, ServicePlans, StatusPreviewResponse } from '@vitalhis/shared';
+import { pausesAhead, type AppointmentBulkDeleteResult, type AppointmentBulkResult, type ClientDetail, type LinkedService, type ServicePause, type ServicePlans, type StatusPreviewResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -17,8 +17,8 @@ import { formatDate } from '@/lib/format';
 
 const day = (d: string) => formatDate(`${d}T12:00:00`);
 /** The warning on a session whose service is paused, or after it ended. */
-export const serviceWarningText = (w: { kind: 'service_held'; until: string | null } | { kind: 'service_ended'; endedOn: string }) =>
-  w.kind === 'service_held' ? `Service on hold${w.until ? ` until ${day(w.until)}` : ''}` : `Service ended on ${day(w.endedOn)}`;
+export const serviceWarningText = (w: { kind: 'service_held'; until: string | null; from?: string } | { kind: 'service_ended'; endedOn: string }) =>
+  w.kind === 'service_held' ? `Service on hold${w.from ? ` from ${day(w.from)}` : ''}${w.until ? ` until ${day(w.until)}` : ''}` : `Service ended on ${day(w.endedOn)}`;
 const today = () => new Date().toLocaleDateString('en-CA');
 
 /** After a hold or end: show the new client and refresh what depends on it. */
@@ -33,73 +33,151 @@ function useSaved(clientId: string) {
   };
 }
 
-/** Resume one held service (confirmed with the family). Shared with the notification's button. */
-export function useResumeService(clientId: string) {
+const addDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** The first day back of a pause. The day it starts takes the pause off: it never happened. */
+function useResume(clientId: string, serviceId: string, pause: ServicePause, onDone?: () => void) {
   const saved = useSaved(clientId);
   return useMutation({
-    mutationFn: (serviceId: string) => api<ClientDetail>(`/clients/${clientId}/services/${serviceId}/hold`, { method: 'DELETE' }),
-    onSuccess: (next) => saved(next, 'Service resumed'),
+    mutationFn: (on: string) => api<ClientDetail>(`/clients/${clientId}/services/${serviceId}/pauses/${pause.id}/resume`, { method: 'POST', body: { on } }),
+    onSuccess: (next, on) => {
+      saved(next, on === pause.from ? 'Pause removed' : on > today() ? `Back on ${day(on)}` : 'Service resumed');
+      onDone?.();
+    },
     onError: (err) => toast.error(err.message),
   });
 }
 
-/** What a paused or ended service says under its name, with the buttons to change it. */
+/** Resume a paused service: the first day back, confirmed with the family. Shared with the notification's button. */
+export function ResumeDialog({ clientId, service, pause, onClose }: { clientId: string; service: { id: string; name: string }; pause: ServicePause; onClose: () => void }) {
+  const id = useId();
+  const planned = pause.resumedOn ?? pause.until;
+  const earliest = pause.from > today() ? addDay(pause.from) : today();
+  const [on, setOn] = useState(planned && planned > earliest ? planned : earliest);
+  const resume = useResume(clientId, service.id, pause, onClose);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Resume {service.name}</DialogTitle>
+          <DialogDescription>Paused from {day(pause.from)}. Confirm with the family first. Sessions are made again from this day, and the pause stays in the history.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor={id}>First day back</Label>
+          <Input id={id} type="date" min={pause.from} value={on} onChange={(e) => setOn(e.target.value)} className="w-44" />
+          {on === pause.from && <p className="text-xs text-muted-foreground">That’s the day the pause starts, so the pause is removed.</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!on || on < pause.from || resume.isPending} onClick={() => resume.mutate(on)}>
+            {resume.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {on > today() ? 'Save' : 'Resume'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const btn = 'h-6 px-2 text-xs';
+
+/** One pause that isn't over: its dates, with the buttons to change it. */
+function PauseLine({ c, s, pause, canEdit, onChange }: { c: ClientDetail; s: LinkedService; pause: ServicePause; canEdit: boolean; onChange: () => void }) {
+  const [resuming, setResuming] = useState(false);
+  const remove = useResume(c.id, s.id, pause);
+  const ahead = pause.from > today();
+  const overdue = !pause.resumedOn && !!pause.until && pause.until < today();
+  const text = `On hold from ${day(pause.from)}${pause.resumedOn ? `, back on ${day(pause.resumedOn)}` : pause.until ? ` until ${day(pause.until)}${overdue ? ' (confirm and resume)' : ''}` : ''}`;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className={overdue ? 'font-medium text-amber-800 dark:text-warning' : 'text-muted-foreground'}>
+        <PauseCircle className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.serviceHold}>{text}</HelpTarget>
+      </span>
+      {canEdit && (
+        <>
+          <Button size="sm" variant="outline" className={btn} onClick={() => setResuming(true)}>
+            {ahead || pause.resumedOn ? 'Set first day back' : 'Resume'}
+          </Button>
+          <Button size="sm" variant="ghost" className={btn} onClick={onChange}>
+            Change dates
+          </Button>
+          {ahead && (
+            <Button size="sm" variant="ghost" className={btn} disabled={remove.isPending} onClick={() => remove.mutate(pause.from)}>
+              {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Remove pause
+            </Button>
+          )}
+        </>
+      )}
+      {resuming && <ResumeDialog clientId={c.id} service={s} pause={pause} onClose={() => setResuming(false)} />}
+    </span>
+  );
+}
+
+/** What a paused or ended service says under its name, with the buttons to change it and the pauses before. */
 export function ServiceHoldLine({ c, s, canEdit }: { c: ClientDetail; s: LinkedService; canEdit: boolean }) {
-  const [dialog, setDialog] = useState<'hold' | 'end' | null>(null);
-  const resume = useResumeService(c.id);
+  const [dialog, setDialog] = useState<{ mode: 'end' } | { mode: 'hold'; pause: ServicePause | null } | null>(null);
   const saved = useSaved(c.id);
   const reopen = useMutation({
     mutationFn: () => api<ClientDetail>(`/clients/${c.id}/services/${s.id}/end`, { method: 'PUT', body: { endedOn: null } }),
     onSuccess: (next) => saved(next, 'Service brought back'),
     onError: (err) => toast.error(err.message),
   });
-  const overdue = !!s.hold?.until && s.hold.until < today();
-  const btn = 'h-6 px-2 text-xs';
+  const ahead = pausesAhead(s.pauses, today());
+  const past = s.pauses.filter((p) => !ahead.includes(p)).reverse();
+  const open = ahead.some((p) => !p.resumedOn);
   return (
     <>
-      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-        {s.hold && (
-          <span className={overdue ? 'font-medium text-amber-800 dark:text-warning' : 'text-muted-foreground'}>
-            <PauseCircle className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
-            <HelpTarget help={CLIENTS_HELP.serviceHold}>{s.hold.until ? `On hold until ${day(s.hold.until)}${overdue ? ' (confirm and resume)' : ''}` : 'On hold'}</HelpTarget>
-          </span>
-        )}
-        {s.endedOn && (
-          <span className="text-muted-foreground">
-            <CalendarClock className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
-            <HelpTarget help={CLIENTS_HELP.serviceEnded}>Ended on {day(s.endedOn)}</HelpTarget>
-          </span>
-        )}
-        {canEdit && s.hold && (
-          <>
-            <Button size="sm" variant="outline" className={btn} disabled={resume.isPending} onClick={() => resume.mutate(s.id)}>
-              {resume.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-              Resume
-            </Button>
-            <Button size="sm" variant="ghost" className={btn} onClick={() => setDialog('hold')}>
-              Change date
-            </Button>
-          </>
-        )}
-        {canEdit && s.endedOn && (
-          <Button size="sm" variant="outline" className={btn} disabled={reopen.isPending} onClick={() => reopen.mutate()}>
-            Bring back
-          </Button>
-        )}
-        {canEdit && !s.endedOn && (
-          <>
-            {!s.hold && (
-              <Button size="sm" variant="ghost" className={`${btn} text-muted-foreground`} onClick={() => setDialog('hold')}>
-                Pause
+      <div className="mt-1 flex flex-col gap-1 text-xs">
+        {ahead.map((p) => (
+          <PauseLine key={p.id} c={c} s={s} pause={p} canEdit={canEdit} onChange={() => setDialog({ mode: 'hold', pause: p })} />
+        ))}
+        {(s.endedOn || canEdit) && (
+          <span className="flex flex-wrap items-center gap-1.5">
+            {s.endedOn && (
+              <span className="text-muted-foreground">
+                <CalendarClock className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
+                <HelpTarget help={CLIENTS_HELP.serviceEnded}>Ended on {day(s.endedOn)}</HelpTarget>
+              </span>
+            )}
+            {canEdit && s.endedOn && (
+              <Button size="sm" variant="outline" className={btn} disabled={reopen.isPending} onClick={() => reopen.mutate()}>
+                Bring back
               </Button>
             )}
-            <Button size="sm" variant="ghost" className={`${btn} text-muted-foreground`} onClick={() => setDialog('end')}>
-              End
-            </Button>
-          </>
+            {canEdit && !s.endedOn && (
+              <>
+                {!open && (
+                  <Button size="sm" variant="ghost" className={`${btn} text-muted-foreground`} onClick={() => setDialog({ mode: 'hold', pause: null })}>
+                    {ahead.length ? 'Pause again' : 'Pause'}
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" className={`${btn} text-muted-foreground`} onClick={() => setDialog({ mode: 'end' })}>
+                  End
+                </Button>
+              </>
+            )}
+          </span>
         )}
-      </span>
-      {dialog && <HoldDialog c={c} s={s} mode={dialog} onClose={() => setDialog(null)} onSaved={saved} />}
+        {past.length > 0 && (
+          <details className="text-muted-foreground">
+            <summary className="w-fit cursor-pointer rounded px-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+              {plural(past.length, 'earlier pause', 'earlier pauses')}
+            </summary>
+            <ul className="mt-1 space-y-0.5 pl-4">
+              {past.map((p) => (
+                <li key={p.id}>
+                  On hold from {day(p.from)}, {p.serviceEnded ? `until the service stopped on ${day(p.resumedOn!)}` : `back on ${day(p.resumedOn!)}`}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+      {dialog && <HoldDialog c={c} s={s} mode={dialog.mode} pause={dialog.mode === 'hold' ? dialog.pause : null} onClose={() => setDialog(null)} onSaved={saved} />}
     </>
   );
 }
@@ -112,12 +190,15 @@ function HoldDialog({
   c,
   s,
   mode,
+  pause,
   onClose,
   onSaved,
 }: {
   c: ClientDetail;
   s: LinkedService;
   mode: 'hold' | 'end';
+  /** The pause whose dates change; null = a new one. */
+  pause: ServicePause | null;
   onClose: () => void;
   onSaved: (next: ClientDetail, message: string) => void;
 }) {
@@ -125,15 +206,20 @@ function HoldDialog({
   const id = useId();
   const qc = useQueryClient();
   const hold = mode === 'hold';
-  const [value, setValue] = useState(hold ? (s.hold?.until ?? '') : today());
+  // A second pause comes after the one that already has a first day back.
+  const lastBack = hold && !pause ? pausesAhead(s.pauses, today()).reduce((max, p) => (p.resumedOn && p.resumedOn > max ? p.resumedOn : max), today()) : today();
+  const [from, setFrom] = useState(pause?.from ?? lastBack);
+  const [value, setValue] = useState(hold ? (pause?.resumedOn ?? pause?.until ?? '') : today());
+  const minBack = from && from >= today() ? addDay(from) : today();
+  const badDates = hold && (!from || (!!value && value < minBack));
   const [choice, setChoice] = useState<Plan | null>(null);
   const [lateToo, setLateToo] = useState(false);
   // What is still planned in the window this covers (after the last day, or until the return day).
   const fetchPlans = () =>
     hold
-      ? api<ServicePlans>(`/clients/${c.id}/services/${s.id}/hold-preview`, { method: 'POST', body: { until: value || null } })
+      ? api<ServicePlans>(`/clients/${c.id}/services/${s.id}/hold-preview`, { method: 'POST', body: { from, until: value || null } })
       : api<ServicePlans>(`/clients/${c.id}/services/${s.id}/end-preview`, { method: 'POST', body: { endedOn: value } });
-  const preview = useQuery({ queryKey: ['service-plans', c.id, s.id, mode, value], queryFn: fetchPlans, enabled: hold || !!value, staleTime: 0, gcTime: 0 });
+  const preview = useQuery({ queryKey: ['service-plans', c.id, s.id, mode, from, value], queryFn: fetchPlans, enabled: hold ? !badDates : !!value, staleTime: 0, gcTime: 0 });
   const p = preview.data;
   const planned = p ? p.standing + p.drafts + p.booked : 0;
   const canCancel = !!p?.canCancelBooked;
@@ -155,8 +241,10 @@ function HoldDialog({
       // Check the notice again now: a session that was 25 hours away a minute ago may be late.
       const fresh = planned ? await fetchPlans() : p;
       const cleanup = plan !== 'keep' && !!fresh?.canPlan;
-      const body = hold ? { until: value || null, cleanup } : { endedOn: value, cleanup };
-      const next = await api<ClientDetail>(`/clients/${c.id}/services/${s.id}/${hold ? 'hold' : 'end'}`, { method: 'PUT', body });
+      const one = `/clients/${c.id}/services/${s.id}`;
+      const next = hold
+        ? await api<ClientDetail>(`${one}/pauses${pause ? `/${pause.id}` : ''}`, { method: pause ? 'PUT' : 'POST', body: { from, until: value || null, cleanup } })
+        : await api<ClientDetail>(`${one}/end`, { method: 'PUT', body: { endedOn: value, cleanup } });
       let done = 0;
       let failed = 0;
       let left = 0;
@@ -179,7 +267,7 @@ function HoldDialog({
       return { next, done, failed, left };
     },
     onSuccess: ({ next, done, failed, left }) => {
-      onSaved(next, hold ? 'Service paused' : 'Service ended');
+      onSaved(next, hold ? (pause ? 'Pause changed' : from > today() ? `Service paused from ${day(from)}` : 'Service paused') : 'Service ended');
       if (plan !== 'keep') void qc.invalidateQueries();
       if (done) toast.success(plan === 'delete' ? `${plural(done, 'booked session', 'booked sessions')} deleted` : `${plural(done, 'session', 'sessions')} cancelled for the client`);
       if (failed) toast.error(`${plural(failed, 'session', 'sessions')} couldn’t be ${plan === 'delete' ? 'deleted' : 'cancelled'}. Do ${failed === 1 ? 'it' : 'them'} from the calendar.`);
@@ -189,22 +277,34 @@ function HoldDialog({
     onError: (err) => toast.error(err.message),
   });
   const waiting = preview.isLoading || preview.isError;
-  const when = hold ? (value ? `before ${day(value)}` : 'ahead') : `after ${day(value)}`;
+  const start = from > today() ? from : null;
+  const when = !hold ? `after ${day(value)}` : start ? `from ${day(start)}${value ? `, before ${day(value)}` : ' on'}` : value ? `before ${day(value)}` : 'ahead';
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{hold ? `Pause ${s.name}` : `End ${s.name}`}</DialogTitle>
+          <DialogTitle>{hold ? (pause ? `Change the pause of ${s.name}` : `Pause ${s.name}`) : `End ${s.name}`}</DialogTitle>
           <DialogDescription>
             {hold
-              ? `Their other services carry on. New drafts leave this service out until you resume it. A reminder is raised ${remind ? `${remind} ${remind === 1 ? 'day' : 'days'} ` : ''}before the return date so you can confirm with the family.`
+              ? `Sessions before the first day stay, and their other services carry on. New drafts leave this service out from then until you resume it. A reminder is raised ${remind ? `${remind} ${remind === 1 ? 'day' : 'days'} ` : ''}before the return date so you can confirm with the family.`
               : 'Their other services carry on. Sessions after this day are no longer made. It stays listed as “Ended on” so the history is kept.'}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor={id}>{hold ? 'Expected back on (optional)' : 'Last day of this service'}</Label>
-          <Input id={id} type="date" min={hold ? today() : undefined} value={value} onChange={(e) => setValue(e.target.value)} className="w-44" />
+        <div className="flex flex-wrap gap-4">
+          {hold && (
+            <div className="space-y-1.5">
+              <Label htmlFor={`${id}-from`}>
+                <HelpTarget help={CLIENTS_HELP.pauseFrom}>On hold from</HelpTarget>
+              </Label>
+              <Input id={`${id}-from`} type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-44" />
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label htmlFor={id}>{hold ? <HelpTarget help={CLIENTS_HELP.pauseUntil}>Expected back on (optional)</HelpTarget> : 'Last day of this service'}</Label>
+            <Input id={id} type="date" min={hold ? minBack : undefined} value={value} onChange={(e) => setValue(e.target.value)} className="w-44" />
+          </div>
         </div>
+        {hold && !!from && badDates && <p className="text-sm text-destructive">Pick a return date after the pause starts, and not in the past.</p>}
         {preview.isError && <p className="text-sm text-destructive">Couldn’t check what is still planned. Try again.</p>}
         {p && planned > 0 && (
           <div role="alert" className="space-y-2 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
@@ -273,11 +373,11 @@ function HoldDialog({
           </Button>
           <Button
             variant={planned > 0 && plan === 'delete' ? 'destructive' : 'default'}
-            disabled={save.isPending || waiting || (!hold && !value)}
+            disabled={save.isPending || waiting || badDates || (!hold && !value)}
             onClick={() => save.mutate()}
           >
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {hold ? (s.hold ? 'Save' : 'Pause') : 'End service'}
+            {hold ? (pause ? 'Save' : 'Pause') : 'End service'}
             {planned > 0 && plan === 'cancel' && ' and cancel'}
             {planned > 0 && plan === 'delete' && ' and delete'}
           </Button>

@@ -70,7 +70,8 @@ import {
   type Service,
   type ServicesResponse,
   serviceReviewActionSchema,
-  serviceHoldSchema,
+  servicePauseResumeSchema,
+  servicePauseSaveSchema,
   serviceEndSchema,
   serviceEndPreviewRequestSchema,
   serviceHoldPreviewRequestSchema,
@@ -91,7 +92,7 @@ import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { staffRowOnSql } from '../lib/client-flags.ts';
 import { therapistOffSql } from '../lib/time-off-sessions.ts';
-import { closeReminders, endService, holdService, previewServicePlans, resumeService, type PlanWindow } from '../lib/service-hold.ts';
+import { endService, pauseService, previewServicePlans, resumeService, servicesRemoved, type PlanWindow } from '../lib/service-hold.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -150,6 +151,7 @@ const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const idParams = z.object({ id: z.string().uuid() });
 const siblingParams = z.object({ id: z.uuid(), siblingId: z.uuid() });
 const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
+const pauseParams = z.object({ pauseId: z.string().uuid() });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const PRICE_CHECK_REVIEW_SQL =
@@ -1138,7 +1140,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
           [id, added, req.auth!.user.id],
         );
       }
-      if (removed.length) await closeReminders(tx, id, removed);
+      if (removed.length) await servicesRemoved(tx, config.timeZone, id, removed, req.auth!.user.id);
       // Counts for what was added; a review whose service was removed here closes as 'removed'.
       await refreshServiceState(tx, current.workspaceId, config.timeZone);
       await writeAudit(tx, {
@@ -1166,26 +1168,31 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     return loadDetail(id, req);
   });
 
-  /** Pause one service (optionally until a day), or change the return day. */
-  app.put('/api/clients/:id/services/:serviceId/hold', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+  /** Pause one service from a day (optionally until a day), or change the dates of one of its pauses. */
+  const savePause = async (req: FastifyRequest) => {
     const { id, serviceId } = linkParams.parse(req.params);
-    const { until, cleanup } = serviceHoldSchema.parse(req.body);
+    const pauseId = pauseParams.partial().parse(req.params).pauseId ?? null;
+    const { cleanup, ...dates } = servicePauseSaveSchema.parse(req.body);
     if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
     await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await holdService(tx, req, config.timeZone, id, serviceId, until, { cleanup });
+      await pauseService(tx, req, config.timeZone, id, serviceId, pauseId, dates, { cleanup });
     });
     return loadDetail(id, req);
-  });
+  };
+  app.post('/api/clients/:id/services/:serviceId/pauses', { preHandler: requirePermission(db, 'clients.edit') }, savePause);
+  app.put('/api/clients/:id/services/:serviceId/pauses/:pauseId', { preHandler: requirePermission(db, 'clients.edit') }, savePause);
 
-  /** Confirmed with the family: the paused service is back. */
-  app.delete('/api/clients/:id/services/:serviceId/hold', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+  /** Confirmed with the family: the paused service's first day back. */
+  app.post('/api/clients/:id/services/:serviceId/pauses/:pauseId/resume', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, serviceId } = linkParams.parse(req.params);
+    const { pauseId } = pauseParams.parse(req.params);
+    const { on } = servicePauseResumeSchema.parse(req.body);
     await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await resumeService(tx, req, id, serviceId);
+      await resumeService(tx, req, id, serviceId, pauseId, on);
     });
     return loadDetail(id, req);
   });
@@ -1235,7 +1242,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.post(
     '/api/clients/:id/services/:serviceId/hold-preview',
     { preHandler: requirePermission(db, 'clients.edit') },
-    planPreview((req) => ({ kind: 'hold', until: serviceHoldPreviewRequestSchema.parse(req.body).until }), 'hold'),
+    planPreview((req) => ({ kind: 'hold', ...serviceHoldPreviewRequestSchema.parse(req.body) }), 'hold'),
   );
 
   /** Put a client on a price group (or clear it). The group must be live and in the client's workspace. */
@@ -1560,6 +1567,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
               `UPDATE client_services SET deleted_at = now() WHERE client_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
               [r.id, present],
             );
+            await servicesRemoved(tx, config.timeZone, r.id, present, req.auth!.user.id);
             removed = present.length;
           }
         }

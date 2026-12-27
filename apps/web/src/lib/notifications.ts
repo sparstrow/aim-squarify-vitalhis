@@ -92,7 +92,7 @@ export function describeNotification(n: Notification): { title: string; problem:
     const day = n.resumeOn ? formatDate(`${n.resumeOn}T12:00:00`) : 'soon';
     return {
       title: `${n.service!.name} is due back ${day}`,
-      problem: `${n.service!.name} is on hold and the family expects to restart on ${day}. Confirm with them that they’re ready, then Resume it so sessions are made again. If the date changed, change it on the client’s services.`,
+      problem: `${n.service!.name} is on hold and the family expects to restart on ${day}. Confirm with them that they’re ready, then click Resume service and set the first day back so sessions are made again. If the date changed, use Change dates on the client’s services.`,
     };
   }
   if (n.kind === 'service_not_offered') {

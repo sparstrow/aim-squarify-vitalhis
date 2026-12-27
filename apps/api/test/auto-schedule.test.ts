@@ -78,6 +78,7 @@ beforeEach(async () => {
   await run(`UPDATE clients SET dyad = NULL, notice_before_change = false`);
   await run(`UPDATE services SET dyad_allowed = false`);
   await run(`UPDATE client_services SET on_hold = false`);
+  await run(`DELETE FROM client_service_pauses`);
   await run(`DELETE FROM client_services WHERE service_id = ANY($1::uuid[])`, [[id.aba, id.sup]]);
   id.week = await one(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'standing') RETURNING id`, [W]);
 });
@@ -207,7 +208,7 @@ describe('what it recommends', () => {
     await windows('Kim', [1, 2, 3], '09:00', '17:00');
     await away('Kim', 1);
     await draft('Lee', 'Bob', 2, '10:00');
-    await run(`UPDATE client_services SET on_hold = true WHERE client_id = $1`, [id.Lee]);
+    await run(`INSERT INTO client_service_pauses (client_id, service_id, starts_on) SELECT client_id, service_id, '2026-01-01' FROM client_services WHERE client_id = $1`, [id.Lee]);
     const [o] = (await look()).options;
     expect(o!.changes.map((c) => [c.clientName, c.kind, c.why[0]!.kind])).toEqual([['Lee', 'remove', 'service_held']]);
     expect(o!.unsolved).toEqual([]);
@@ -421,7 +422,7 @@ describe('using one, and undoing it', () => {
     await goal('Max', 1);
     await windows('Max', [4], '09:00', '12:00');
     await off('Ann', 1);
-    await run(`UPDATE client_services SET on_hold = true WHERE client_id = $1`, [id.Lee]);
+    await run(`INSERT INTO client_service_pauses (client_id, service_id, starts_on) SELECT client_id, service_id, '2026-01-01' FROM client_services WHERE client_id = $1`, [id.Lee]);
   }
 
   it('changes the draft only, and one undo puts it back exactly', async () => {

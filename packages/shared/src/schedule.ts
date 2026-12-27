@@ -291,7 +291,8 @@ export const clinicClosedMarkedText = (name: string) => `Clinic closed (${name})
 /** What the app says when nothing has to be done about it. */
 export const clientAwayMarkedText = (reason: ClientAwayReason) => `Client away (${CLIENT_AWAY_REASON_LABELS[reason]}): goes on the schedule as cancelled by the client`;
 /** The client's service is paused (until a day, or not known) or has ended: no session should happen for it then. */
-export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held'), until: isoDate.nullable() });
+/** `from`: a recurring session whose pause hasn't started yet. */
+export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held'), until: isoDate.nullable(), from: isoDate.optional() });
 export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });

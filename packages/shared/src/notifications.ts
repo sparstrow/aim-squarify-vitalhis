@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SERVICE_SOURCES } from './clients.ts';
+import { SERVICE_SOURCES, servicePauseSchema } from './clients.ts';
 
 /**
  * Notifications for owners and admins:
@@ -37,6 +37,8 @@ export const notificationSchema = z.object({
   left: z.object({ lastDay: z.string(), account: z.enum(STAFF_LEFT_ACCOUNT) }).nullable(),
   /** service_resume: the day the held service is expected back. */
   resumeOn: z.string().nullable(),
+  /** service_resume: the pause it's about, while it's open. */
+  pause: servicePauseSchema.nullable(),
   /** service_not_offered: how many sessions, and the first and last day of them. */
   notOffered: z.object({ sessions: z.number().int(), firstOn: z.string(), lastOn: z.string() }).nullable(),
   /** service_review: the service on the profile as it is now, or null once removed. */
