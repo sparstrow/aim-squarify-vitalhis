@@ -5,6 +5,7 @@ import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
+import { dropTarget } from '@/components/calendar/session-edit';
 import { ClientDayLabels, clientDay, type ClientDays } from '@/components/calendar/client-days';
 import { closedAccessibleText, ClosedDayBadges, closedLabel, closedOnDay, hasClinicClosure } from '@/components/calendar/closed-days';
 
@@ -147,7 +148,7 @@ export function MonthGrid({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card">
+    <div data-drag-scroll className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card">
       <div className="flex h-full min-h-[34rem] min-w-[42rem] flex-col">
         <div className="grid shrink-0 grid-cols-7 border-b bg-muted/40">
           {WEEKDAYS.map((w) => (
@@ -158,7 +159,8 @@ export function MonthGrid({
         </div>
         <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
           {days.map((d) => {
-            const list = byDay.get(dayKey(d)) ?? [];
+            // An unsaved change comes first, so "+N more" never hides it.
+            const list = [...(byDay.get(dayKey(d)) ?? [])].sort((a, b) => Number(b.unsaved === 'new') - Number(a.unsaved === 'new'));
             const inMonth = isSameMonth(d, month);
             const label = format(d, 'EEEE, MMM d');
             const status = dayStatus(av, d);
@@ -173,6 +175,7 @@ export function MonthGrid({
             return (
               <div
                 key={dayKey(d)}
+                {...dropTarget(d)}
                 className={cn(
                   'flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b p-1 [&:nth-child(7n)]:border-r-0',
                   !inMonth && 'bg-muted/30',

@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { useSessionEdit } from '@/components/calendar/session-edit';
 import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
@@ -228,6 +229,8 @@ export function StaffViewPage() {
   // Off until the user turns it on; their last choice is remembered in this browser.
   const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyStaffWithSessions');
   const [openId, setOpenId] = useState<string | null>(null);
+  const edit = useSessionEdit();
+  const { leave, apply } = edit;
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const onlyWithSessionsId = useId();
@@ -303,7 +306,7 @@ export function StaffViewPage() {
   const openCell =
     addToDraft || booking.openAt
       ? (row: MatrixRow, day: Date) => {
-          if (!row.staffId) return;
+          if (!row.staffId || !leave()) return;
           const d = dayKey(day);
           if (addToDraft) setDraftSheet({ session: null, defaults: { staffId: row.staffId, date: d } });
           else booking.openAt!({ staffId: row.staffId, date: d, startTime: '09:00' });
@@ -311,20 +314,23 @@ export function StaffViewPage() {
       : undefined;
   const openSession = useCallback(
     (id: string) => {
+      if (!leave(id)) return;
       const d = draftData?.sessions.find((s) => s.id === id);
       if (d) setDraftSheet({ session: d });
       else setOpenId(id);
     },
-    [draftData],
+    [draftData, leave],
   );
 
   // When switching Week → Day while the Day query loads, avoid stacking 7 days of placeholder data into 1 column.
   const clockifyInView = useMemo(() => {
     if (!data) return [];
-    if (mode !== 'day' || !query.isPlaceholderData) return data.sessions;
-    const distinctDays = new Set(data.sessions.map((s) => dayKey(s.startAt)));
-    return distinctDays.size > 1 ? data.sessions.filter((s) => dayKey(s.startAt) === targetDayKey) : data.sessions;
-  }, [data, mode, query.isPlaceholderData, targetDayKey]);
+    // With an unsaved move or copy where it would go.
+    const sessions = apply(data.sessions, from, to, data.staff);
+    if (mode !== 'day' || !query.isPlaceholderData) return sessions;
+    const distinctDays = new Set(sessions.map((s) => dayKey(s.startAt)));
+    return distinctDays.size > 1 ? sessions.filter((s) => dayKey(s.startAt) === targetDayKey) : sessions;
+  }, [data, mode, query.isPlaceholderData, targetDayKey, apply, from, to]);
   const sessionsInView = useMemo(
     () =>
       !draftData?.week
@@ -624,7 +630,7 @@ export function StaffViewPage() {
         ) : (
           /* contain:size pins the grid to the remaining viewport height on md+ so only the matrix / time grid scrolls. */
           <div className="flex flex-1 flex-col max-md:min-h-0 md:min-h-80 md:[contain:size]">
-            <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
+            <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
               <AvailabilityProvider data={data}>
               {query.isPending ? (
                 <StaffViewSkeleton mode={mode} />
@@ -710,11 +716,13 @@ export function StaffViewPage() {
                       onSlotOpen={
                         addToDraft
                           ? (c, minutes) => {
+                              if (!leave()) return;
                               const d = slotDefaults(c.day, minutes, c.staffId);
                               setDraftSheet({ session: null, defaults: { staffId: d.staffId, date: d.date, start: d.startTime } });
                             }
-                          : booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
+                          : booking.openAt && ((c, minutes) => leave() && booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
                       }
+                      slotLabel={addToDraft ? 'Add a draft session' : 'New session'}
                     />
                   )}
                 </div>

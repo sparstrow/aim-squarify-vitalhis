@@ -46,7 +46,7 @@ import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
 import { DurationField, sessionMinutes } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
-import { Combobox, TagPicker, durationTo, hhmmOf } from '@/components/appointment-panel';
+import { Combobox, TagPicker, durationTo, hhmmOf, type CalendarTimes } from '@/components/appointment-panel';
 import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
@@ -86,6 +86,13 @@ export interface CreateDefaults {
   repeatWeeks?: number;
   /** Picked once the client's services load, when one has this name. */
   serviceName?: string;
+  /** From Duplicate on a calendar: the rest of the session, and where the original is (a copy has to go somewhere else). */
+  serviceId?: string;
+  location?: string;
+  room?: string;
+  tagIds?: string[];
+  billable?: boolean;
+  copyOf?: { start: string; staffId: string | null };
 }
 
 interface Form {
@@ -121,7 +128,7 @@ function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
   return {
     staffId: d.staffId ?? '',
     clientId: d.clientId ?? '',
-    serviceId: null,
+    serviceId: d.serviceId ?? null,
     date,
     startTime: d.startTime ?? nextHour(),
     durationMinutes: d.durationMinutes ?? 60,
@@ -130,11 +137,11 @@ function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
     endMode: (d.repeatWeeks ?? 1) > 1 ? 'count' : 'never',
     count: d.repeatWeeks && d.repeatWeeks > 1 ? d.repeatWeeks : 10,
     until: toInputDate(addDays(fromInputDate(date) ?? new Date(), 7 * 12)),
-    location: '',
-    room: '',
+    location: d.location ?? '',
+    room: d.room ?? '',
     status: null,
-    tagIds: [],
-    billable: true,
+    tagIds: d.tagIds ?? [],
+    billable: d.billable ?? true,
   };
 }
 
@@ -178,7 +185,8 @@ interface BookingOutcome {
   };
 }
 
-function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; onDone: () => void; onDirty: (dirty: boolean) => void }) {
+/** `onDone(true)`: something was booked. */
+export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defaults: CreateDefaults; onDone: (booked?: boolean) => void; onDirty: (dirty: boolean) => void } & CalendarTimes) {
   const rules = useNameRules();
   // Without it the server books as billable, and the switch isn't shown.
   const seesBillable = useCan('billing.status');
@@ -193,7 +201,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   /** Location picked by hand; until then it follows the therapist's hours. */
-  const [placeTouched, setPlaceTouched] = useState(false);
+  const [placeTouched, setPlaceTouched] = useState(!!defaults.location);
   /** Therapist assistant pairing: ticked by default when the service needs one. */
   const [bookAssistant, setBookAssistant] = useState(true);
   const [assistantStaffId, setAssistantStaffId] = useState('');
@@ -201,6 +209,20 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const [bookingOutcome, setBookingOutcome] = useState<BookingOutcome | null>(null);
   const dirty = !bookingOutcome && JSON.stringify(form) !== JSON.stringify(initial);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const ownStaff = defaults.copyOf?.staffId ?? null;
+  // Dragged on the calendar while the form is open.
+  useEffect(() => {
+    if (!moved || bookingOutcome) return;
+    setForm((f) => ({
+      ...f,
+      date: toInputDate(moved.start),
+      startTime: hhmmOf(moved.start),
+      durationMinutes: Math.max(1, Math.round((moved.end.getTime() - moved.start.getTime()) / 60_000)),
+      staffId: moved.staffId ?? ownStaff ?? f.staffId,
+      ...(f.weekdays.length <= 1 ? { weekdays: [moved.start.getDay()] } : {}),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
 
   const options = useQuery({
     queryKey: ['appointment-create-options'],
@@ -266,6 +288,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const checkedSessions = minutes === null ? [] : unskippedStarts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + minutes * 60_000).toISOString() }));
   const first = all[0] ?? null;
   const firstEnd = first && minutes !== null ? new Date(first.getTime() + minutes * 60_000) : null;
+
+  useEffect(() => {
+    if (first && firstEnd) onTimes?.({ start: first, end: firstEnd, staffId: form.staffId && form.staffId !== ownStaff ? form.staffId : null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first?.getTime(), firstEnd?.getTime(), form.staffId, onTimes]);
 
   const location = form.location.trim() || null;
   // Clinic, In-home, Online… from the service and tags: checked against where the therapist works.
@@ -476,7 +503,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         } else {
           toast.success(res.therapist.created === 1 ? 'Session booked in Clockify.' : `${res.therapist.created} sessions booked in Clockify.`);
         }
-        onDone();
+        onDone(true);
         return;
       }
       setBookingOutcome(res);
@@ -496,7 +523,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const hasAnyNote = !!(bookingNote || wrongSetting || otherLocation || assistantBookingNote || assistantWrongSetting);
   // Don't book before we know whether this client needs an assistant.
   const assistantLoading = !!form.clientId && assistantOptions.isLoading;
-  const canSubmit = !!body && !roomBlocked && !excluded && !genderRule && !assistantLoading && !assistantMissingPick && !assistantExcluded && !assistantGenderRule && !locked;
+  // A copy still on top of its original: it would be the same session twice.
+  const notMoved = !!defaults.copyOf && form.staffId === defaults.copyOf.staffId && form.clientId === defaults.clientId && !!first && first.getTime() === new Date(defaults.copyOf.start).getTime();
+  const canSubmit = !!body && !notMoved && !roomBlocked && !excluded && !genderRule && !assistantLoading && !assistantMissingPick && !assistantExcluded && !assistantGenderRule && !locked;
 
   return (
     <form
@@ -1020,7 +1049,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
 
       <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
         {bookingOutcome ? (
-          <Button type="button" className="ml-auto max-md:ml-0 max-md:flex-1" onClick={onDone}>
+          <Button type="button" className="ml-auto max-md:ml-0 max-md:flex-1" onClick={() => onDone(true)}>
             Done
           </Button>
         ) : (
@@ -1028,6 +1057,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             <span className="mr-auto text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
               {!form.staffId || !form.clientId || !form.serviceId
                 ? 'Pick a therapist, client and service'
+                : notMoved
+                  ? 'Move the copy to another time or day first'
                 : tooMany
                   ? `At most ${APPOINTMENT_CREATE_MAX} sessions at once`
                   : singleClosed
@@ -1066,7 +1097,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                                     ? 'Saved to Clockify'
                                     : `${sessions.length} sessions, saved to Clockify`}
             </span>
-            <Button type="button" variant="outline" className="max-md:flex-1" onClick={onDone} disabled={save.isPending}>
+            <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" className="max-md:flex-1" disabled={!canSubmit}>
@@ -1394,7 +1425,7 @@ export function AppointmentCreateSheet({ open, defaults, onClose }: { open: bool
             <SheetDescription>Booked in Clockify for the therapist.</SheetDescription>
           </div>
         </SheetHeader>
-        {open && <CreateForm key={round} defaults={defaults} onDirty={setDirty} onDone={onClose} />}
+        {open && <CreateForm key={round} defaults={defaults} onDirty={setDirty} onDone={() => onClose()} />}
       </SheetContent>
     </Sheet>
   );

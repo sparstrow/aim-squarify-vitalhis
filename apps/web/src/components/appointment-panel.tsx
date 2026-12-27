@@ -1,12 +1,15 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarDays,
   Check,
   ChevronsUpDown,
   CircleDot,
   Clock,
+  Copy,
   DoorOpen,
   Lock,
   MapPin,
@@ -214,7 +217,9 @@ export function AssistantMissingBadge({ compact = false, className }: { compact?
   );
 }
 
-function SessionCard({ a }: { a: AppointmentDetail }) {
+/** While a change isn't saved: `next`, the time it would move to, and `therapist`, who would have it. */
+function SessionCard({ a, next, therapist }: { a: AppointmentDetail; next?: { start: Date; end: Date } | null; therapist?: string }) {
+  const line = 'flex items-center justify-between gap-2 rounded-md px-3 py-2 text-sm max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1';
   return (
     <div className="rounded-lg border border-t-4 border-t-primary bg-card p-4 shadow-xs">
       <div className="flex items-start justify-between gap-3">
@@ -229,13 +234,36 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
           </Badge>
         )}
       </div>
-      <div className="mt-3 flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-sm max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1">
-        <span className="flex items-center gap-2 font-medium tabular-nums">
-          <Clock className="size-4 text-primary" aria-hidden="true" />
-          {formatTimeRange(a.startAt, a.endAt)}
+      <div className={cn(line, 'mt-3 bg-muted/60')}>
+        <span className={cn('flex items-center gap-2 font-medium tabular-nums', next && 'text-muted-foreground line-through')}>
+          <Clock className={cn('size-4', !next && 'text-primary')} aria-hidden="true" />
+          <span>
+            {next && <span className="sr-only">Now </span>}
+            {next && `${format(new Date(a.startAt), 'EEE, MMM d')}, `}
+            {formatTimeRange(a.startAt, a.endAt)}
+          </span>
         </span>
-        <span className="text-muted-foreground">{formatDuration(a.durationSeconds)}</span>
+        <span className="shrink-0 text-muted-foreground">{formatDuration(a.durationSeconds)}</span>
       </div>
+      {next && (
+        <div className={cn(line, 'mt-1.5 bg-primary/10')}>
+          <span className="flex items-center gap-2 font-medium tabular-nums">
+            <ArrowRight className="size-4 text-primary" aria-hidden="true" />
+            <span>
+              <span className="sr-only">New </span>
+              {`${format(next.start, 'EEE, MMM d')}, `}
+              {formatTimeRange(next.start.toISOString(), next.end.toISOString())}
+            </span>
+          </span>
+          <span className="shrink-0 text-muted-foreground">{formatDuration((next.end.getTime() - next.start.getTime()) / 1000)}</span>
+        </div>
+      )}
+      {therapist && (
+        <p className="mt-1.5 flex items-center gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm font-medium">
+          <UserRound className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          {a.staffName ? `${therapist} instead of ${a.staffName}` : therapist}
+        </p>
+      )}
     </div>
   );
 }
@@ -441,15 +469,39 @@ export function TagPicker(props: {
 
 // ─── Edit form ───
 
-function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void }) {
+/** Beside a calendar: where the session was dropped, and the form's times back to it. `staffId` null = the session's own therapist. */
+export interface CalendarTimes {
+  moved?: { start: Date; end: Date; staffId: string | null } | null;
+  onTimes?: (t: { start: Date; end: Date; staffId: string | null }) => void;
+}
+
+export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void } & CalendarTimes) {
   const rules = useNameRules();
   const policyEnabled = useClinicSettings().data?.statusBilling.enabled;
   const seesBilling = useCan('billing.status') && a.billable !== null;
   const queryClient = useQueryClient();
   const ids = useId();
   const initial = useMemo(() => toForm(a), [a]);
-  const [form, setForm] = useState<FormState>(initial);
+  // Someone else has it that day: most often cover for the one who had it. Back to their own: as it was.
+  const withTherapist = (staffId: string | null, own: string | null): Partial<FormState> =>
+    staffId === null
+      ? { staffId, type: initial.type, coveringFor: initial.coveringFor }
+      : { staffId, ...(initial.type === null || initial.type === 'standing' ? { type: 'coverage' as const, coveringFor: own } : {}) };
+  const dropOn = (f: FormState): FormState =>
+    droppedAt
+      ? {
+          ...f,
+          date: toInputDate(droppedAt.start),
+          startTime: hhmmOf(droppedAt.start),
+          durationMinutes: Math.max(1, Math.round((droppedAt.end.getTime() - droppedAt.start.getTime()) / 60_000)),
+          ...(droppedAt.staffId !== f.staffId ? withTherapist(droppedAt.staffId, a.staffId ?? null) : {}),
+        }
+      : f;
+  const [form, setForm] = useState<FormState>(() => dropOn(initial));
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  // Dragged again while the form is open.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setForm(dropOn), [droppedAt]);
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [closedName, setClosedName] = useState<string | null>(null);
@@ -492,7 +544,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     enabled: canChangeStaff,
     staleTime: 5 * 60_000,
   });
-  const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName));
+  const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName || s.id === form.staffId));
   // Services follow the client and the therapist: the one picked, else the session's own (found by name).
   const serviceStaffId = form.staffId ?? therapists.find((s) => s.name === a.staffName)?.id ?? null;
   const services = useQuery({
@@ -539,6 +591,10 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const start = startOf(form);
   const minutes = sessionMinutes(form.durationMinutes);
   const end = start && minutes !== null ? new Date(start.getTime() + minutes * 60_000) : null;
+  useEffect(() => {
+    if (start && end) onTimes?.({ start, end, staffId: form.staffId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start?.getTime(), end?.getTime(), form.staffId, onTimes]);
   const statuses = options.data?.statuses ?? [];
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const manualBillingChange =
@@ -575,7 +631,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
-        <SessionCard a={a} />
+        <SessionCard a={a} next={start && end && (form.date !== initial.date || form.startTime !== initial.startTime || form.durationMinutes !== initial.durationMinutes) ? { start, end } : null} therapist={form.staffId ? options.data?.therapists.find((s) => s.id === form.staffId)?.name : undefined} />
 
         {err && (
           <Alert variant="destructive">
@@ -657,10 +713,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
                 placeholder="Pick a therapist"
                 searchPlaceholder="Search therapists…"
                 onChange={(v) => {
-                  if (v === CURRENT_STAFF) return set({ staffId: null, type: initial.type, coveringFor: initial.coveringFor });
-                  // Someone else has it that day: most often cover for the one who had it.
-                  const own = options.data?.therapists.find((s) => s.name === a.staffName)?.id ?? null;
-                  set({ staffId: v, ...(initial.type === null || initial.type === 'standing' ? { type: 'coverage' as const, coveringFor: own } : {}) });
+                  set(withTherapist(v === CURRENT_STAFF ? null : v, options.data?.therapists.find((s) => s.name === a.staffName)?.id ?? null));
                 }}
               />
             )}
@@ -887,7 +940,7 @@ export const detailQuery = (id: string | null) => ({
 });
 
 /** Session details beside the table. Edit opens the slide-over form; Clockify-locked sessions can't be edited. */
-export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: string; onClose: () => void; onEdit: () => void; /** Show another session here (the cover of this one, say). */ onOpen?: (id: string) => void }) {
+export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen, onDuplicate }: { id: string; onClose: () => void; onEdit: () => void; /** On a calendar: a copy to place there. */ onDuplicate?: () => void; /** Show another session here (the cover of this one, say). */ onOpen?: (id: string) => void }) {
   const seesAll = useCan('appointments.read');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
@@ -962,6 +1015,16 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: st
                 </Button>
               </HelpTarget>
               <AddStandingDialog id={a.id} open={adding} onClose={() => setAdding(false)} />
+            </div>
+          )}
+          {onDuplicate && (
+            <div className="mt-3">
+              <HelpTarget help={APPOINTMENTS_HELP.duplicateSession}>
+                <Button variant="outline" size="sm" onClick={onDuplicate}>
+                  <Copy aria-hidden="true" />
+                  Duplicate
+                </Button>
+              </HelpTarget>
             </div>
           )}
           {a.assistantMissing && (

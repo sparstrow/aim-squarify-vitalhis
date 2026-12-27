@@ -4,8 +4,8 @@ import type { HelpMap } from '@/components/help/types';
 export const CALENDAR_HELP = {
   calendar: {
     title: 'Calendar',
-    body: 'The sessions logged in Clockify, shown three ways: the Schedule (day, week, month or agenda), the Staff view (one row per therapist) and the Client view (one row per client). Click a session to see its details.',
-    note: 'Sessions live in Clockify: New session books them there, and edits are saved there. Staff accounts see only their own sessions.',
+    body: 'The sessions logged in Clockify, shown three ways: the Schedule (day, week, month or agenda), the Staff view (one row per therapist) and the Client view (one row per client). Click a session to see its details, or right-click it for more. Drag a session to another time or day, or drag its top or bottom edge to change how long it is: the form opens beside the calendar, and nothing changes until you save it there.',
+    note: 'Sessions live in Clockify: New session books them there, and edits are saved there. Cancel puts a dragged session back where it was. Staff accounts see only their own sessions.',
   },
   mine: {
     title: 'My calendar',

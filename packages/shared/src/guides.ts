@@ -2422,6 +2422,50 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'move-sessions',
+    area: 'Calendar and sessions',
+    title: 'Move, stretch or duplicate a session on the calendar',
+    summary:
+      'Drag a session to another time or day, or drag its edge to make it longer or shorter. Right-click it for more, such as Duplicate. The form opens beside the calendar, and nothing changes until you save it there.',
+    who: 'Anyone who can edit appointments. Duplicate needs the right to create sessions; giving a session to another therapist needs the rights to create and delete them',
+    needs: 'appointments.edit',
+    steps: [
+      {
+        text: 'Open Calendar, or the Schedule tab of a client or therapist. Hold the mouse button on a session and drag it to its new time or day. The faded card shows where it was; the outlined one shows where it would go. In Staff view, drop it on another therapist’s row to give it to them.',
+        shot: { src: 'move-session-drag.png', caption: 'Dragged from Tuesday to Thursday, not saved yet.' },
+      },
+      {
+        text: 'To change how long it is, drag its bottom edge (or its top edge on a taller card). Times go by quarter hours.',
+      },
+      {
+        text: 'Check the form beside the calendar. It shows the old and the new time, and any warning. You can keep dragging, or type the times there. Click Save changes to save it, or Cancel to put it back how it was.',
+      },
+      {
+        text: 'Right-click a session for its menu: Open details, Edit, Duplicate, the client’s and therapist’s profiles, and Delete.',
+        shot: { src: 'move-session-menu.png', caption: 'The right-click menu of a session.' },
+      },
+      {
+        text: 'To repeat a session on another day, click Duplicate. Drag the copy to its day and time, then click Book. Do it again for each other day.',
+        shot: { src: 'move-session-duplicate.png', caption: 'A copy of Tuesday’s session, dragged to Thursday.' },
+      },
+      {
+        text: 'Right-click an empty time to book a new session there. Anywhere else in the app, right-click has Back, Forward, Reload, Search and Keyboard shortcuts.',
+        shot: { src: 'move-session-empty.png', caption: 'Right-click on an empty time.' },
+      },
+    ],
+    situations: [
+      { when: 'You change your mind while dragging', shows: 'Press Esc before letting go: the session goes back and no form opens.' },
+      { when: 'The session belongs to a recurring session', shows: 'After Save changes the app asks which events to change, as when you edit it.' },
+      { when: 'It would clash with something', shows: 'The form shows the same warnings as always, and the button says Save anyway. A closed day or a full room can’t be saved.' },
+      { when: 'The copy is still on top of the original', shows: 'Book stays off until you move the copy to another time, day or therapist.' },
+      { when: 'You duplicate a session that repeats, or was cancelled', shows: 'The copy is an ordinary one-off session. For the same time every week, use Add to recurring sessions instead.' },
+      { when: 'You click another session before saving', shows: 'The app asks whether to discard your unsaved changes.' },
+      { when: 'A session won’t drag', shows: 'It is locked in Clockify, its timer is still running, or it is a draft (click a draft to change it). The usual week of recurring sessions can’t be dragged either.' },
+      { when: 'You are on a phone or tablet', shows: 'Dragging is for a mouse or trackpad. Tap the session, then Edit or Duplicate.' },
+      { when: 'You need the browser’s own menu', shows: 'Hold Shift and right-click. It also still opens on text boxes, links and selected text.' },
+    ],
+  },
+  {
     id: 'session-status',
     area: 'Calendar and sessions',
     title: 'Mark a session cancelled, no-show or to be confirmed',

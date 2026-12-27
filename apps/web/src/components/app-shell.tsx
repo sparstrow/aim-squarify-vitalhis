@@ -11,6 +11,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { AppContextMenu } from '@/components/app-context-menu';
 import { AskIcon, AskPanel } from '@/components/ai-chat/ask-panel';
 import { NotificationBell } from '@/components/notification-bell';
 import { CommandPalette } from '@/components/command-palette';
@@ -280,7 +281,7 @@ export function AppShell() {
   };
 
   return (
-    <div className="relative flex h-svh overflow-hidden">
+    <AppContextMenu className="relative flex h-svh overflow-hidden">
       {mobileOpen && (
         <div className="fixed inset-0 z-30 bg-black/40 animate-in fade-in-0 duration-(--dur-base) md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
       )}
@@ -346,7 +347,7 @@ export function AppShell() {
       <ShortcutsDialog />
       <AlertsPrompt />
       {canAsk && <AskPanel open={asking} onOpenChange={setAsking} />}
-    </div>
+    </AppContextMenu>
   );
 }
 

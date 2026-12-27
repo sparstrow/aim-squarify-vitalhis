@@ -1,11 +1,9 @@
 # Calendar
 
 ## Overview
-Three read-only screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** opens the existing appointment edit sheet, and saving refreshes the calendar.
+Three screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
 
 Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
-
-Sessions can't be created or dragged here, because Clockify owns them. The prototype's create, drag-to-move, floor plan, time-off and recurrence features are left out.
 
 - **Schedule** (`/calendar`): Day / Week / Month / Agenda. The chosen view is kept in the browser (`localStorage`, the view name only).
   - **Week:** one column per day, with sessions placed by time. If a day needs more than 3 side-by-side lanes, it shows hourly blocks instead ("14 sessions", with a bar coloured by discipline). Clicking a block opens that day, scrolled to that hour. At this clinic's volume (about 80 sessions a day), side-by-side cards would be too thin to read.
@@ -34,6 +32,16 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
 - **Clinic holidays** (from [holidays](../holidays/README.md)): closed days or part-day closures for the whole clinic or a location are shown on the calendar.
 - **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens the draft sheet, not the session details. Draft sessions with warnings (step 6) get the same red outline as booked sessions that clash, with the reasons in the tooltip, and the summary adds "· N to check". See [scheduling-assistant](../scheduling-assistant/README.md).
 - **New session from an empty cell** (Staff and Client week views): clicking the empty space in a cell (or its **+**, shown on hover and keyboard focus) opens **New session** with that day, 9:00 AM, and the row's therapist (Staff view) or client (Client view) filled in. In draft mode, when the week has a draft, it opens **Add a draft session** instead. Staff Day view's empty time slots do the same, at the clicked time. Needs `appointments.create` (or `schedule.plan` for drafts).
+
+### Moving and duplicating sessions
+On every calendar of booked sessions, the client and staff profiles' Schedule tabs included:
+- **Drag** a session to another time or day (`appointments.edit`), or its top or bottom edge to change how long it is. It lands on quarter hours (`dragTimes`, `packages/shared/src/session-drag.ts`). In Staff view and the Schedule's Day view, dropping it on another therapist gives it to them; that also needs `appointments.create` and `appointments.delete`, as in the form.
+- **Nothing is saved by the calendar.** The unsaved change is drawn where it would go and the original is faded; the form opens beside the calendar and only its **Save changes** writes it, through the same `PATCH /api/appointments/:id` with the same warnings and the same question for a recurring session. **Cancel** puts it back. Typing in the form moves the card, and dragging again fills in the form. Esc cancels a drag.
+- **Duplicate** (`appointments.create`; right-click menu or the details pane) opens New session with a copy: client, therapist, service, location, room, tags and length. The copy is a one-off (no status, series or cover) and can't be booked while it's still on top of its original. Booking uses `POST /api/appointments`.
+- **Can't be dragged:** drafts, running timers, sessions locked in Clockify, the usual week, and anything by touch (the page scrolls instead).
+- **Right-click menu** (`components/app-context-menu.tsx`, for the whole app): a session has Open details, Edit, Duplicate, the two profiles and Delete, each only for those who may; an empty time has New session (or Add a draft session) there; everywhere else Back, Forward, Reload, Search and Keyboard shortcuts. The browser's own menu stays on text boxes, links, pictures, selected text and pop-ups, and with Shift held.
+
+All of it lives in `components/calendar/session-edit.tsx` (`useSessionEdit`), one per calendar page.
 
 ### My calendar
 What a therapist's account (`appointments.read_own` without `appointments.read`) sees at `/calendar`. It is the Schedule laid out for one person (`own` on `ScheduleCalendar`):
@@ -81,7 +89,7 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
   - `view` is `schedule`, `staff` or `clients`. It is recorded in the audit event only.
   - It's a POST, so the dates stay out of URLs and logs.
 - **Response:** `{ sessions, staff, clients, disciplines, closed, truncated, own? }`.
-  - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room }`. They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
+  - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room, locked? }` (`locked` only when Clockify has it locked, so it isn't draggable). They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
   - `closed`: closed days (`closedDaySchema`) in the range for the whole clinic or a location.
   - `staff`: active staff (if the account has `staff.read`), plus anyone with a session in the range.
   - `clients` (`{ id, name, careStatus, projectId }`, `projectId` being the Clockify project id the booking form uses): clients in care, meaning active or on hold and not archived (if the account has `clients.read`), plus anyone with a session in the range.
@@ -96,4 +104,4 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
 ## Notes
 - Times are shown in the browser's time zone, and weeks start on Monday.
 - Day columns cover 7 AM to 8 PM, widened to fit any session outside that.
-- Tests: `apps/api/test/calendar.test.ts`.
+- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/session-drag.test.ts`.

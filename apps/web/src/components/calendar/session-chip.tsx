@@ -10,6 +10,7 @@ import { MARK_TEXT } from '@/components/series-scope';
 import { typeText } from '@/components/session-type';
 import { insteadText, OUTCOME_SHORT, outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { CALENDAR_HELP } from './help';
+import { useCalendarEdit, useSessionMenu } from './session-edit';
 import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
 /** `range`: start and end instead of the start only. `place`: location and room. */
@@ -50,6 +51,7 @@ export function SessionChip({
   className,
   style,
   compact,
+  edges,
 }: {
   session: CalendarSession;
   disciplines: CalendarResponse['disciplines'];
@@ -60,7 +62,13 @@ export function SessionChip({
   style?: CSSProperties;
   /** One line only (month grid, short blocks). */
   compact?: boolean;
+  /** Where it's placed by time: its bottom edge (and its top, with room for it) can be dragged to change how long it is. */
+  edges?: 'end' | 'both';
 }) {
+  const edit = useCalendarEdit();
+  const openMenu = useSessionMenu();
+  const movable = !!edit?.movable(s);
+  const waiting = s.unsaved === 'new';
   const tone = toneFor(disciplines, s.disciplineId);
   const text: Record<ChipField, string | null> = {
     time: formatTime(s.startAt),
@@ -77,7 +85,7 @@ export function SessionChip({
   const live = useSessionConflict(s);
   const liveSetting = useSessionWrongSetting(s);
   // Marked as their time off: being away is the point, not a problem.
-  const conflict = s.draft || s.timeOff ? null : live;
+  const conflict = s.draft || s.timeOff || s.unsaved === 'was' ? null : live;
   const issues = s.draft
     ? (s.warnings ?? [])
     : [
@@ -87,7 +95,7 @@ export function SessionChip({
         ...(liveSetting ? [wrongSettingText(liveSetting)] : []),
         ...(s.warnings ?? []),
       ];
-  const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
+  const base = s.draft ? `Draft: ${describeSession(s)}` : waiting ? `Not saved yet: ${describeSession(s)}` : s.unsaved ? `Being moved from here: ${describeSession(s)}` : describeSession(s);
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
   const statusKind = s.status?.kind ?? null;
   const off = s.timeOff;
@@ -141,6 +149,8 @@ export function SessionChip({
         e.stopPropagation();
         onOpen(s.id);
       }}
+      onPointerDown={movable ? (e) => edit!.begin(s, ((e.target as HTMLElement).dataset.edge as 'start' | 'end' | undefined) ?? 'move', e) : undefined}
+      onContextMenu={(e) => openMenu(e, s, onOpen)}
       title={label}
       aria-label={label}
       aria-pressed={selected}
@@ -156,6 +166,9 @@ export function SessionChip({
         s.draft && 'border-2 border-dashed border-primary/70',
         issues.length > 0 && 'border-destructive ring-1 ring-destructive',
         selected && 'ring-2 ring-primary',
+        movable && 'cursor-grab',
+        s.unsaved === 'was' && 'border-dashed opacity-35',
+        waiting && 'border-dashed border-primary shadow-lg ring-2 ring-primary backdrop-blur-xl',
         className,
       )}
     >
@@ -210,6 +223,8 @@ export function SessionChip({
           );
         })
       )}
+      {movable && edges === 'both' && <span data-edge="start" className="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize" />}
+      {movable && edges && <span data-edge="end" className={cn('absolute inset-x-0 bottom-0 cursor-ns-resize', compact ? 'h-1.5' : 'h-2.5')} />}
     </button>
   );
 }

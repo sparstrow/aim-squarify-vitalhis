@@ -8,6 +8,7 @@ import { DayStrip, useWeekDay } from './day-strip';
 import { SessionChip, type ChipField } from './session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from './availability';
 import { ClientDayLabels, clientDay, type ClientDays } from './client-days';
+import { dropTarget, useSlotMenu } from './session-edit';
 import { ClosedDayBadges, ClosedDayBanner, closedOnDay, hasClinicClosure } from './closed-days';
 
 export interface MatrixRow {
@@ -124,7 +125,7 @@ export function WeekMatrix({
 
   const gridTemplate = `minmax(11rem, 14rem) repeat(${days.length}, minmax(8.5rem, 1fr))`;
   return (
-    <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card" role="grid" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} and day`} aria-rowcount={rows.length + 1}>
+    <div data-drag-scroll className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card" role="grid" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} and day`} aria-rowcount={rows.length + 1}>
       <div className="grid" style={{ gridTemplateColumns: gridTemplate, minWidth: `calc(11rem + ${days.length * 8.5}rem)` }}>
         <div role="columnheader" className="sticky top-0 left-0 z-30 border-r border-b bg-muted px-3 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           {rowHeaderLabel}
@@ -210,6 +211,7 @@ function MatrixCell({
   variant?: 'grid' | 'card';
 }) {
   const card = variant === 'card';
+  const openSlotMenu = useSlotMenu();
   const status = dayStatus(useStaffAvailability(staffId), day);
   const list = [...sessions].sort((a, b) => a.startAt.localeCompare(b.startAt));
   const off = status?.timeOff;
@@ -220,6 +222,8 @@ function MatrixCell({
     <div
       role={card ? undefined : 'gridcell'}
       onClick={onCellClick}
+      onContextMenu={onAdd && ((e) => !e.defaultPrevented && openSlotMenu(e, addLabel, onAdd))}
+      {...dropTarget(day, staffId)}
       className={cn(
         'group/cell flex min-w-0 flex-col gap-1',
         card ? 'gap-1.5 p-2.5' : 'border-b border-l p-1',

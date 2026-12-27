@@ -117,7 +117,7 @@ export const APPOINTMENTS_HELP = {
   },
   editSession: {
     title: 'Edit appointment',
-    body: 'Changes the session in Clockify first; this copy is updated only once Clockify accepts it. Staff and notes can’t be changed here.',
+    body: 'Changes the session in Clockify first; this copy is updated only once Clockify accepts it. Notes can’t be changed here.',
     note: 'Needs the “Edit sessions” permission. A session locked in Clockify, or one changed in Clockify since the last sync, can’t be saved: sync and look again.',
   },
   duration: {
@@ -146,6 +146,11 @@ export const APPOINTMENTS_HELP = {
     title: 'Delete sessions',
     body: 'Permanently deletes the listed sessions in Clockify, and they disappear here too. Clockify has no undo.',
     note: 'Needs the “Delete sessions” permission. Locked sessions, or ones changed in Clockify since the last sync, aren’t deleted. The result lists why.',
+  },
+  duplicateSession: {
+    title: 'Duplicate',
+    body: 'Makes a copy with the same client, therapist, service, room and length. Drag the copy to its new time or day (or type them), then book it. Nothing is saved until you do.',
+    note: 'Needs the “Create sessions” permission. The copy is a one-off session, even when the original repeats weekly.',
   },
   deleteSession: {
     title: 'Delete session',
