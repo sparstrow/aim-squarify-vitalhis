@@ -34,7 +34,7 @@ import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import { ClinicRecurring, ShowingSelect } from '@/components/schedule/person-recurring';
-import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftDefaults } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';
 
 type StaffMode = 'week' | 'day';
@@ -229,8 +229,6 @@ export function StaffViewPage() {
   // Off until the user turns it on; their last choice is remembered in this browser.
   const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyStaffWithSessions');
   const [openId, setOpenId] = useState<string | null>(null);
-  const edit = useSessionEdit();
-  const { leave, apply } = edit;
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const onlyWithSessionsId = useId();
@@ -238,7 +236,7 @@ export function StaffViewPage() {
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
-  const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
+  const [draftSheet, setDraftSheet] = useState<DraftDefaults | null>(null);
   const [discipline, setDiscipline] = useState(ALL);
 
   useEffect(() => {
@@ -297,6 +295,8 @@ export function StaffViewPage() {
   const draftOn = canPlan && draftMode;
   const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
   const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
+  const edit = useSessionEdit(draftData);
+  const { leave, apply } = edit;
   const drafts = useMemo(
     () => draftsToCalendar(unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey)),
     [draftData, mode, targetDayKey, draftsToCalendar],
@@ -308,19 +308,14 @@ export function StaffViewPage() {
       ? (row: MatrixRow, day: Date) => {
           if (!row.staffId || !leave()) return;
           const d = dayKey(day);
-          if (addToDraft) setDraftSheet({ session: null, defaults: { staffId: row.staffId, date: d } });
+          if (addToDraft) setDraftSheet({ staffId: row.staffId, date: d });
           else booking.openAt!({ staffId: row.staffId, date: d, startTime: '09:00' });
         }
       : undefined;
-  const openSession = useCallback(
-    (id: string) => {
-      if (!leave(id)) return;
-      const d = draftData?.sessions.find((s) => s.id === id);
-      if (d) setDraftSheet({ session: d });
-      else setOpenId(id);
-    },
-    [draftData, leave],
-  );
+  const openSession = (id: string) => {
+    if (drafts.some((d) => d.id === id)) edit.drafts?.edit(id);
+    else if (leave(id)) setOpenId(id);
+  };
 
   // When switching Week → Day while the Day query loads, avoid stacking 7 days of placeholder data into 1 column.
   const clockifyInView = useMemo(() => {
@@ -331,17 +326,12 @@ export function StaffViewPage() {
     const distinctDays = new Set(sessions.map((s) => dayKey(s.startAt)));
     return distinctDays.size > 1 ? sessions.filter((s) => dayKey(s.startAt) === targetDayKey) : sessions;
   }, [data, mode, query.isPlaceholderData, targetDayKey, apply, from, to]);
-  const sessionsInView = useMemo(
-    () =>
-      !draftData?.week
-        ? clockifyInView
-        : onlyCheck && drafts.some((d) => d.warnings?.length)
-          ? drafts.filter((d) => d.warnings?.length)
-          : onlyDrafts
-            ? drafts
-            : [...clockifyInView, ...drafts],
-    [clockifyInView, draftData, onlyDrafts, onlyCheck, drafts],
-  );
+  const sessionsInView = useMemo(() => {
+    if (!draftData?.week) return clockifyInView;
+    const planned = apply(drafts, from, to, data?.staff, true);
+    if (onlyCheck && drafts.some((d) => d.warnings?.length)) return planned.filter((d) => d.warnings?.length || d.unsaved);
+    return onlyDrafts ? planned : [...clockifyInView, ...planned];
+  }, [clockifyInView, draftData, onlyDrafts, onlyCheck, drafts, apply, from, to, data?.staff]);
 
   // Group sessions by staff id, plus an "Unknown staff" row when any session has staffId === null.
   const allStaffRows = useMemo<StaffRowData[]>(() => {
@@ -576,10 +566,10 @@ export function StaffViewPage() {
             onOnlyDrafts={setOnlyDrafts}
             onlyCheck={onlyCheck}
             onOnlyCheck={setOnlyCheck}
-            onAdd={() => setDraftSheet({ session: null, defaults: { date: mode === 'day' ? targetDayKey : draftWeekStart } })}
+            onAdd={() => setDraftSheet({ date: mode === 'day' ? targetDayKey : draftWeekStart })}
           />
         )}
-        <DraftSessionSheet weekStart={draftWeekStart} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
+        <DraftSessionSheet weekStart={draftWeekStart} defaults={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
         {!query.isError && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
@@ -599,7 +589,7 @@ export function StaffViewPage() {
                 <>
                   <HelpTarget help={CALENDAR_HELP.weekSummary}>
                     {formatSessionSummary(visibleSessions)} {rangeLabel}
-                    {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft).length} draft`}
+                    {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft && s.unsaved !== 'was').length} draft`}
                     {draftOn && visibleSessions.some((s) => s.warnings?.length) && ` · ${visibleSessions.filter((s) => s.warnings?.length).length} to check`}
                     {trimmedSearch || discipline !== ALL ? ' · filtered' : ''}
                   </HelpTarget>
@@ -698,7 +688,7 @@ export function StaffViewPage() {
                       disciplines={data!.disciplines}
                       fields={WEEK_FIELDS}
                       onOpen={openSession}
-                      selectedId={openId}
+                      selectedId={edit.selected ?? openId}
                       onCellOpen={openCell}
                       cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
                       closed={data!.closed}
@@ -710,7 +700,7 @@ export function StaffViewPage() {
                       disciplines={data!.disciplines}
                       fields={DAY_FIELDS}
                       onOpen={openSession}
-                      selectedId={openId}
+                      selectedId={edit.selected ?? openId}
                       minColumnWidth={150}
                       emptyColumnHint="No sessions"
                       onSlotOpen={
@@ -718,7 +708,7 @@ export function StaffViewPage() {
                           ? (c, minutes) => {
                               if (!leave()) return;
                               const d = slotDefaults(c.day, minutes, c.staffId);
-                              setDraftSheet({ session: null, defaults: { staffId: d.staffId, date: d.date, start: d.startTime } });
+                              setDraftSheet({ staffId: d.staffId, date: d.date, start: d.startTime });
                             }
                           : booking.openAt && ((c, minutes) => leave() && booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
                       }

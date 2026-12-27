@@ -1080,7 +1080,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'draft-profile.png', caption: 'A client’s Schedule tab with Draft switched on.' },
       },
       {
-        text: 'Click a draft session to change its therapist, day, time, length or room, or to remove it. Just this week changes only the draft. From now on also changes their recurring session.',
+        text: 'Drag a draft session to another time or day, or drag its top or bottom edge to change how long it is. You can also click it to change its therapist, day, time, length or room, or to remove it. The form opens beside the calendar: click Save to keep the change, or Cancel to put it back. Just this week changes only the draft. From now on also changes their recurring session.',
         shot: { src: 'draft-profile-session.png', caption: 'Changing one draft session.' },
       },
       { text: 'To add a session, click an empty time in the calendar or Add session. The client or therapist is already filled in.' },
@@ -2435,7 +2435,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'move-session-drag.png', caption: 'Dragged from Tuesday to Thursday, not saved yet.' },
       },
       {
-        text: 'To change how long it is, drag its bottom edge (or its top edge on a taller card). Times go by quarter hours.',
+        text: 'To change how long it is, drag its top edge up or down to change the start, or its bottom edge to change the end. A small line shows on both edges when you point at the card. Times go by quarter hours. Edges can be dragged where the calendar shows hours: Day and Week in the Schedule and on profiles, and Day in Staff view.',
+        shot: { src: 'move-session-stretch.png', caption: 'A draft session stretched upwards from its top edge. Red: outside the therapist’s hours.' },
       },
       {
         text: 'Check the form beside the calendar. It shows the old and the new time, and any warning. You can keep dragging, or type the times there. Click Save changes to save it, or Cancel to put it back how it was.',
@@ -2449,6 +2450,9 @@ export const GUIDES: Guide[] = [
         shot: { src: 'move-session-duplicate.png', caption: 'A copy of Tuesday’s session, dragged to Thursday.' },
       },
       {
+        text: 'Draft sessions work the same (Plan schedules): switch on Draft, then drag, stretch or duplicate them. Click Save, or Add session for a copy. Nothing goes to Clockify until the week is published.',
+      },
+      {
         text: 'Right-click an empty time to book a new session there. Anywhere else in the app, right-click has Back, Forward, Reload, Search and Keyboard shortcuts.',
         shot: { src: 'move-session-empty.png', caption: 'Right-click on an empty time.' },
       },
@@ -2460,7 +2464,8 @@ export const GUIDES: Guide[] = [
       { when: 'The copy is still on top of the original', shows: 'Book stays off until you move the copy to another time, day or therapist.' },
       { when: 'You duplicate a session that repeats, or was cancelled', shows: 'The copy is an ordinary one-off session. For the same time every week, use Add to recurring sessions instead.' },
       { when: 'You click another session before saving', shows: 'The app asks whether to discard your unsaved changes.' },
-      { when: 'A session won’t drag', shows: 'It is locked in Clockify, its timer is still running, or it is a draft (click a draft to change it). The usual week of recurring sessions can’t be dragged either.' },
+      { when: 'A session won’t drag', shows: 'It is locked in Clockify, its timer is still running, or it is a draft in a week marked ready (click Back to draft first). The usual week of recurring sessions can’t be dragged either.' },
+      { when: 'You drag a draft session', shows: 'It stays in its own week. After saving, a message and a red outline say if there is something to check at the new time.' },
       { when: 'You are on a phone or tablet', shows: 'Dragging is for a mouse or trackpad. Tap the session, then Edit or Duplicate.' },
       { when: 'You need the browser’s own menu', shows: 'Hold Shift and right-click. It also still opens on text boxes, links and selected text.' },
     ],

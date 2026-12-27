@@ -2,16 +2,20 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Copy, Eye, Lock, Pencil, Trash2, UserRound, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import { dragTimes, type AppointmentDetail, type CalendarSession, type DragMode } from '@vitalhis/shared';
+import { dragTimes, weekDates, type AppointmentDetail, type CalendarSession, type DraftSession, type DraftWeek, type DragMode } from '@vitalhis/shared';
 import { useAppMenu, type AppMenuItem } from '@/components/app-context-menu';
 import { CreateForm } from '@/components/appointment-create';
 import { detailQuery, EditForm, hhmmOf } from '@/components/appointment-panel';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { HelpTarget } from '@/components/help/help-target';
+import { DraftSessionForm, draftWeekKey } from '@/components/schedule/draft-week';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
 import { sessionEnd } from '@/lib/calendar';
 import { openClientProfileInNewTab } from '@/lib/client-profile';
 import { toInputDate } from '@/lib/date-ranges';
@@ -22,7 +26,7 @@ import { useCan } from '@/lib/session';
  * Changing sessions on a calendar: drag one to another time or day, drag its edge to change how long
  * it is, or duplicate it. Nothing is saved by the calendar. The change shows where it would go, the
  * form opens beside it, and only the form's own Save writes it (with every check it already makes);
- * Cancel puts the calendar back as it was.
+ * Cancel puts the calendar back as it was. A week's draft sessions work the same, with their own form.
  */
 
 /** The id of the session shown where a change would put it. */
@@ -39,6 +43,8 @@ interface Editing {
   kind: Kind;
   id: string;
   session: CalendarSession | null;
+  /** A draft session, and the week it is planned in. */
+  draft?: { weekStart: string; session: DraftSession };
 }
 interface Shown {
   kind: Kind;
@@ -66,7 +72,8 @@ function hoursAt(el: HTMLElement, y: number) {
   return { from: start * 60, to: end * 60, minute: start * 60 + ((y - el.getBoundingClientRect().top) / height) * 60 };
 }
 
-export function useSessionEdit() {
+/** `week`: the draft on screen, whose sessions can be changed too (until it's marked ready). */
+export function useSessionEdit(week?: DraftWeek) {
   const queryClient = useQueryClient();
   const canEdit = useCan('appointments.edit');
   const canCreate = useCan('appointments.create');
@@ -79,6 +86,9 @@ export function useSessionEdit() {
   const [removing, setRemoving] = useState<string | null>(null);
   const dirty = useRef(false);
   const list = useRef<readonly CalendarSession[]>([]);
+  const draftList = useRef<readonly CalendarSession[]>([]);
+  const draftOf = (id: string) => week?.sessions.find((d) => d.id === id && !d.published);
+  const draftsOpen = !!week?.week && week.week.status !== 'ready';
   /** The one whose details are open: still known after going to another week. */
   const opened = useRef<CalendarSession | null>(null);
   const latest = useRef({ editing, shown });
@@ -87,6 +97,12 @@ export function useSessionEdit() {
   useEffect(() => () => stopDrag.current?.(), []);
 
   const start = (next: Editing, times: EditTimes | null) => {
+    if (next.session?.draft) {
+      const session = draftOf(next.id);
+      // Published or removed in the meantime.
+      if (!session) return cancel();
+      next = { ...next, draft: { weekStart: week!.weekStart, session } };
+    }
     dirty.current = !!times;
     setEditing(next);
     setDropped(times);
@@ -104,6 +120,8 @@ export function useSessionEdit() {
     dirty.current = false;
     setEditing(null);
     setDropped(null);
+    // The form has put the saved draft week in place already.
+    if (was?.session.draft) return void window.setTimeout(() => setShown((s) => (s === was ? null : s)), 0);
     void queryClient.refetchQueries({ queryKey: ['calendar'], type: 'active' }, { cancelRefetch: false }).finally(() => setShown((s) => (s === was ? null : s)));
   }, [queryClient]);
   /** Before opening something else (`id`): asks about an unsaved change. False: stay. */
@@ -119,7 +137,14 @@ export function useSessionEdit() {
     },
     [cancel],
   );
-  const find = (id: string) => list.current.find((s) => s.id === id) ?? (opened.current?.id === id ? opened.current : null);
+  // Publish, Discard and Undo stay in reach beside the form: they can take away the draft it is about.
+  const lost = editing?.draft && week?.weekStart === editing.draft.weekStart && (!week.week || (editing.kind === 'change' && !draftOf(editing.id)));
+  useEffect(() => {
+    if (!lost) return;
+    cancel();
+    toast.info('This draft session was published or removed, so the form was closed.');
+  }, [lost, cancel]);
+  const find = (id: string) => [...list.current, ...draftList.current].find((s) => s.id === id) ?? (opened.current?.id === id ? opened.current : null);
   const edit = (id: string) => leave(id) && start({ kind: 'change', id, session: find(id) }, null);
   const duplicate = (id: string) => {
     const session = find(id);
@@ -127,6 +152,16 @@ export function useSessionEdit() {
     if (leave(id)) start({ kind: 'copy', id, session }, null);
   };
   const remove = (id: string) => leave(id) && setRemoving(id);
+  const removeDraft = async (id: string) => {
+    if (!week || !leave(id) || !window.confirm('Remove this draft session from this week? A recurring session stays as it is.')) return;
+    try {
+      queryClient.setQueryData(draftWeekKey(week.weekStart), await api<DraftWeek>(`/schedule/weeks/${week.weekStart}/sessions/${id}?scope=week`, { method: 'DELETE' }));
+      void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
+      toast.success('Removed from this week');
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
 
   /** The form's times, so typing them moves the session on the calendar too. */
   const onTimes = useCallback((times: EditTimes) => {
@@ -137,7 +172,7 @@ export function useSessionEdit() {
   }, []);
 
   /** Whether this one can be dragged (the server checks again when it's saved). */
-  const movable = (s: CalendarSession) => s.id === PREVIEW_ID || (canEdit && !s.draft && !!s.endAt && !s.locked && !s.unsaved);
+  const movable = (s: CalendarSession) => s.id === PREVIEW_ID || (!s.unsaved && (s.draft ? draftsOpen : canEdit && !!s.endAt && !s.locked));
 
   const begin = (s: CalendarSession, mode: DragMode, e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || e.pointerType === 'touch' || !movable(s) || stopDrag.current) return;
@@ -155,7 +190,9 @@ export function useSessionEdit() {
     const from = { x: e.clientX, y: e.clientY };
     const at = { ...from };
     // Another therapist's column books it for them: the form needs these rights for that too.
-    const anyStaff = kind === 'copy' || (canCreate && canDelete && !session.timeOff && !!session.clientId && !!session.serviceName);
+    const anyStaff = kind === 'copy' || session.draft || (canCreate && canDelete && !session.timeOff && !!session.clientId && !!session.serviceName);
+    // A draft session stays in its week.
+    const days = session.draft && week ? weekDates(week.weekStart) : null;
     let target = origin;
     let times = was;
     let on = false;
@@ -163,7 +200,7 @@ export function useSessionEdit() {
 
     const place = () => {
       const under = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>('[data-drop-day]');
-      if (under && scroller?.contains(under)) target = under;
+      if (under && scroller?.contains(under) && (!days || days.includes(under.dataset.dropDay!))) target = under;
       const hours = hoursAt(target, at.y);
       const next = dragTimes(was, mode, { day: target.dataset.dropDay!, moved: hours && hours.minute - grabbed, from: hours?.from ?? 0, to: hours?.to ?? 1440 });
       const staff = mode === 'move' && anyStaff ? target.dataset.dropStaff : undefined;
@@ -247,16 +284,18 @@ export function useSessionEdit() {
     stopDrag.current = stop;
   };
 
-  /** The sessions to show: these, with the unsaved change where it would go (when that is in the range). */
+  /** The sessions to show: these, with the unsaved change where it would go (when that is in the range). Draft sessions go through it apart. */
   const apply = useCallback(
-    (sessions: CalendarSession[], from: Date, to: Date, staff: readonly { id: string; name: string }[] = []): CalendarSession[] => {
-      list.current = sessions;
-      if (!shown) return sessions;
+    (sessions: CalendarSession[], from: Date, to: Date, staff: readonly { id: string; name: string }[] = [], drafts = false): CalendarSession[] => {
+      (drafts ? draftList : list).current = sessions;
+      if (!shown || !!shown.session.draft !== drafts) return sessions;
       const { kind, session, times } = shown;
       const next: CalendarSession = {
         ...session,
         // A copy is a new session: not cancelled, in a series or covering for someone.
         ...(kind === 'copy' ? { status: null, recurring: undefined, type: undefined, coveringFor: undefined, timeOff: undefined, insteadOf: undefined } : {}),
+        // Its status and warnings were worked out for the old time: checked again when it's saved.
+        ...(drafts ? { status: null, timeOff: undefined, warnings: undefined } : {}),
         ...(times.staffId ? { staffId: times.staffId, staffName: staff.find((s) => s.id === times.staffId)?.name ?? null } : {}),
         id: PREVIEW_ID,
         startAt: times.start.toISOString(),
@@ -272,6 +311,8 @@ export function useSessionEdit() {
 
   return {
     editing,
+    /** The card to mark: the one being changed (a copy is marked itself). */
+    selected: editing?.kind === 'change' ? editing.id : undefined,
     dropped,
     dragging,
     removing,
@@ -281,6 +322,8 @@ export function useSessionEdit() {
     edit: canEdit ? edit : undefined,
     duplicate: canCreate ? duplicate : undefined,
     remove: canDelete ? remove : undefined,
+    /** The same for the draft sessions on screen; `open`: not in a week that's marked ready. */
+    drafts: week && { open: draftsOpen, edit, duplicate, remove: removeDraft },
     closeRemoving: () => setRemoving(null),
     leave,
     cancel,
@@ -306,8 +349,9 @@ export function useSessionMenu() {
   return (e: MouseEvent, s: CalendarSession, onOpen: (id: string) => void) => {
     // The one being changed has its form open already.
     if (s.unsaved) return;
-    const booked = !s.draft && edit;
-    const locked = s.locked ? ' (locked in Clockify)' : '';
+    const can = s.draft ? edit?.drafts : edit;
+    const locked = s.draft ? !edit?.drafts?.open : !!s.locked;
+    const why = !locked ? '' : s.draft ? ' (week marked ready)' : ' (locked in Clockify)';
     const profiles: AppMenuItem[] = [];
     if (seesClients && s.clientId) profiles.push({ label: 'Open client profile', icon: Users, onSelect: () => openClientProfileInNewTab(s.clientId!) });
     if (seesStaff && s.staffId) profiles.push({ label: 'Open therapist profile', icon: UserRound, onSelect: () => void window.open(`/staff/${s.staffId}`, '_blank', 'noopener') });
@@ -316,11 +360,12 @@ export function useSessionMenu() {
       groups: [
         [
           { label: 'Open details', icon: Eye, onSelect: () => onOpen(s.id) },
-          ...(booked && edit.edit ? [{ label: `Edit${locked}`, icon: Pencil, onSelect: () => edit.edit!(s.id), disabled: s.locked }] : []),
-          ...(booked && edit.duplicate ? [{ label: 'Duplicate', icon: Copy, onSelect: () => edit.duplicate!(s.id) }] : []),
+          // A draft opens in its form: there is nothing else to edit.
+          ...(can?.edit && !s.draft ? [{ label: `Edit${why}`, icon: Pencil, onSelect: () => can.edit!(s.id), disabled: locked }] : []),
+          ...(can?.duplicate ? [{ label: s.draft ? `Duplicate${why}` : 'Duplicate', icon: Copy, onSelect: () => can.duplicate!(s.id), disabled: !!s.draft && locked }] : []),
         ],
         profiles,
-        booked && edit.remove ? [{ label: `Delete${locked}`, icon: Trash2, onSelect: () => edit.remove!(s.id), disabled: s.locked, destructive: true }] : [],
+        can?.remove ? [{ label: `${s.draft ? 'Remove' : 'Delete'}${why}`, icon: Trash2, onSelect: () => void can.remove!(s.id), disabled: locked, destructive: true }] : [],
       ],
     });
   };
@@ -350,7 +395,37 @@ const copyDefaults = (a: AppointmentDetail, s: CalendarSession, times: EditTimes
 });
 
 /** Edit or Duplicate beside the calendar, so the session can still be dragged while it's open. */
-export function SessionEditPane({ edit, onReplaced }: { edit: SessionEdit; onReplaced: (oldId: string) => void }) {
+export function SessionEditPane(props: { edit: SessionEdit; onReplaced: (oldId: string) => void }) {
+  return props.edit.editing!.draft ? <DraftEditPane edit={props.edit} /> : <BookedEditPane {...props} />;
+}
+
+function DraftEditPane({ edit }: { edit: SessionEdit }) {
+  const { kind, draft } = edit.editing!;
+  const copy = kind === 'copy';
+  return (
+    <SidePane
+      label={copy ? 'Duplicate draft session' : 'Draft session'}
+      icon={copy ? <Copy /> : <CalendarPlus />}
+      title={<HelpTarget help={SCHEDULE_HELP.draftSession}>{copy ? 'Duplicate draft session' : 'Draft session'}</HelpTarget>}
+      description={copy ? 'Drag the copy to its new time, then add it' : 'Not saved until you click Save'}
+      onClose={() => edit.leave()}
+      className="lg:w-[25rem]"
+      fill
+    >
+      <DraftSessionForm
+        weekStart={draft!.weekStart}
+        source={draft!.session}
+        copy={copy}
+        moved={edit.dropped}
+        onTimes={edit.onTimes}
+        onDirty={edit.onDirty}
+        onDone={(saved) => (saved ? edit.settle() : edit.cancel())}
+      />
+    </SidePane>
+  );
+}
+
+function BookedEditPane({ edit, onReplaced }: { edit: SessionEdit; onReplaced: (oldId: string) => void }) {
   const { kind, id, session } = edit.editing!;
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
