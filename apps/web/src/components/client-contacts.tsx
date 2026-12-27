@@ -71,9 +71,10 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
       ) : (
         <ul className={compact ? 'grid gap-x-6 gap-y-2 text-sm max-md:gap-y-1.5 @lg:grid-cols-2' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
           {list.data.contacts.map((c) => (
-            <li key={c.id} className={cn('flex items-start', compact ? 'min-w-0 max-md:items-center' : 'gap-2 px-3 py-2')}>
+            <li key={c.id} className={cn('flex items-start', compact ? 'min-w-0 max-md:items-center md:gap-2' : 'gap-2 px-3 py-2')}>
               {!compact && <UsersRound className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-              <div className="min-w-0 flex-1">
+              {/* In the header card the buttons sit beside the details, not at the far edge of the column. */}
+              <div className={cn('min-w-0 flex-1', compact && 'md:flex-initial')}>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="min-w-0 truncate font-medium">{c.name}</span>
                   {c.relationship && (

@@ -37,6 +37,8 @@ import { notificationRoutes } from './routes/notifications.ts';
 import { myNotificationRoutes } from './routes/my-notifications.ts';
 import { amountsCheckRoutes } from './routes/amounts-check.ts';
 import { serviceRoutes } from './routes/services.ts';
+import { invoiceRoutes } from './routes/invoices.ts';
+import { createSquareClient, type SquareClient } from './square/client.ts';
 import { calendarRoutes } from './routes/calendar.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
 import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
@@ -67,6 +69,7 @@ export async function buildApp({
   mailer,
   ai,
   push,
+  square,
 }: {
   config: Config;
   db: Db;
@@ -80,6 +83,8 @@ export async function buildApp({
   ai?: Ai | null;
   /** Sends phone alerts. Defaults to web push when configured; tests pass a stand-in. */
   push?: PushSender | null;
+  /** Square, for client invoices. Defaults to the real one when configured; tests and the demo pass a stand-in. */
+  square?: SquareClient | null;
 }) {
   const clockifyClient =
     clockify !== undefined
@@ -186,6 +191,7 @@ export async function buildApp({
   await app.register(myNotificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(amountsCheckRoutes, { config, db });
+  await app.register(invoiceRoutes, { config, db, square: square !== undefined ? square : config.square ? createSquareClient(config.square) : null });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
   await app.register(rolesRoutes, { config, db });

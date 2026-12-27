@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { AI_PROVIDERS } from '@vitalhis/shared';
+import { AI_PROVIDERS, SQUARE_ENVIRONMENTS } from '@vitalhis/shared';
 
 const bool = z
   .enum(['true', 'false'])
@@ -49,6 +49,11 @@ const envSchema = z.object({
   AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional(),
   /** Questions each person can ask per day (clinic time). */
   AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(50),
+  // Client invoices. Token and location together; without them invoices can be looked at but not made.
+  SQUARE_ACCESS_TOKEN: z.string().optional(),
+  SQUARE_LOCATION_ID: z.string().max(100).optional(),
+  /** sandbox: Square's test account, no real family is billed. */
+  SQUARE_ENVIRONMENT: z.enum(SQUARE_ENVIRONMENTS).default('sandbox'),
   // Phone alerts for Team chat (web push). Both keys together; without them no alerts are sent.
   PUSH_PUBLIC_KEY: z.string().max(200).optional(),
   PUSH_PRIVATE_KEY: z.string().max(200).optional(),
@@ -84,6 +89,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if ((push.publicKey || push.privateKey || push.contact) && !(push.publicKey && push.privateKey && push.contact)) {
     throw new Error('Set PUSH_PUBLIC_KEY, PUSH_PRIVATE_KEY and PUSH_CONTACT together, or leave all three empty.');
   }
+  const square = { token: e.SQUARE_ACCESS_TOKEN?.trim() || null, locationId: e.SQUARE_LOCATION_ID?.trim() || null };
+  if (!square.token !== !square.locationId) throw new Error('Set SQUARE_ACCESS_TOKEN and SQUARE_LOCATION_ID together, or leave both empty.');
+  // A test or developer copy must never bill a real family.
+  if (square.token && e.SQUARE_ENVIRONMENT === 'production' && e.NODE_ENV !== 'production') throw new Error('SQUARE_ENVIRONMENT=production is only for the live server.');
   return {
     env: e.NODE_ENV,
     port: e.PORT,
@@ -134,6 +143,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       from: e.MAIL_FROM?.trim() || 'VitalHIS <no-reply@localhost>',
     },
     ai: { ...ai, dailyLimit: e.AI_DAILY_LIMIT },
+    square: square.token && square.locationId ? { token: square.token, locationId: square.locationId, environment: e.SQUARE_ENVIRONMENT } : null,
     push: push.publicKey && push.privateKey && push.contact ? { publicKey: push.publicKey, privateKey: push.privateKey, contact: push.contact } : null,
     webDist: e.WEB_DIST?.trim() || null,
     appUrl: (e.APP_URL || e.WEB_ORIGIN.split(',')[0]!.trim()).replace(/\/+$/, ''),

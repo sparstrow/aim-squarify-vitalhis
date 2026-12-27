@@ -298,7 +298,7 @@ export function CancellationsCards({
   );
 }
 
-function NumberField({
+export function NumberField({
   id,
   value,
   min,

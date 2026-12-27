@@ -73,6 +73,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Scheduling plan (therapist limits and client time off): steps 1–3, client time off, where they work, clients to avoid and notice rules / new hours built; the email-file import is on hold; Slot Finder (step 10) built; next caseload, travel and Schedule Proposals | Planned | [scheduling-plan](scheduling-plan.md) |
 | Auto scheduling: **Recommend** on a week's draft gives up to three options for sessions with a problem and goals not met, undone in one click; and the list of scenarios it knows | Built | [auto-scheduling](auto-scheduling/README.md) |
 | Amounts check: `/amounts-check`, each session’s amount from VitalHIS’s own dated prices next to Clockify’s, week by week, with the reason for every difference; late cancellation percentage in Settings; new sessions show an amount straight away | Built | [amounts-check](amounts-check/README.md) |
+| Invoices: `/invoices`, a week’s sessions as one invoice per client and therapy, made as drafts in Square, sent and followed up from the app; late cancellations as a separate fee invoice; titles, due days, rounding and service names in Settings | Built | [invoices](invoices/README.md) |
 | Standalone plan: moving off Clockify in steps (amounts, client invoices, therapist pay, adding clients and staff, the timer, then a one-way switch) with one codebase and the same database | Plan | [standalone-plan](standalone-plan.md) |
 
 The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.

@@ -1244,6 +1244,52 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'invoices',
+    area: 'Calendar and sessions',
+    title: 'Invoice a week’s sessions through Square',
+    summary:
+      'VitalHIS turns a week’s billable sessions into one invoice per client and therapy. You check them, make them as drafts in Square, and send them. Families get nothing until you press Send.',
+    who: 'People who can see invoices. Making and sending are separate permissions',
+    prereqs: [
+      { text: 'Square must be connected by whoever runs the server. Until then you can look at the invoices, but not make them.' },
+      { guide: 'amounts-check', text: 'Invoices use each session’s price, so clear the sessions with no price first.' },
+    ],
+    steps: [
+      {
+        text: 'Open Invoices in the sidebar. It starts on last week; the arrows go to another one. The first time, click Link clients, check the Square customer beside each client, pick the missing ones, and Save. You do this once per client.',
+        shot: { src: 'invoices-link.png', caption: 'Customers with the same name are filled in for you to check.' },
+      },
+      {
+        text: 'Look through Ready to invoice. Click a line to see what the family will read and the sessions behind it. Red has to be fixed first. Amber can be fine: tick the invoice yourself to accept it.',
+        shot: { src: 'invoices-ready.png', caption: 'A week ready to invoice, with one invoice opened.' },
+      },
+      { text: 'Click Make drafts and confirm. The drafts are now in Square, and nobody has been emailed.' },
+      {
+        text: 'Late cancellations and no-shows have their own list. Tick the ones to charge and make those drafts too. They go on a separate invoice that calls them a fee, never on the therapy invoice.',
+        shot: { src: 'invoices-late-fees.png', caption: 'A late cancellation is charged as a fee, at half the price.' },
+      },
+      {
+        text: 'Tick the drafts under Made in VitalHIS, or Tick all drafts, and click Send. Square emails them to the families.',
+        shot: { src: 'invoices-send.png', caption: 'The last question before families are emailed.' },
+      },
+      { text: 'Later, click Update from Square to see what was paid. Drafts and unpaid shows every week’s open invoices, with the overdue ones marked.' },
+      {
+        text: 'Owners and admins: titles, due days, rounding, and what each service is called on an invoice are in Settings → Invoices. Put the supervisor’s name and registration number in each group’s Text on the invoice.',
+        shot: { src: 'invoices-settings.png', caption: 'Each group is one invoice, with its services and their names.' },
+      },
+    ],
+    situations: [
+      { when: 'A session is shorter or longer than a quarter of an hour', shows: 'Its time is rounded to the nearest 15 minutes on the invoice. The session keeps its real time.' },
+      { when: 'The family needs the invoice for government funding', shows: 'Use the therapy invoice: it lists only therapy that took place. The late fee invoice says that no therapy was provided.' },
+      { when: 'It says Possible duplicate', shows: 'Two sessions of the same service overlap. Make one non-billable, or tick the invoice if both are right.' },
+      { when: 'It says In Square, with an amount', shows: 'An invoice for that week was already made outside VitalHIS, for example by the local invoicing app. VitalHIS won’t make a second one.' },
+      { when: 'A session changes after its invoice was made', shows: 'The invoice says a session changed and keeps the old hours. Cancel it and make it again to bill the new ones.' },
+      { when: 'You cancel an invoice', shows: 'A draft is deleted in Square, and a sent one can’t be paid any more. The sessions go back to Ready to invoice. A paid one has to be refunded in Square.' },
+      { when: 'It says Not finished', shows: 'Square didn’t answer. Choose Try again in the invoice’s menu: it can’t be made twice.' },
+      { when: 'A billable session isn’t listed', shows: 'Look under Not on an invoice at the bottom: it says why.' },
+    ],
+  },
+  {
     id: 'my-calendar',
     area: 'Calendar and sessions',
     title: 'See your own sessions on My calendar',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_COVERAGE } from './assistant.ts';
+import { invoicingSchema } from './invoices.ts';
 import { nameRulesSchema } from './name-rules.ts';
 import { statusBillingSchema } from './status-billing.ts';
 import { TRAVEL_GAP_MAX } from './travel.ts';
@@ -97,6 +98,8 @@ export const clinicSettingsSchema = z.object({
   nameRules: nameRulesSchema,
   /** Cancellation policy: what picking a Session Status does to billing. */
   statusBilling: statusBillingSchema,
+  /** Client invoices: titles, due days, rounding, and what each service is called on an invoice. */
+  invoicing: invoicingSchema,
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 
@@ -107,7 +110,7 @@ export const availabilityChecks = (s: Pick<ClinicSettings, 'checkHours' | 'check
   pendingTimeOff: s.checkPendingTimeOff,
 });
 
-/** Change one or more switches; left out = unchanged. nameRules and statusBilling are replaced as a whole. */
+/** Change one or more switches; left out = unchanged. nameRules, statusBilling and invoicing are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;
 
