@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CLIENT_AWAY_REASONS } from './schedule.ts';
+import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 
 /**
@@ -158,3 +159,119 @@ export const slotFinderOptionsSchema = z.object({
   draftWeeks: z.array(z.string()),
 });
 export type SlotFinderOptions = z.infer<typeof slotFinderOptionsSchema>;
+
+// ─── The smart therapist picker: the same check from inside a session form ───
+
+const ANY_MINUTE = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+
+/** The session a form is changing: it's in nobody's way. */
+const pickIgnore = {
+  /** A booked session (the app's id). */
+  entryId: z.uuid().optional(),
+  draftId: z.uuid().optional(),
+  /** A recurring session, with the sessions already made from it. */
+  standingId: z.uuid().optional(),
+};
+
+/** Who can take the session in the form, as far as it is filled in. Only the day and time are needed. */
+export const therapistPickQuerySchema = z
+  .object({
+    /** Every day it's on. */
+    dates: z.array(z.iso.date()).min(1).max(SLOT_FINDER_MAX_WEEKS),
+    start: z.string().regex(ANY_MINUTE),
+    /** On the same day: a session past midnight is checked up to 24:00. */
+    end: z.string().regex(ANY_MINUTE),
+    clientId: z.uuid().nullable().optional(),
+    /** The client's Clockify project, for forms that know only that. */
+    projectId: z.string().min(1).max(64).nullable().optional(),
+    serviceId: z.uuid().nullable().optional(),
+    /** The service as written on the session. */
+    serviceName: z.string().trim().min(1).max(250).nullable().optional(),
+    location: z.string().trim().min(1).max(120).nullable().default(null),
+    /** Left out: from the service's name. */
+    setting: z.enum(WORK_SETTINGS).nullable().optional(),
+    ...pickIgnore,
+  })
+  .strict()
+  .refine((q) => toMin(q.start) < toMin(q.end), { message: 'The end must be after the start.', path: ['end'] });
+export type TherapistPickQuery = z.input<typeof therapistPickQuerySchema>;
+
+export const PICK_SESSION_KINDS = ['booked', 'draft', 'recurring'] as const;
+
+/** A session in a therapist's way. */
+export const pickSessionSchema = z.object({
+  kind: z.enum(PICK_SESSION_KINDS),
+  id: z.uuid(),
+  /** The day (a recurring one: the first day it's in the way). */
+  date: z.string(),
+  /** Drafts: their week. */
+  weekStart: z.string().nullable(),
+  /** Null: not a client's session (admin time and the like), so nobody has to cover it. */
+  clientId: z.uuid().nullable(),
+  clientName: z.string().nullable(),
+  serviceName: z.string().nullable(),
+  start: z.string(),
+  end: z.string(),
+  location: z.string().nullable(),
+});
+export type PickSession = z.infer<typeof pickSessionSchema>;
+
+export const therapistPickSchema = slotCandidateSchema.extend({
+  /** What they have then, soonest first. */
+  sessions: z.array(pickSessionSchema),
+  /** Booked with a client then, and why the two can't be a dyad when somebody said no. */
+  dyadRefused: z.array(z.enum(DYAD_REFUSALS)),
+});
+export type TherapistPick = z.infer<typeof therapistPickSchema>;
+
+export const therapistPickResultSchema = z.object({
+  /** The days checked: closed ones are left out, unless they all are. */
+  dates: z.array(z.string()),
+  closed: z.array(z.object({ date: z.string(), name: z.string() })),
+  /** False: not picked yet, or not one of ours, so its checks were left out. */
+  clientChecked: z.boolean(),
+  serviceChecked: z.boolean(),
+  /** Every active therapist, in the order to ask them. */
+  candidates: z.array(therapistPickSchema),
+});
+export type TherapistPickResult = z.infer<typeof therapistPickResultSchema>;
+
+/** Who could take over a session that's in a therapist's way. */
+export const sessionCoverQuerySchema = z
+  .object({
+    kind: z.enum(PICK_SESSION_KINDS),
+    id: z.uuid(),
+    /** The days it's wanted for: one, except for a recurring session. */
+    dates: z.array(z.iso.date()).min(1).max(SLOT_FINDER_MAX_WEEKS),
+    /** The session being changed in the form: whoever has it now is free once it moves. */
+    ignore: z.object(pickIgnore).strict().optional(),
+  })
+  .strict();
+export type SessionCoverQuery = z.input<typeof sessionCoverQuerySchema>;
+
+export const sessionCoverResultSchema = z.object({
+  session: pickSessionSchema.extend({ staffId: z.uuid(), staffName: z.string() }),
+  dates: z.array(z.string()),
+  /** The family wants to hear before a session is changed (a client flag). */
+  notice: z.boolean(),
+  /** "Keep this therapist": only these may take it. */
+  keptOnly: z.array(z.string()).nullable(),
+  /** Fits and almost fits, best first. */
+  candidates: z.array(therapistPickSchema),
+  /** How many more can't take it. */
+  cantCount: z.number().int(),
+});
+export type SessionCoverResult = z.infer<typeof sessionCoverResultSchema>;
+
+const NOT_THERE: readonly SlotProblemKind[] = ['time_off', 'not_employed', 'no_hours', 'outside_hours', 'booked'];
+
+/**
+ * The order to ask, inside each group: who's free then, who could be with both clients (a dyad), who
+ * isn't there or is busy, and last those no other time or swap would help (don't offer it, avoid list…).
+ */
+export function pickRank(c: Pick<SlotCandidate, 'group' | 'problems' | 'dyadWith'>): number {
+  const group = SLOT_GROUPS.indexOf(c.group) * 4;
+  if (c.problems.some((p) => SLOT_HARD_PROBLEMS.includes(p.kind) && !p.dates.length)) return group + 3;
+  if (!c.problems.some((p) => NOT_THERE.includes(p.kind))) return group;
+  return group + (c.dyadWith && c.problems.every((p) => p.kind === 'booked' || !NOT_THERE.includes(p.kind)) ? 1 : 2);
+}

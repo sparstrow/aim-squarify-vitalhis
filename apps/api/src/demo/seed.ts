@@ -221,6 +221,8 @@ for (const [g, names] of [['male', ['BC', 'DB', 'FW', 'IM', 'KB', 'MR', 'LW']], 
 for (const [c, years, day] of [['AT', 6, '03-14'], ['BC', 8, '07-02'], ['CN', 5, '11-20'], ['DB', 9, '01-28'], ['EF', 4, '05-09'], ['HI', 7, '09-17'], ['JW', 6, '02-11'], ['LW', 3, '08-30'], ['MS', 2, '10-05']] as const)
   await q(`UPDATE clients SET date_of_birth = $2::date WHERE id = $1 RETURNING id`, [C(c).id, `${Number(thisMonday.slice(0, 4)) - years}-${day}`]);
 // Dyads: two who can share a therapist (sick-day cover suggests it), one each whose parents or clinician said no.
+// The services come after the migration that allows dyads for these two, so say so here.
+await q(`UPDATE services SET dyad_allowed = true WHERE name IN ('ABA Direct - Clinic', 'ABA Direct - In home') RETURNING id`, []);
 for (const [c, dyad] of [['HI', 'yes'], ['MR', 'yes'], ['KB', 'no_parents'], ['AT', 'no_clinician']] as const)
   await q(`UPDATE clients SET dyad = $2 WHERE id = $1 RETURNING id`, [C(c).id, dyad]);
 

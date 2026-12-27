@@ -855,6 +855,7 @@ export const GUIDES: Guide[] = [
       { when: 'It adds or changes a client’s time off', shows: 'It’s saved. Recurring sessions not made yet will show as cancelled. Sessions already booked then are kept and flagged, and Claude tells you how many.' },
       { when: 'It enters a therapist’s time off', shows: 'It waits for approval on the Time off page, like a request the therapist sends. You approve or decline it. If Claude changes the dates of approved time off, it needs approving again.' },
       { when: 'A therapist is away and you ask what still needs a decision', shows: 'Claude lists those sessions and who is free to cover each. Tell it what the family chose: cover at the same or another time, another day with their own therapist, or no cover. If the new session has a warning, Claude tells you and asks before it saves.' },
+      { when: 'You ask who can take a session', shows: 'Claude lists every therapist for that day and time, best first, with what is in the way: time off, other hours, or the session they have then. It says when two clients could be a dyad.' },
       { when: 'It books or changes coverage', shows: 'It can set the session type and who is being covered. It can’t make a session Recurring: ask it to add a recurring session instead.' },
       { when: 'It adds or changes a recurring session', shows: 'It’s saved if there are no warnings. With warnings, or when sessions were already made from it, Claude tells you and asks first. Sessions already made stay as they are.' },
       { when: 'It changes when a client can come', shows: 'If a session ahead would no longer fit, nothing is saved and Claude tells you how many. Give it all the new days in one go.' },
@@ -1808,6 +1809,7 @@ export const GUIDES: Guide[] = [
         text: 'Click Book on the therapist you want. The booking form opens with the therapist, client, service, day, time and (for a weekly slot) the weekly series filled in. Check it and click Book. Nothing is booked until you do.',
         shot: { src: 'slot-finder-book.png', caption: 'The booking form, filled in from the Slot Finder.' },
       },
+      { text: 'Already in a session’s form? The button beside the therapist list does the same check there: see Pick the best therapist for a session.' },
       { text: 'Planning a draft week instead? With a client picked, Add to draft puts the session in that week’s draft (when the week has one). You can change it in the Staff or Client view before publishing.' },
     ],
     situations: [
@@ -1821,6 +1823,52 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
       { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
       { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'therapist-picker',
+    area: 'Scheduling',
+    title: 'Pick the best therapist for a session',
+    summary:
+      'The button beside the therapist list in a session’s form shows every therapist in the order to ask them: who is free, who could have both clients, and what is in the way for everyone else. For someone who is busy, it also shows who could cover the session they have.',
+    who: 'Anyone who can book or change sessions, or plan schedules, and can see staff profiles',
+    needs: 'appointments.edit',
+    prereqs: [
+      { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: without them the app can’t tell who is free.' },
+    ],
+    steps: [
+      {
+        text: 'Open a session’s form: a new session, Edit, a draft session, a recurring session, or Decide for a therapist’s time off. Fill in the day and time, and the client and service if you know them. If you know who you want, pick them from the list as usual.',
+      },
+      {
+        text: 'Otherwise click the button beside the list (See who is available). If the person already picked has a session then, a line under the list says so.',
+        shot: { src: 'therapist-picker-button.png', caption: 'The button beside the therapist, and the line when they’re already busy.' },
+      },
+      {
+        text: 'Read the list from the top. Available is who is free, best match first: the client’s preferred therapists, those who already see them, those who want more hours, then the least booked. After them come the people with one thing in the way, then those who aren’t a good match, each with the reason.',
+        shot: { src: 'therapist-picker-list.png', caption: 'One is free. The next has another client then, and the two could be a dyad.' },
+      },
+      {
+        text: 'Want someone who is busy? Click Who could cover …’s session? under their name. It lists who could take that session, and says Swap with … when the two therapists can simply trade.',
+        shot: { src: 'therapist-picker-cover.png', caption: 'This family keeps their therapists, and one of them can swap.' },
+      },
+      {
+        text: 'Give it to them hands that other session over right away, after asking you. A booked one is saved with the type Coverage. It changes that day only, not the weeks after.',
+      },
+      {
+        text: 'Click Choose on the therapist you want, then save the session in its form. Choose alone saves nothing. Until you save, your session stays with the therapist it had.',
+      },
+    ],
+    situations: [
+      { when: 'Nobody is free', shows: '“Nobody is free with nothing in the way.” The people below it are the closest, with what would have to change.' },
+      { when: 'A therapist has another client then, and both clients are set to Yes for dyads in that service', shows: '“Could be a dyad with …” and they come before the others who are busy. If the parents or a clinician said no, it says so.' },
+      { when: 'The session repeats', shows: 'A new weekly series and a recurring session are checked on their coming days: “Free 3 of 4 days”. Editing one booked session checks that day only. For a change that lasts, look in the Slot Finder.' },
+      { when: 'The client or service isn’t picked yet', shows: 'A line saying they aren’t counted. Times, time off and other sessions still are.' },
+      { when: 'Someone says Can’t be picked', shows: 'The reason is beside their name, such as the client’s avoid list or being away, or that form’s own list doesn’t offer them.' },
+      { when: 'The session in the way repeats every week', shows: 'Who could cover it, but no Give it to them. Change its therapist on the client’s profile, under Agreed schedule.' },
+      { when: 'The family wants to hear first, or keeps their therapist', shows: 'Both are said above the list, and only the therapists they keep are suggested.' },
+      { when: 'You plan schedules', shows: 'Draft sessions count too, as sessions and in the hours. Without Plan schedules only booked and recurring sessions do.' },
+      { when: 'You give a session to someone who isn’t free', shows: 'The question lists what to check first. You can still go ahead, and the calendar flags the session afterwards.' },
     ],
   },
   {

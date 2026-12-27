@@ -170,7 +170,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             when: 'Someone else, same time',
             schedule: [
               'Choose **Another therapist covers it**.',
-              'Pick someone under **Free then** and click **Book cover**.',
+              'Pick someone under **Free then**, or click the button beside the list (**See who is available**) to see everyone and what is in the way. Then click **Book cover**.',
             ],
             tile: { text: 'Covered by Priya', tone: 'settled' },
             app: 'A new session is booked for Priya with the type Coverage, covering for the therapist who is away.',
