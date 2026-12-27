@@ -295,7 +295,9 @@ export async function checkProgram(
 
     for (const r of clientRows) {
       const day = dayById.get(r.day_id)!;
-      const warnings: ProgramWarning[] = canSeeBilling ? [...(sessionWarnings.get(r.id) ?? [])] : [];
+      let warnings: ProgramWarning[] = canSeeBilling ? [...(sessionWarnings.get(r.id) ?? [])] : [];
+      // Stopped service since: nothing to say about a day that has been.
+      if (day.end_at < new Date()) warnings = warnings.filter((w) => !(w.kind === 'client_left' && !w.lastDay));
 
       if (!warnings.some((w) => w.kind === 'client_away')) {
         const startMin = toMin(day.start);

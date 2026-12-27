@@ -30,6 +30,8 @@ thing with a weekly pattern: see [Weekly groups](#weekly-groups). A program has:
 - **Linking existing entries:** if a matching live Clockify entry (same workspace, therapist,
   project, start and end) is already in our mirror, it is linked to the row (`matched`) instead of
   creating a duplicate.
+- **A client who has left:** a date after the client's last day shows the `client_left` warning. Booking
+  a group doesn't refuse it: untick the date, or take the client out.
 - **Unconfirmed entries & retry:** if Clockify times out or returns a 5xx (`unconfirmed`), the row
   records `book_error = 'unconfirmed'` and is not retried automatically; subsequent booking runs
   skip it until a successful Clockify sync has started after `book_error_at`. Other failed rows can

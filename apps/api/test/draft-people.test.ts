@@ -133,6 +133,56 @@ describe('publishing one person’s week', () => {
     expect(await publish(client('Two'))).toMatchObject({ created: 1, week: { status: 'published' } });
   });
 
+  it('leaves out a client’s sessions after their last day, entered after the draft was made, but not the day itself', async () => {
+    await start({});
+    const left = (lastDay: string | null, status = 'active') => t.db.query(`UPDATE clients SET last_day = $2, care_status = $3 WHERE id = $1`, [id.One, lastDay, status]);
+    const mine = (w: DraftWeek) => w.sessions.filter((s) => s.clientName === 'One').map((s) => [s.date, s.published, s.warnings.filter((x) => x.kind === 'client_left'), s.publishError]);
+    const warning = { kind: 'client_left', lastDay: W };
+    // One's last day is that Monday: Tuesday's draft was made before anybody knew.
+    await left(W);
+    expect(mine(await week())).toEqual([[W, false, [], null], ['2027-02-02', false, [warning], null]]);
+    const r = await publish(client('One'));
+    expect(r).toMatchObject({ created: 1, matched: 0, failed: 1, errors: [{ code: 'client_left', count: 1 }] });
+    expect(mine(r)).toEqual([[W, true, [], null], ['2027-02-02', false, [warning], 'client_left']]);
+    expect(fake.creates.map((c) => c.body.start.slice(0, 10))).toEqual([W]);
+
+    // By therapist, and the whole week: still not. The status they get the day after changes nothing.
+    await left(W, 'discharged');
+    expect(await publish(staff('Bob'))).toMatchObject({ created: 0, failed: 1 });
+    await req('POST', url(`/${W}/ready`));
+    expect(await publish()).toMatchObject({ created: 1, failed: 1, errors: [{ code: 'client_left', count: 1 }] });
+    expect(fake.creates.map((c) => c.body.projectId)).toEqual(['p1', 'p2']);
+    // The recurring sessions stay on the profile, still without an end date.
+    expect((await t.db.query(`SELECT 1 FROM standing_sessions WHERE client_id = $1 AND deleted_at IS NULL AND ends_on IS NULL`, [id.One])).rowCount).toBe(2);
+
+    // They stay after all: it publishes like any other.
+    await left(null);
+    expect(await publish(client('One'))).toMatchObject({ created: 1, failed: 0 });
+  });
+
+  it('publishes nothing for a client on Stopped service without a last day; one on their last day stays when stopped', async () => {
+    await start({ person: client('One') });
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [id.One]);
+    expect((await week()).sessions.map((s) => s.warnings.filter((x) => x.kind === 'client_left'))).toEqual([[{ kind: 'client_left', lastDay: null }], [{ kind: 'client_left', lastDay: null }]]);
+    expect(await publish(client('One'))).toMatchObject({ created: 0, failed: 2, errors: [{ code: 'client_left', count: 2 }], week: { status: 'draft' } });
+    // Stopped the day after their last day: the sessions up to it happened.
+    await t.db.query(`UPDATE clients SET last_day = '2027-02-02' WHERE id = $1`, [id.One]);
+    expect(await publish(client('One'))).toMatchObject({ created: 2, failed: 0 });
+    await t.db.query(`UPDATE clients SET care_status = 'active', last_day = NULL WHERE id = $1`, [id.One]);
+  });
+
+  it('still links a session after the last day that is in Clockify already', async () => {
+    await start({ person: client('One') });
+    await t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
+       VALUES ($1, 'by-hand', 'p1', 'u-Bob', 'OT - Clinic', '2027-02-02T10:00-05:00', '2027-02-02T11:00-05:00', '{}', 'h')`,
+      [WS],
+    );
+    await t.db.query(`UPDATE clients SET last_day = $2 WHERE id = $1`, [id.One, W]);
+    expect(await publish(client('One'))).toMatchObject({ created: 1, matched: 1, failed: 0 });
+    await t.db.query(`UPDATE clients SET last_day = NULL WHERE id = $1`, [id.One]);
+  });
+
   it('discarding the rest keeps what is in Clockify, and it can be drafted again', async () => {
     await start({});
     await publish(client('One'));

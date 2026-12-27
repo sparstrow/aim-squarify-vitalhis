@@ -182,6 +182,19 @@ describe('warnings on one session', () => {
     expect(await warnings(ids.admin!)).toEqual([]);
   });
 
+  it('finds one after the client’s last day, and one ahead for a client who stopped service', async () => {
+    const left = (lastDay: string | null, status = 'active') => t.db.query(`UPDATE clients SET last_day = $1, care_status = $2 WHERE clockify_project_id = 'p2'`, [lastDay, status]);
+    const past = await session('p2', 'u-ann', day(-21), '10:00', 60);
+    await left(day(0));
+    expect(await warnings(ids.clean!)).toEqual([]); // on the last day itself
+    expect(await warnings(ids.dbl2!)).toContainEqual({ kind: 'client_left', lastDay: day(0) });
+    await left(null, 'discharged');
+    expect(await warnings(ids.clean!)).toEqual([{ kind: 'client_left', lastDay: null }]);
+    expect(await warnings(past)).toEqual([]);
+    await left(null);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = $1`, [past]);
+  });
+
   it('is gone when the cause is: time off declined', async () => {
     await t.db.query(`UPDATE staff_time_off SET status = 'declined' WHERE starts_on = $1`, [day(1)]);
     expect(await warnings(ids.off!)).toEqual([]);

@@ -13,6 +13,7 @@ import { writeAudit, type AuditInput } from '../audit/audit.ts';
 import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
+import { clientLeftSql } from './client-left.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
@@ -400,6 +401,8 @@ interface PublishRow {
   service_name: string;
   excluded: boolean;
   gender_rule: boolean;
+  /** After the client's last day, or they stopped service. */
+  client_left: boolean;
   /** Its standing session's therapist (null: not from a standing session), and whether that's who has it. */
   standing_staff_id: string | null;
   own: boolean;
@@ -418,8 +421,9 @@ export interface PublishOutcome {
  * Publish: create the week's draft sessions in Clockify (a week in one of the `allowed` statuses).
  * Clockify's create isn't idempotent, so each draft keeps its entry id the moment Clockify answers, and
  * a session already in Clockify with the same therapist, client and times is matched instead of created
- * again. A retry creates only what's still missing. Warnings don't stop it. One publish at a time per
- * week (`409 publish_running`). The week becomes published when anything was created or matched.
+ * again. A retry creates only what's still missing. Warnings don't stop it, but a session on a closed
+ * day, of a pair that's never booked together, or after the client's last day stays a draft. One publish
+ * at a time per week (`409 publish_running`). The week becomes published when anything was created or matched.
  * `person`: only that client's, or that therapist's, sessions. The week keeps its status, so the others
  * can still be planned, until nothing is left to publish.
  */
@@ -455,7 +459,8 @@ export async function publishWeek(
               ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
               d.location, d.room, st.workspace_id, st.clockify_user_id, st.id AS staff_id, st.name AS staff_name, c.id AS client_id,
               c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded,
-              ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule, ss.staff_id AS standing_staff_id, (ss.staff_id = d.staff_id) AS own, d.standing_session_id IS NOT NULL AS recurring
+              ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule,
+              ${clientLeftSql('c', 'd.on_date')} AS client_left, ss.staff_id AS standing_staff_id, (ss.staff_id = d.staff_id) AS own, d.standing_session_id IS NOT NULL AS recurring
          FROM draft_sessions d
          LEFT JOIN standing_sessions ss ON ss.id = d.standing_session_id AND ss.deleted_at IS NULL
          JOIN staff st ON st.id = d.staff_id
@@ -536,6 +541,9 @@ export async function publishWeek(
         }
         return;
       }
+
+      // The last day may have been entered after the draft was made.
+      if (r.client_left) return fail(r.id, 'client_left');
 
       const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
       if (closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location)) {

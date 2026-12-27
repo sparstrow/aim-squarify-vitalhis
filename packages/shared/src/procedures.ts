@@ -640,10 +640,10 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             ],
             schedule: [
               'Sessions booked after that day are _not_ removed. Cancel or delete them.',
-              'Set an **Until** date on their recurring sessions.',
+              'Leave their recurring sessions as they are: they stay on the profile as a record, and none is drafted or published after the last day.',
               'If they come to a weekly group, open it under **Programs & events** and click **Take out…** beside their name.',
             ],
-            app: 'The day after, their status changes to Stopped service.',
+            app: 'The day after, their status changes to Stopped service. Draft sessions after the last day get a warning and aren’t published. The last day itself is published as usual.',
           },
           {
             when: 'They’re continuing after all',
@@ -1057,6 +1057,7 @@ export const PROCEDURE_WARNINGS = [
   { kinds: ['needs_assistant'], says: ['add a recurring therapist assistant session at the same time'], means: 'The client needs a therapist assistant for this service and none is planned.', go: 'new-session' },
   { kinds: ['sibling_apart', 'not_stacked', 'split_days'], says: ['Different pick-up from…', 'Not next to another of their sessions', 'On an ABA day: OT and speech go on another day', 'OT and speech aren’t in one visit'], means: 'It doesn’t match how the family wants their visits grouped. Move it if you can.', go: 'regular' },
   { kinds: ['clinic_closed'], says: ['Clinic closed: …'], means: 'The session is on a holiday.', go: 'holiday' },
+  { kinds: ['client_left'], says: ['After the client’s last day', 'The client has stopped service'], means: 'The client has left by then. A draft isn’t published: remove it. Cancel or delete one that’s booked. If the client is still coming, correct their **Last day** or **Status**.', go: 'stop' },
 ] as const satisfies readonly { kinds: readonly ProcedureWarningKind[]; says: readonly string[]; means: string; go: string }[];
 
 /** A new warning kind must get a row above: this stops compiling, naming the kind, until it has one. */
