@@ -45,11 +45,13 @@ With `schedule.plan`, one person's recurring sessions also show on their profile
 `POST /api/standing-sessions/query` with `staffId` or `clientId`, and a click opens this page's details
 pane, with Edit and Remove.
 
-- **Therapist profile, Recurring sessions tab:** day by day, with time, client, service, location, room,
-  From/Until and checks.
-- **Schedule tab, therapist and client profiles:** the *Booked sessions / Recurring sessions* dropdown.
-  Recurring sessions is a usual week: a column per weekday (the weekend only when used), no dates. A red
-  outline is something to check.
+- **Therapist profile, Recurring sessions tab:** *Calendar* or *List* (the choice is remembered in the
+  browser; Calendar to begin with).
+  - Calendar is a usual week: a column per weekday (the weekend only when used), no dates. A red outline is
+    something to check.
+  - List is day by day, with time, client, service, location, room, From/Until and checks.
+- **Client profile, Schedule tab:** the *Booked sessions / Recurring sessions* dropdown shows the same
+  usual week. The therapist's Schedule tab only shows what is booked.
 
 Ended ones are left out. The total ("7 recurring sessions a week") counts those that have started; later
 ones are counted apart. A client's list stays on the Agreed schedule tab.
@@ -85,7 +87,7 @@ All routes need `schedule.plan`. Request and response shapes are in
 
 | Route | Does |
 |---|---|
-| `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, how many have a warning, groups and filter values. `onlyWarnings: true` lists only those with a warning. |
+| `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, how many have a warning, groups, filter values and the disciplines (for colouring a week calendar). `onlyWarnings: true` lists only those with a warning. |
 | `GET /api/standing-sessions/options` | Clients with a service taken, and active therapists with the client services each offers (`serviceIds`). |
 | `POST /api/standing-sessions/export` | Excel file (all matches, this page or the ticked rows). Also needs `data.export`. |
 | `POST /api/standing-sessions/bulk-update` | Changes therapist, location and room, or end date on the ids given. |

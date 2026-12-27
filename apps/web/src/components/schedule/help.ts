@@ -13,7 +13,7 @@ export const SCHEDULE_HELP = {
   },
   therapistRecurring: {
     title: 'Recurring sessions',
-    body: 'The weekly sessions this therapist is normally booked for, day by day, with anything to check. The Schedule tab shows the same ones as a calendar.',
+    body: 'The weekly sessions this therapist is normally booked for. Calendar is their usual week, one column per weekday with no dates, where a red outline is something to check. List shows the same ones day by day, with what to check written out.',
   },
   therapistByService: {
     title: 'Therapist',

@@ -908,23 +908,23 @@ export const GUIDES: Guide[] = [
     prereqs: [{ guide: 'standing-sessions', text: 'Their recurring sessions are entered: those are what show here.' }],
     steps: [
       {
-        text: 'Open a therapist’s profile (Staff, then their name) and click Recurring sessions. Their weekly sessions are listed day by day, with anything to check.',
-        shot: { src: 'recurring-therapist-list.png', caption: 'A therapist’s recurring sessions.' },
+        text: 'Open a therapist’s profile (Staff, then their name) and click Recurring sessions. Their usual week shows as a calendar: each weekday is a column, with no dates.',
+        shot: { src: 'recurring-therapist-week.png', caption: 'A therapist’s usual week, with the Calendar and List switch. A red outline is something to check.' },
       },
       {
-        text: 'For a calendar, open the Schedule tab, click Booked sessions and pick Recurring sessions. Each weekday is a column, with no dates.',
-        shot: { src: 'recurring-therapist-week.png', caption: 'The same therapist’s usual week. A red outline is something to check.' },
+        text: 'Click List to read the same sessions day by day, with anything to check written out. Click Calendar to go back. The app remembers which one you used.',
+        shot: { src: 'recurring-therapist-list.png', caption: 'The same therapist’s recurring sessions as a list.' },
       },
       {
-        text: 'A client’s Schedule tab has the same choice. Their list of recurring sessions is on the Agreed schedule tab.',
+        text: 'For a client, open their Schedule tab, click Booked sessions and pick Recurring sessions. Their list of recurring sessions is on the Agreed schedule tab.',
         shot: { src: 'recurring-client-week.png', caption: 'A client’s usual week.' },
       },
-      { text: 'Click a session to see its details, then Edit or Remove it. To go back to what is booked, pick Booked sessions.' },
+      { text: 'Click a session to see its details, then Edit or Remove it.' },
     ],
     situations: [
       { when: 'A recurring session hasn’t started yet, or has an end date', shows: 'It shows with From or Until. The total counts the ones that start later apart.' },
       { when: 'A recurring session has ended', shows: 'It isn’t shown. Find it on Weekly recurring sessions, under Ended.' },
-      { when: 'You can’t plan schedules', shows: 'There is no Recurring sessions tab and no choice on the Schedule tab.' },
+      { when: 'You can’t plan schedules', shows: 'There is no Recurring sessions tab, and a client’s Schedule tab has no choice to pick.' },
     ],
   },
   {

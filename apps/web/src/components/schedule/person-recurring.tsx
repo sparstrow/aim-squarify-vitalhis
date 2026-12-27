@@ -36,8 +36,8 @@ import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 /**
- * One therapist's or one client's recurring sessions on their profile: the therapist's list (its own
- * tab) and the usual week on the Schedule tab. Both read the Weekly recurring sessions list, and a
+ * One therapist's or one client's recurring sessions on their profile: the therapist's own tab (a
+ * calendar or a list) and the usual week on a client's Schedule tab. Both read the Weekly recurring sessions list, and a
  * click opens the same details, edit and remove as that page. schedule.plan only.
  *
  * `own`: a therapist's own (My calendar and the page itself), to look at only. `ClinicRecurring` and
@@ -142,8 +142,12 @@ function RecurringFrame({
   );
 }
 
-/** The therapist profile's Recurring sessions tab: their weekly sessions, day by day. */
-export const TherapistRecurringTab = ({ staffId }: { staffId: string }) => <RecurringList person={{ staffId }} />;
+/** The therapist profile's Recurring sessions tab: their usual week, as a calendar or a list. */
+export function TherapistRecurringTab({ staffId }: { staffId: string }) {
+  const [layout, setLayout] = useRecurringLayout('calendar');
+  const head = <RecurringLayoutSwitch value={layout} onChange={setLayout} />;
+  return layout === 'calendar' ? <RecurringWeek person={{ staffId }} head={head} /> : <RecurringList person={{ staffId }} head={head} />;
+}
 
 export function RecurringList({ person, head }: { person: RecurringPerson; head?: ReactNode }) {
   return (

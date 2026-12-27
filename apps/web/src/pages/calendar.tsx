@@ -243,8 +243,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
   const draftsToCalendar = useDraftsToCalendar();
   const canDraft = canPlan && single && !own;
-  // Their usual week: a profile's, one's own, or everyone's.
-  const canRecurring = own || canPlan;
+  // The usual week: a client's, one's own, or everyone's. A therapist profile has a tab for theirs.
+  const canRecurring = own || (canPlan && !staffId);
   const recurring = canRecurring && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
@@ -320,7 +320,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   if (recurring) {
     const head = <ShowingSelect recurring onChange={setShowRecurring} />;
     if (!single) return <ClinicRecurring by="staff" head={head} />;
-    return <RecurringWeek person={own ? { own: true } : staffId ? { staffId } : { clientId: clientId! }} head={head} />;
+    return <RecurringWeek person={own ? { own: true } : { clientId: clientId! }} head={head} />;
   }
 
   const closed = data?.closed ?? [];
