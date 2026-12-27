@@ -163,7 +163,7 @@ function goalSentence(goal: ClientGoal, p: GoalProgress, cancelled: number): str
 
 /** Recurring sessions said together when only the weekday differs. */
 function planText(standing: AgreedSchedule['standing'], today: string): string | null {
-  const live = standing.filter((s) => s.endsOn === null || s.endsOn >= today);
+  const live = recurringWeek(standing, today).current;
   if (!live.length) return null;
   const groups = new Map<string, typeof live>();
   for (const s of [...live].sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start))) {

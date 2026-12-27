@@ -384,12 +384,15 @@ export type StandingSession = z.infer<typeof standingSessionSchema>;
 /** How many of these have a warning that is a problem, not only a note. */
 export const standingToCheckCount = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
 
+/** Over: no date left before it ends, even when its Until date is still a few days away. */
+export const isPastStanding = (s: Pick<StandingSession, 'checkedOn'>) => s.checkedOn === null;
+
 /**
  * The ones with a date still to come, and what a week of them adds up to today. Ones that start later
  * are counted apart, so a change of schedule from a future date isn't counted twice.
  */
 export function recurringWeek<T extends StandingSession>(standing: readonly T[], today: string) {
-  const current = standing.filter((s) => s.checkedOn !== null);
+  const current = standing.filter((s) => !isPastStanding(s));
   const running = current.filter((s) => s.startsOn <= today);
   return { current, running, later: current.length - running.length, minutes: running.reduce((sum, s) => sum + s.minutes, 0) };
 }

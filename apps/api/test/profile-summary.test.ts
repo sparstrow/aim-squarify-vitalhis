@@ -32,7 +32,7 @@ describe('client summary', () => {
     thisWeek: [{ serviceName: 'ABA Direct - Clinic', minutes: 180, cancelled: false }, { serviceName: 'aba direct -  clinic', minutes: 180, cancelled: true }],
   };
   const standing = (weekday: number, x: Partial<StandingSession> = {}): StandingSession => ({
-    id: `s${weekday}`, clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', staffId: 'alex', staffName: 'Alex Rivera', weekday, start: '09:00', minutes: 180, location: 'Main Clinic', room: null, startsOn: '2026-01-05', endsOn: null, checkedOn: null, warnings: [], ...x,
+    id: `s${weekday}`, clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', staffId: 'alex', staffName: 'Alex Rivera', weekday, start: '09:00', minutes: 180, location: 'Main Clinic', room: null, startsOn: '2026-01-05', endsOn: null, checkedOn: '2026-12-28', warnings: [], ...x,
   });
   const agreed = {
     goals: [{ id: 'g', clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
@@ -63,7 +63,7 @@ describe('client summary', () => {
   });
 
   it('groups days, and says when a recurring session starts or ends', () => {
-    const lines = run({ agreed: { ...agreed, standing: [standing(1), standing(2), standing(3), standing(4), standing(5, { startsOn: '2027-01-08', start: '13:30', minutes: 60, location: null }), standing(6, { endsOn: '2026-11-30' })] } });
+    const lines = run({ agreed: { ...agreed, standing: [standing(1), standing(2), standing(3), standing(4), standing(5, { startsOn: '2027-01-08', start: '13:30', minutes: 60, location: null }), standing(6, { endsOn: '2026-11-30', checkedOn: null }), standing(3, { id: 'over', start: '14:00', endsOn: '2026-12-29', checkedOn: null })] } });
     expect(text(lines).plan).toBe('ABA Direct - Clinic with Alex Rivera on Monday to Thursday, 9 AM to 12 PM, at Main Clinic. ABA Direct - Clinic with Alex Rivera on Friday, 1:30 PM to 2:30 PM, from Fri, Jan 8, 2027.');
   });
 

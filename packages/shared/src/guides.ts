@@ -28,6 +28,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
+        text: 'Past recurring sessions, with no date left before they end, are hidden so the list stays short. Switch on Show past, beside Add, to see them under the current ones: grey, with a dashed outline and marked Past. The number is how many there are.',
+        shot: { src: 'profile-past-recurring.png', caption: 'Show past switched on.' },
+      },
+      {
         text: 'Availability is where you enter the weekly times the client can come, and the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab: the Flags card and therapists to avoid.' },
       },
@@ -941,7 +945,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those whose Until date has passed. Narrow the list with Search, Filter and Group by.',
+        text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those with no date left. Narrow the list with Search, Filter and Group by.',
         shot: { src: 'standing-list.png', caption: 'Every client’s weekly sessions, with how many have a warning.' },
       },
       {

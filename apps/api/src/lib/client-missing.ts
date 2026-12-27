@@ -15,8 +15,14 @@ const day = (today: string) => {
 /** Not ended: running now or starting later. */
 export const currentSql = (alias: string, today: string) => `${alias}.deleted_at IS NULL AND (${alias}.ends_on IS NULL OR ${alias}.ends_on >= ${day(today)})`;
 
+/** A recurring session with a date still to come: the same rule as `checkedOn` (agreed-schedule.ts). */
+export const currentStandingSql = (alias: string, today: string) => {
+  const from = `GREATEST(${alias}.starts_on, ${day(today)})`;
+  return `${alias}.deleted_at IS NULL AND (${alias}.ends_on IS NULL OR ${alias}.ends_on >= ${from} + (${alias}.weekday - EXTRACT(ISODOW FROM ${from})::int + 7) % 7)`;
+};
+
 export const hasGoalSql = (today: string) => `EXISTS (SELECT 1 FROM client_goals cg WHERE cg.client_id = c.id AND ${currentSql('cg', today)})`;
-export const hasStandingSql = (today: string) => `EXISTS (SELECT 1 FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', today)})`;
+export const hasStandingSql = (today: string) => `EXISTS (SELECT 1 FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', today)})`;
 export const hasAvailabilitySql = (today: string) => `EXISTS (SELECT 1 FROM client_availability ca WHERE ca.client_id = c.id AND ${currentSql('ca', today)})`;
 
 /** What the checks need besides the client: the clinic's date, and services that need no therapist or no place. */
@@ -69,11 +75,11 @@ const serviceTherapistFrom = (on: MissingOn) => `client_services cs
 
 /** Recurring sessions at the clinic with no location. */
 const standingLocationFrom = (on: MissingOn) =>
-  `standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', on.today)} AND ss.service_id <> ALL(${uuids(on.noPlace)}) AND ss.location IS NULL`;
+  `standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', on.today)} AND ss.service_id <> ALL(${uuids(on.noPlace)}) AND ss.location IS NULL`;
 
 /** The same with no room, unless their location has no rooms to pick from. */
 const standingRoomFrom = (on: MissingOn) =>
-  `standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', on.today)} AND ss.service_id <> ALL(${uuids(on.noPlace)}) AND ss.room IS NULL
+  `standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', on.today)} AND ss.service_id <> ALL(${uuids(on.noPlace)}) AND ss.room IS NULL
      AND (ss.location IS NULL OR EXISTS (SELECT 1 FROM rooms r JOIN locations l ON l.id = r.location_id AND l.deleted_at IS NULL
                                           WHERE r.deleted_at IS NULL AND lower(l.clockify_value) = lower(ss.location)))`;
 

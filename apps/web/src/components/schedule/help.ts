@@ -34,6 +34,10 @@ export const SCHEDULE_HELP = {
     body: 'The regular weekly sessions that deliver the goal: day, time, therapist, length and place. Each week’s draft will start from these, so a week only needs fixing for time off and cancellations.',
     note: 'Each one is checked on its next date against the therapist’s hours, location, last day, booking status and other recurring sessions. Problems are warnings; they never stop a save.',
   },
+  pastStanding: {
+    title: 'Show past',
+    body: 'Past recurring sessions have no date left before they end. They’re hidden to keep the list short. Switch this on to see them under the current ones, greyed out and marked Past.',
+  },
   tally: {
     title: 'Recurring sessions vs. goal',
     body: 'What the recurring sessions for this service add up to in a normal week, compared with the goal. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
