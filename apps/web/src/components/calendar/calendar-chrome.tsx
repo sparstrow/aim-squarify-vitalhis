@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Search, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { useOwnSessionsOnly } from '@/lib/session';
@@ -10,7 +10,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from './help';
-import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
+import { AppointmentDetailsPane } from '@/components/appointment-panel';
+import { RemoveSession, SessionEditContext, SessionEditPane, type SessionEdit } from './session-edit';
 import { WEEK_STARTS_ON } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 
@@ -148,19 +149,40 @@ export function CalendarToolbar(props: {
 }
 
 /**
- * The calendar body beside the appointment details pane. `openId` = the session shown in the pane;
- * Edit opens the same slide-over form as the Appointments page (edit permission required there).
+ * The calendar body beside the appointment details pane. `openId` = the session shown in the pane.
+ * Edit, a drag and Duplicate put their form there instead, so the calendar stays in reach (`edit`,
+ * from useSessionEdit); Cancel brings back what was there.
  */
-export function CalendarWithPane({ openId, onClose, onOpen, children }: { openId: string | null; onClose: () => void; onOpen: (id: string) => void; children: ReactNode }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
+export function CalendarWithPane({ openId, onClose, onOpen, edit, children }: { openId: string | null; onClose: () => void; onOpen: (id: string) => void; edit: SessionEdit; children: ReactNode }) {
+  const gone = (id: string) => id === openId && onClose();
+  const { removing, closeRemoving } = edit;
+  const onRemoved = useCallback(
+    (deleted: boolean) => {
+      closeRemoving();
+      if (deleted && removing === openId) onClose();
+    },
+    [closeRemoving, removing, openId, onClose],
+  );
+  // On a profile the calendar is further down the page: bring all of the form in view, with its Save.
+  const box = useRef<HTMLDivElement>(null);
+  const editing = edit.editing && `${edit.editing.kind}:${edit.editing.id}`;
+  useEffect(() => {
+    if (editing) box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [editing]);
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.
   return (
-    <div className="flex flex-1 gap-4 max-md:min-h-0 md:min-h-80 md:[contain:size]">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} onOpen={onOpen} />}
-      {/* A therapist change replaces the session: its old details are gone, so the pane closes. */}
-      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} onReplaced={(oldId) => oldId === openId && onClose()} />
-    </div>
+    <SessionEditContext.Provider value={edit}>
+      <div ref={box} className={cn('flex flex-1 gap-4 max-md:min-h-0 md:[contain:size]', editing ? 'md:min-h-[34rem]' : 'md:min-h-80')}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+        {editing ? (
+          // A therapist change replaces the session: its old details are gone, so the pane closes.
+          <SessionEditPane key={editing} edit={edit} onReplaced={gone} />
+        ) : (
+          openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => edit.edit?.(openId)} onOpen={onOpen} onDuplicate={edit.duplicate && (() => edit.duplicate!(openId))} />
+        )}
+        {removing && <RemoveSession id={removing} onClose={onRemoved} />}
+      </div>
+    </SessionEditContext.Provider>
   );
 }

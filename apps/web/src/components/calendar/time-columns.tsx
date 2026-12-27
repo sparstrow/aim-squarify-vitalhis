@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -6,6 +6,7 @@ import { SessionChip, type ChipField } from './session-chip';
 import { UnavailableOverlay } from './availability';
 import { clientDay, ClientDayLabels, ClientDayOverlay, type ClientDays } from './client-days';
 import { closedAccessibleText, ClosedDayOverlay } from './closed-days';
+import { dropTarget, useCalendarEdit, useSlotMenu } from './session-edit';
 
 export interface TimeColumn {
   key: string;
@@ -113,6 +114,7 @@ function useNow(intervalMs = 30_000) {
 }
 
 const hourLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+const timeLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /**
  * A crowded column summarised by hour: one block per hour that has sessions starting in it, with the
@@ -221,6 +223,7 @@ export function TimeColumns({
   scrollToFirst,
   stackLanes,
   onSlotOpen,
+  slotLabel = 'New session',
 }: {
   columns: TimeColumn[];
   disciplines: CalendarResponse['disciplines'];
@@ -246,9 +249,17 @@ export function TimeColumns({
   stackLanes?: number;
   /** Clicking empty space in a column: that column, at the quarter hour clicked (minutes after midnight). */
   onSlotOpen?: (column: TimeColumn, minutes: number) => void;
+  /** What that does, for the right-click menu ("New session", "Add a draft session"). */
+  slotLabel?: string;
 }) {
   const all = useMemo(() => columns.flatMap((c) => c.sessions), [columns]);
-  const [startHour, endHour] = useMemo(() => hourSpan(all), [all]);
+  const edit = useCalendarEdit();
+  const openSlotMenu = useSlotMenu();
+  const span = useMemo(() => hourSpan(all), [all]);
+  // The hours shown stay put during a drag: the grid would slide away under the pointer.
+  const spanRef = useRef(span);
+  if (!edit?.dragging) spanRef.current = span;
+  const [startHour, endHour] = spanRef.current;
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
   const bodyHeight = hours.length * hourHeight;
   const now = useNow();
@@ -272,11 +283,13 @@ export function TimeColumns({
     scrollRef.current.scrollTop = (targetHour - startHour) * hourHeight;
   }, [columns, startHour, hourHeight, now, scrollToHour]);
 
+  /** The quarter hour of hour `h` that was clicked. */
+  const slotAt = (h: number, e: MouseEvent) => h * 60 + Math.min(45, Math.floor((e.nativeEvent.offsetY / hourHeight) * 4) * 15);
   const gridTemplate = `3.5rem repeat(${columns.length}, minmax(${minColumnWidth}px, 1fr))`;
   const nowTop = ((minutesOfDay(now) - startHour * 60) / 60) * hourHeight;
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card max-md:h-[70dvh] max-md:flex-none" role="grid" aria-label="Sessions by time">
+    <div ref={scrollRef} data-drag-scroll className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card max-md:h-[70dvh] max-md:flex-none" role="grid" aria-label="Sessions by time">
       <div className="grid" style={{ gridTemplateColumns: gridTemplate, minWidth: `calc(3.5rem + ${columns.length * minColumnWidth}px)` }}>
         {/* Header row */}
         <div className="sticky top-0 left-0 z-30 border-r border-b bg-muted" />
@@ -303,7 +316,9 @@ export function TimeColumns({
 
         {/* Columns */}
         {columns.map((c) => {
-          const placed = packColumn(c.sessions, startHour, endHour, hourHeight);
+          // An unsaved change lies over the others, so nothing jumps aside while it's dragged.
+          const waiting = packColumn(c.sessions.filter((s) => s.unsaved === 'new'), startHour, endHour, hourHeight);
+          const placed = packColumn(c.sessions.filter((s) => s.unsaved !== 'new'), startHour, endHour, hourHeight);
           const stacks = new Map<number, Placed[]>();
           if (stackLanes !== undefined) for (const p of placed) if (p.lanes > stackLanes) stacks.set(p.cluster, [...(stacks.get(p.cluster) ?? []), p]);
           const crowded = maxLanes !== undefined && placed.some((p) => p.lanes > maxLanes);
@@ -316,6 +331,7 @@ export function TimeColumns({
               aria-label={`${c.label}${closedNote ? `, ${closedNote}` : ''}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`}
               className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')}
               style={{ height: bodyHeight }}
+              {...dropTarget(c.day, c.staffId, { start: startHour, end: endHour, height: hourHeight })}
             >
               {hours.map((h) => (
                 <div
@@ -324,7 +340,14 @@ export function TimeColumns({
                   style={{ height: hourHeight }}
                   aria-hidden="true"
                   title={onSlotOpen ? 'Book a session here' : undefined}
-                  onClick={onSlotOpen && ((e) => onSlotOpen(c, h * 60 + Math.min(45, Math.floor((e.nativeEvent.offsetY / hourHeight) * 4) * 15)))}
+                  onClick={onSlotOpen && ((e) => onSlotOpen(c, slotAt(h, e)))}
+                  onContextMenu={
+                    onSlotOpen &&
+                    ((e) => {
+                      const minutes = slotAt(h, e);
+                      openSlotMenu(e, `${slotLabel} at ${timeLabel.format(new Date(2000, 0, 1, 0, minutes))}`, () => onSlotOpen(c, minutes));
+                    })
+                  }
                 />
               ))}
               <ClosedDayOverlay closed={c.closed} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />
@@ -352,12 +375,34 @@ export function TimeColumns({
                   onOpen={onOpen}
                   selected={p.s.id === selectedId}
                   compact={p.height < 34}
+                  edges={p.height < 34 ? 'end' : 'both'}
                   className={cn('absolute z-[1] flex flex-col justify-start *:shrink-0 hover:z-[2] focus-visible:z-[2]', p.height < 66 && 'py-0.5')}
                   style={{
                     top: p.top + 1,
                     height: p.height,
                     left: `calc(${(p.lane / p.lanes) * 100}% + 2px)`,
                     width: `calc(${100 / p.lanes}% - 4px)`,
+                  }}
+                />
+              ))}
+              {waiting.map((p) => (
+                <SessionChip
+                  key={p.s.id}
+                  session={p.s}
+                  disciplines={disciplines}
+                  // Both ends: they are what is changing.
+                  fields={fields.map((f) => (f === 'time' ? 'range' : f))}
+                  onOpen={onOpen}
+                  compact={p.height < 34}
+                  edges={p.height < 34 ? 'end' : 'both'}
+                  className={cn('absolute z-[4] flex flex-col justify-start *:shrink-0', p.height < 66 && 'py-0.5')}
+                  style={{
+                    top: p.top + 1,
+                    height: p.height,
+                    // What it lies over stays readable at the side.
+                    left: placed.some((o) => o.top < p.top + p.height && p.top < o.top + o.height) ? '25%' : '2px',
+                    right: '2px',
+                    width: 'auto',
                   }}
                 />
               ))}

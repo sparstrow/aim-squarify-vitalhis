@@ -130,6 +130,14 @@ describe('calendar', () => {
     expect(body.clients.every((c) => typeof c.projectId === 'string' && c.projectId.length > 0)).toBe(true);
   });
 
+  it('marks a session locked in Clockify, so the calendar doesn’t let it be dragged', async () => {
+    const locks = async () => (await calendar()).sessions.map((s) => (s as { locked?: true }).locked);
+    expect(await locks()).toEqual([undefined, undefined]);
+    await t.db.query(`UPDATE clockify_time_entries SET raw = raw || '{"isLocked": true}' WHERE clockify_id = 'e1'`);
+    expect(await locks()).toEqual([true, undefined]);
+    await t.db.query(`UPDATE clockify_time_entries SET raw = raw - 'isLocked' WHERE clockify_id = 'e1'`);
+  });
+
   it('drops discharged clients and inactive staff from the roster unless they have sessions', async () => {
     const gamma = await id(`SELECT id FROM clients WHERE name = 'Gamma Client (GC)'`, []);
     const beta = await id(`SELECT id FROM clients WHERE name = 'Beta Client (BC)'`, []);

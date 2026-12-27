@@ -41,7 +41,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['W'], desc: 'Week view' },
       { keys: ['M'], desc: 'Month view', note: 'Opens the Schedule' },
       { keys: ['A'], desc: 'Agenda view', note: 'Opens the Schedule' },
-      { keys: ['Esc'], desc: 'Close the appointment details' },
+      { keys: ['Esc'], desc: 'Close the appointment details, or cancel a drag' },
     ],
   },
   {

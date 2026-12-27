@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { useSessionEdit } from '@/components/calendar/session-edit';
 import { DayStrip, useWeekDay } from '@/components/calendar/day-strip';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
@@ -175,7 +176,7 @@ function ScheduleSkeleton() {
   );
 }
 
-/** Schedule: sessions by day, week, month or agenda. Read-only; a click opens the appointment details. */
+/** Schedule: sessions by day, week, month or agenda. A click opens the appointment details, a drag changes it. */
 export function SchedulePage() {
   const own = useOwnSessionsOnly();
   return (
@@ -210,6 +211,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   const [openId, setOpenId] = useState<string | null>(null);
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
+  const edit = useSessionEdit();
   const searchRef = useRef<HTMLInputElement>(null);
   const single = !!staffId || !!clientId || own;
   const phone = usePhone();
@@ -261,6 +263,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
   const addDraft = (date?: string, start?: string) => setDraftSheet({ session: null, defaults: { staffId, clientId, date, start } });
   const openSession = (id: string) => {
+    if (!edit.leave(id)) return;
     const d = draftData?.sessions.find((s) => s.id === id);
     if (d) setDraftSheet({ session: d });
     else setOpenId(id);
@@ -268,13 +271,16 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
 
   // A client profile asks for the range and keeps that client's sessions (no client id in the query).
   const scoped = useMemo(() => {
-    const booked = clientId ? (data?.sessions ?? []).filter((s) => s.clientId === clientId) : (data?.sessions ?? []);
+    const mine = clientId ? (data?.sessions ?? []).filter((s) => s.clientId === clientId) : (data?.sessions ?? []);
+    // With an unsaved move or copy; one given to someone else leaves this therapist's calendar.
+    const booked = edit.apply(mine, from, to, data?.staff).filter((s) => !staffId || s.staffId === staffId);
     if (!draftData?.week) return booked;
     if (onlyCheck && drafts.some((d) => d.warnings?.length)) return drafts.filter((d) => d.warnings?.length);
     // The switch isn't offered once everything of theirs is published.
     if (onlyDrafts && (draftData.week.status !== 'published' || drafts.length > 0)) return drafts;
     return [...booked, ...drafts].sort((a, b) => a.startAt.localeCompare(b.startAt));
-  }, [data, clientId, draftData, drafts, onlyCheck, onlyDrafts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, clientId, staffId, draftData, drafts, onlyCheck, onlyDrafts, edit.apply, from.getTime(), to.getTime()]);
 
   const step = (dir: 1 | -1) => {
     setFocusHour(undefined);
@@ -383,8 +389,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
       </EmptyState>
     );
   else if (view === 'agenda' && agendaGroups.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
-  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} closed={closed} own={own} />;
-  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={hoursOf} client={client} closed={closed} />;
+  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={openSession} selectedId={openId} client={client} closed={closed} own={own} />;
+  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={openSession} onOpenDay={openDay} selectedId={openId} staffId={hoursOf} client={client} closed={closed} />;
   else {
     const personField = clientId ? 'staff' : 'client';
     const timeGrid = (
@@ -411,11 +417,13 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
         onSlotOpen={
           addToDraft
             ? (c, minutes) => {
+                if (!edit.leave()) return;
                 const d = slotDefaults(c.day, minutes, c.staffId);
                 addDraft(d.date, d.startTime);
               }
-            : booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
+            : booking.openAt && ((c, minutes) => edit.leave() && booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
         }
+        slotLabel={addToDraft ? 'Add a draft session' : 'New session'}
       />
     );
     body =
@@ -511,9 +519,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
           </div>
         )}
         {own && showSummary && !query.isPlaceholderData && (
-          <NextUp sessions={scoped} disciplines={disciplines} from={from} to={to} rangeText={STEP_LABEL[view] === 'day' ? 'today' : `this ${STEP_LABEL[view]}`} onOpen={setOpenId} onLater={() => step(1)} laterText={`Next ${STEP_LABEL[view]}`} />
+          <NextUp sessions={scoped} disciplines={disciplines} from={from} to={to} rangeText={STEP_LABEL[view] === 'day' ? 'today' : `this ${STEP_LABEL[view]}`} onOpen={openSession} onLater={() => step(1)} laterText={`Next ${STEP_LABEL[view]}`} />
         )}
-        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
+        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
           <AvailabilityProvider data={data}>
             <div aria-busy={query.isPlaceholderData} className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')}>
               {body}

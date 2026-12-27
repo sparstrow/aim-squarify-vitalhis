@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { awayText, clientDay, type ClientDays } from '@/components/calendar/client-days';
 import { closedLabel, closedOnDay, closedTitle, hasClinicClosure } from '@/components/calendar/closed-days';
+import { useSessionMenu } from '@/components/calendar/session-edit';
 import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
 import { insteadText, outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
@@ -30,6 +31,7 @@ export function Agenda({
   /** Only the reader's own sessions: their name isn't repeated on each. */
   own?: boolean;
 }) {
+  const openMenu = useSessionMenu();
   return (
     <div className="rounded-lg border bg-card md:min-h-0 md:flex-1 md:overflow-y-auto">
       {groups.map(({ day, sessions }) => {
@@ -74,6 +76,7 @@ export function Agenda({
                 <button
                   type="button"
                   onClick={() => onOpen(s.id)}
+                  onContextMenu={(e) => openMenu(e, s, onOpen)}
                   aria-pressed={s.id === selectedId}
                   className={cn(
                     'flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 text-left text-sm transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-muted/60 pointer-coarse:min-h-11',

@@ -13,7 +13,8 @@ import { WORK_SETTINGS } from './staff.ts';
  * - schedule: Day / Week / Month / Agenda,
  * - staff:    a week matrix (rows = staff, columns = days) and a day view (columns = staff),
  * - clients:  the same week matrix with rows = clients.
- * Read-only: sessions are created in Clockify. Clicking one opens the appointment details pane.
+ * This endpoint only reads. Clicking a session opens the appointment details pane; moving, resizing or
+ * duplicating one on the calendar fills in the same forms, which save through the appointment routes.
  *
  * The query is a POST body like the appointments list. Dates, the screen and optionally a staff id
  * (staff profile) go in it, never a client id; filtering by client happens in the browser.
@@ -75,6 +76,10 @@ export const calendarSessionSchema = z.object({
   coveringFor: sessionTypeFields.coveringFor,
   /** Marked as the therapist's time off, and what was decided; or booked in such a session's place. */
   ...timeOffFields,
+  /** Locked in Clockify (approved, or in a locked period): can't be moved, edited or deleted. Left out when it isn't. */
+  locked: z.literal(true).optional(),
+  /** Set in the browser only, while a move, resize or copy waits to be saved: `new` is where it would go, `was` where it still is. */
+  unsaved: z.enum(['new', 'was']).optional(),
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),
   /** Draft and recurring sessions: why it needs a look, as text (set in the browser). */

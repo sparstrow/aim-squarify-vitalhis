@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
 import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession, type ClientAway } from '@vitalhis/shared';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { useSessionEdit } from '@/components/calendar/session-edit';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import type { ClientDays } from '@/components/calendar/client-days';
@@ -53,7 +54,7 @@ function seconds(sessions: CalendarSession[]): number {
 
 const countLabel = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-/** Client view: a week of sessions with one row per client. Read-only; click a session for details. */
+/** Client view: a week of sessions with one row per client. Click a session for details, drag it to change it. */
 export function ClientViewPage() {
   const [showRecurring, setShowRecurring] = useState(false);
   const draftsToCalendar = useDraftsToCalendar();
@@ -64,6 +65,8 @@ export function ClientViewPage() {
   const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyClientsWithSessions');
   const [discipline, setDiscipline] = useState(ALL);
   const [openId, setOpenId] = useState<string | null>(null);
+  const edit = useSessionEdit();
+  const { apply } = edit;
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const canPlan = useCan('schedule.plan');
@@ -87,7 +90,8 @@ export function ClientViewPage() {
   const draft = useDraftWeek(from, allowed && draftOn);
   const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
   const drafts = useMemo(() => draftsToCalendar(unpublished(draftData)), [draftData, draftsToCalendar]);
-  const withDrafts = useMemo(() => (data ? [...data.sessions, ...drafts] : undefined), [data, drafts]);
+  // With an unsaved move or copy where it would go.
+  const withDrafts = useMemo(() => (data ? [...apply(data.sessions, new Date(`${from}T00:00:00`), addDays(new Date(`${from}T00:00:00`), 7), data.staff), ...drafts] : undefined), [data, drafts, apply, from]);
   const viewSessions = useMemo(
     () => (!draftData?.week ? withDrafts : onlyCheck && drafts.some((d) => d.warnings?.length) ? drafts.filter((d) => d.warnings?.length) : onlyDrafts ? drafts : withDrafts),
     [onlyDrafts, onlyCheck, draftData, drafts, withDrafts],
@@ -100,12 +104,14 @@ export function ClientViewPage() {
   const openCell =
     addToDraft || booking.openAt
       ? (row: MatrixRow, day: Date) => {
+          if (!edit.leave()) return;
           const date = format(day, 'yyyy-MM-dd');
           if (addToDraft) setDraftSheet({ session: null, defaults: { clientId: row.id, date } });
           else booking.openAt!({ clientId: data?.clients.find((c) => c.id === row.id)?.projectId, date, startTime: '09:00' });
         }
       : undefined;
   const openSession = (id: string) => {
+    if (!edit.leave(id)) return;
     const d = draftData?.sessions.find((s) => s.id === id);
     if (d) setDraftSheet({ session: d });
     else setOpenId(id);
@@ -366,7 +372,7 @@ export function ClientViewPage() {
           )}
         </div>
 
-        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
+        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
           {body()}
         </CalendarWithPane>
       </div>

@@ -476,7 +476,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         label: 'Cancels or moves one session',
         title: 'A family cancels or moves one session',
         who: 'Anyone who can edit appointments',
-        guides: ['session-status', 'cancellation-policy', 'edit-made-sessions'],
+        guides: ['session-status', 'cancellation-policy', 'edit-made-sessions', 'move-sessions'],
         first: {
           title: 'First, open the session',
           schedule: [
@@ -507,7 +507,8 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Check the time against **Client availability**.',
             ],
             schedule: [
-              'Change the day or time, save, and choose **This event**.',
+              'Drag it to the new day or time on **Calendar**, or change them with **Edit**.',
+              'Click **Save changes** and choose **This event**.',
             ],
             app: 'It stays Recurring and says where it moved from. The usual time is back the next week.',
           },
@@ -805,7 +806,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         first: {
           title: 'First, make the change once',
           schedule: [
-            'Open the first session that changes, click **Edit**, make the change and save. The app asks which events to change.',
+            'Open the first session that changes, click **Edit**, make the change and save (or drag it on **Calendar** and save). The app asks which events to change.',
           ],
         },
         question: 'How long is it for?',
@@ -856,7 +857,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         label: 'Book a new session',
         title: 'Book a new session with the right type',
         who: 'Scheduling team, admins and owners',
-        guides: ['recurring-appointments', 'session-type'],
+        guides: ['recurring-appointments', 'session-type', 'move-sessions'],
         question: 'Will it repeat?',
         branches: [
           {
@@ -871,6 +872,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             when: 'Just this once',
             schedule: [
               'Leave **Session type** on **One-time**.',
+              'Like one already booked? Right-click it on **Calendar**, click **Duplicate** and drag the copy to its day.',
               'Add the reason as a note on the appointment afterwards.',
             ],
             app: 'It isn’t copied to the next week.',

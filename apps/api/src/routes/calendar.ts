@@ -42,6 +42,7 @@ interface SessionRow {
   tags: string[] | null;
   excluded: boolean;
   gender_rule: boolean;
+  locked: boolean;
 }
 
 /**
@@ -69,7 +70,8 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
               st.id AS staff_id, coalesce(st.name, NULLIF(e.user_name, '')) AS staff_name,
               (st.id IS NOT NULL AND c.id IS NOT NULL AND ${excludedSql('st.id', 'c.id')}) AS excluded,
               (st.id IS NOT NULL AND c.id IS NOT NULL AND ${genderBlockedSql('st.id', 'c.id')}) AS gender_rule,
-              e.location, e.room, e.session_status, e.tags
+              e.location, e.room, e.session_status, e.tags,
+              coalesce((e.raw->>'isLocked')::boolean, false) AS locked
          FROM clockify_time_entries e
          LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -221,6 +223,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         type: types.get(s.id)?.type,
         coveringFor: types.get(s.id)?.coveringFor,
         ...offInfo.get(s.id),
+        ...(s.locked ? { locked: true as const } : {}),
       })),
       staff,
       clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status, projectId: c.clockify_project_id, lastDay: c.last_day })),
