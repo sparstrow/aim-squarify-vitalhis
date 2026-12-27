@@ -746,6 +746,11 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         // A holiday on a closed day: nobody comes, so nothing else about the time matters.
         ...check.results.flatMap((r, i) => (asHoliday && r.closed ? [] : timeReasons(r)).map((w) => `${a.sessions[i]!.date} ${a.sessions[i]!.start}: ${w}`)),
       ];
+      // The one thing that can be booked then: a holiday, if that's what the person wants.
+      if (!asHoliday && check.results.some((r) => r.closed)) {
+        const { holidayStatus } = await loadNameRules(ctx.db);
+        return { ...heldBack(warnings), whenClosed: `A session at a time the clinic is closed can only be booked as a holiday, not billed. If the person wants that, call add_sessions again with status "${holidayStatus}".` };
+      }
       if (warnings.length) return heldBack(warnings);
       const r = await call<AppointmentCreateResult>(ctx, 'POST', '/api/appointments', {
         staffId: a.staffId,

@@ -2363,11 +2363,15 @@ export const GUIDES: Guide[] = [
         text: 'Each client’s recurring sessions stay on the schedule that day. In a draft week, open one to see the status it gets when published. It also gets the holiday tag, isn’t billed, and the therapist is free. There is nothing to do.',
         shot: { src: 'holidays-draft.png', caption: 'A draft session on New Year’s Day: Holiday, not billed.' },
       },
+      {
+        text: 'To book one yourself, click New session as usual. When the clinic is closed then, the form says so: click Book as Holiday beside the message, then Book. It sets the Holiday status and tag and switches Billable off for you.',
+        shot: { src: 'holidays-book.png', caption: 'Booking a session at a time the clinic is closed.' },
+      },
     ],
     situations: [
-      { when: 'Someone tries to book a session on a holiday', shows: 'It can only be saved as a holiday: pick the holiday status. It isn’t billed and gets the holiday tag. With any other status, booking is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'Someone tries to book a session on a holiday', shows: 'It can only be saved as a holiday: click Book as Holiday in the form, or pick that status. It isn’t billed and gets the holiday tag. With any other status, booking is refused with “The clinic is closed then” and the holiday name.' },
       { when: 'A session that repeats weekly crosses a holiday', shows: 'The session on the holiday is saved as a holiday, not billed. The rest are booked as usual.' },
-      { when: 'A draft week has a holiday', shows: 'Recurring sessions show the holiday status and the note “Clinic closed: goes on the schedule as a holiday, not billed”. Publishing saves them so. A session that isn’t recurring gets a warning and isn’t published.' },
+      { when: 'A draft week has a holiday', shows: 'Recurring sessions show the holiday status and the note “Clinic closed: goes on the schedule as a holiday, not billed”. Publishing saves them so. A session that isn’t recurring gets a warning and isn’t published: remove it, and book it with New session as a holiday if you want to keep it.' },
       { when: 'A week you’re planning has no sessions on the holiday', shows: 'Open the week and click Add missing recurring. They’re added as a holiday.' },
       { when: 'Publishing says Clockify has no holiday choice', shows: 'Add the holiday status to the Session Status field in Clockify, with the name in Settings → Clockify names, then publish again.' },
       { when: 'Someone tries to move an existing session onto a holiday', shows: 'Saving is refused with “The clinic is closed then” and the holiday name.' },

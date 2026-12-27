@@ -1000,7 +1000,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'No',
             schedule: ['Tell the families.'],
-            app: 'Recurring sessions go on the schedule by themselves with the holiday status and tag, not billed. Nothing else can be booked in the closed time.',
+            app: 'Recurring sessions go on the schedule by themselves with the holiday status and tag, not billed. Anything else can only be booked then as a holiday: New session, then Book as Holiday.',
           },
         ],
       },

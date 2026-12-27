@@ -729,7 +729,7 @@ export const PUBLISH_ERRORS = {
   already_linked: 'A matching session in Clockify is already linked to another draft.',
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
   gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
-  clinic_closed: 'The clinic is closed then. Move or remove this session.',
+  clinic_closed: 'The clinic is closed then. Move or remove this session. To keep it as a holiday, remove it here and book it with New session.',
   no_holiday_status: 'The clinic is closed then, and Clockify has no holiday choice in its Session Status field. Add it there (its name is in Settings, Name rules), then publish again.',
   client_left: 'The client has stopped service by then. Remove this session, or correct their last day or status.',
   client_on_hold: 'The client is on hold. Remove this session, or set their status back to Active and publish again.',
