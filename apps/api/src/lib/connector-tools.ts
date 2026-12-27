@@ -21,6 +21,11 @@ import {
   SESSION_WARNING_LABELS,
   isWarningNote,
   WORK_SETTING_LABELS,
+  draftNotPublished,
+  draftStatus,
+  draftToCheck,
+  publishErrorText,
+  weekDates,
   ageText,
   can,
   cancelledStatusNames,
@@ -59,6 +64,9 @@ import {
   type ClientDetail,
   type ClientsResponse,
   type CoverResult,
+  type DraftSession,
+  type DraftWarning,
+  type DraftWeek,
   type EditOptions,
   type LocationsResponse,
   type Permission,
@@ -115,6 +123,8 @@ const MAX_CLIENTS_SHOWN = 25;
 const MAX_DAYS_SEARCHED = 92;
 /** A longer answer would crowd out the conversation. */
 const MAX_VIEW_CHARS = 100_000;
+/** A draft week longer than this is looked at a few days at a time. */
+const MAX_WEEK_CHARS = 40_000;
 
 function tool<S extends z.ZodObject>(t: Omit<ConnectorTool, 'run' | 'input'> & { input: S; run: (ctx: ToolContext, args: z.infer<S>) => Promise<unknown> }): ConnectorTool {
   return { ...t, run: (ctx, args) => t.run(ctx, t.input.parse(args ?? {})) };
@@ -158,6 +168,9 @@ function when(config: Config, startAt: string, endAt: string | null) {
   return { date: span.date, start: hhmm(span.startMin), end: endAt ? hhmm(span.endMin) : null };
 }
 
+/** Its problems in a few words each, without the notes. */
+const toLook = (warnings: readonly DraftWarning[]) => warnings.filter((w) => !isWarningNote(w)).map((w) => SESSION_WARNING_LABELS[w.kind]);
+
 const shownSession = (config: Config, a: Appointment) => ({
   sessionId: a.id,
   ...when(config, a.startAt, a.endAt),
@@ -172,7 +185,7 @@ const shownSession = (config: Config, a: Appointment) => ({
   ...(a.amountCents === null ? {} : { amount: a.amountCents / 100 }),
   ...(a.recurring ? { recurring: true } : {}),
   // Problems to look at, without the notes.
-  ...(a.warnings?.some((w) => !isWarningNote(w)) ? { warnings: a.warnings.filter((w) => !isWarningNote(w)).map((w) => SESSION_WARNING_LABELS[w.kind]) } : {}),
+  ...(a.warnings && toLook(a.warnings).length ? { warnings: toLook(a.warnings) } : {}),
   ...(a.type ? { sessionType: SESSION_TYPE_LABELS[a.type] } : {}),
   ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
   // Its therapist is away: what was decided, and who has it instead.
@@ -188,6 +201,53 @@ const shownSession = (config: Config, a: Appointment) => ({
   // Booked in place of a session whose therapist is away.
   ...(a.insteadOf ? { insteadOf: { sessionId: a.insteadOf.id, therapist: a.insteadOf.staffName, ...when(config, a.insteadOf.startAt, null), ...(a.insteadOf.now ? { fellThrough: true, originalIsNow: a.insteadOf.now.state } : {}) } } : {}),
 });
+
+/**
+ * One draft week, for everyone or only some days or one person. A clinic's whole week can be more than
+ * fits in a conversation: then the sessions are left out, and the counts per day say how to split it.
+ */
+async function draftWeek(ctx: ToolContext, a: { id: string; week: string; from: string; to: string }) {
+  if (a.from && a.to && a.to < a.from) throw new ToolError('The last date must not be before the first.');
+  const [w, settings] = await Promise.all([call<DraftWeek>(ctx, 'GET', `/api/schedule/weeks/${a.week}`), loadClinicSettings(ctx.db)]);
+  if (!w.week) return { weekStart: w.weekStart, status: null, note: 'No draft has been started for this week.' };
+  const found = w.sessions.filter((d) => (!a.id || d.clientId === a.id || d.staffId === a.id) && (!a.from || d.date >= a.from) && (!a.to || d.date <= a.to));
+  const count = (list: readonly DraftSession[]) => {
+    const drafts = list.filter((d) => !d.published);
+    return { drafts: drafts.length, published: list.length - drafts.length, draftsToCheck: drafts.filter((d) => draftToCheck(d.warnings)).length };
+  };
+  const answer = {
+    weekStart: w.weekStart,
+    status: w.week.status,
+    ...count(found),
+    days: weekDates(w.weekStart)
+      .map((date) => ({ date, list: found.filter((d) => d.date === date) }))
+      .filter((d) => d.list.length > 0)
+      .map((d) => ({ date: d.date, ...count(d.list) })),
+  };
+  const sessions = found.map((d) => {
+    const gets = d.published ? null : draftStatus(d.warnings, settings);
+    const warnings = toLook(d.warnings);
+    return {
+      ...when(ctx.config, d.startAt, d.endAt),
+      client: d.clientName,
+      service: d.serviceName,
+      therapist: d.staffName,
+      location: d.location,
+      room: d.room,
+      state: d.published ? 'published' : 'draft',
+      ...(d.standingSessionId ? { recurring: true } : {}),
+      ...(gets ? { statusWhenPublished: gets.status, billableWhenPublished: false } : {}),
+      ...(gets?.by === 'clinic' ? { tagsWhenPublished: [settings.nameRules.holidayTag] } : {}),
+      ...(!d.published && draftNotPublished(d.warnings) ? { publishingLeavesItOut: true } : {}),
+      ...(d.publishError ? { notPublished: publishErrorText(d.publishError) } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    };
+  });
+  if (JSON.stringify(sessions).length > MAX_WEEK_CHARS && !(a.from && a.from === a.to)) {
+    return { ...answer, sessionsLeftOut: true, next: 'Too many sessions to list at once. Look again with from and to (the same date twice for one day), or with the id of one client or therapist.' };
+  }
+  return { ...answer, sessions };
+}
 
 // ─── Warnings that hold a save back ───
 
@@ -440,7 +500,12 @@ const VIEWS = {
   program: { about: 'one program: its days, therapists and clients, and a weekly group’s pattern and coming dates', of: 'program', get: pageOf((x) => `/api/programs/${x}`) },
   proposals: { about: 'every client with a proposed schedule, or waiting for one', get: page('/api/schedule-proposals') },
   draft_weeks: { about: 'the draft weeks there are', get: page('/api/schedule/weeks') },
-  draft_week: { about: 'one week’s draft sessions', week: true, get: (ctx, a) => call(ctx, 'GET', `/api/schedule/weeks/${a.week}`) },
+  draft_week: {
+    about:
+      'one week’s draft schedule, with counts per day; a busy week is listed in parts: narrow it with from and to (the same date twice for one day), or with id for one client or therapist. state says draft (not booked yet) or published (booked: listed as it was when published, so use find_sessions for its status and tags now). statusWhenPublished shows only when it won’t be the usual status',
+    week: true,
+    get: draftWeek,
+  },
   session_warnings: { about: 'one session’s warnings', of: 'session', get: pageOf((x) => `/api/appointments/${x}/warnings`) },
   location_usage: { about: 'how full the rooms get between two dates', range: true, get: (ctx, a) => call(ctx, 'GET', `/api/locations/usage?from=${a.from}&to=${a.to}`) },
   settings: { about: 'the clinic’s settings', get: page('/api/settings') },

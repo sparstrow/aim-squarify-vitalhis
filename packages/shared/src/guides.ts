@@ -848,6 +848,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'A new session, or a new time, service or place, has a warning (time off, double booking, client away…)', shows: 'Claude saves nothing and tells you the warnings. Someone on the team makes the change in the app.' },
       { when: 'You ask how many hours there were last week', shows: 'The total for every session that matches, split into billable and non-billable, and the billable amount. Cancelled sessions count, as on Appointments.' },
+      { when: 'You ask what is in a draft week', shows: 'Which sessions are still drafts and which are booked, what needs checking, and which ones will be saved as a holiday or time off. In a busy week Claude reads it a day at a time; you can also ask about one client or therapist. It can’t change, remove or publish a draft: do that on the Calendar.' },
       { when: 'It cancels a session', shows: 'The session’s status changes, and your cancellation rules apply. The session isn’t deleted.' },
       { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
       { when: 'It adds or changes a client’s time off', shows: 'It’s saved. Recurring sessions not made yet will show as cancelled. Sessions already booked then are kept and flagged, and Claude tells you how many.' },
