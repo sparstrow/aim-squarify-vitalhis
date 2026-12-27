@@ -11,8 +11,9 @@ export async function seedChat(db: Db): Promise<void> {
   const sam = await account('sam@example.test', 'Sam Okafor', 'staff');
   for (const [name, id] of [['Nina Costa', nina], ['Sam Okafor', sam]] as const) await db.query('UPDATE staff SET user_id = $2 WHERE name = $1', [name, id]);
 
+  // Their next one, or at the end of the week their last.
   const session = await one(
-    `SELECT id FROM clockify_time_entries WHERE user_name = 'Nina Costa' AND deleted_in_source_at IS NULL AND start_at > now() ORDER BY start_at LIMIT 1`,
+    `SELECT id FROM clockify_time_entries WHERE user_name = 'Nina Costa' AND deleted_in_source_at IS NULL ORDER BY start_at <= now(), abs(extract(epoch FROM start_at - now())) LIMIT 1`,
   );
   const client = await one(`SELECT c.id FROM clients c JOIN clockify_time_entries e ON e.clockify_project_id = c.clockify_project_id WHERE e.id = $1`, [session]);
 

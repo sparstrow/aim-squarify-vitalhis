@@ -82,7 +82,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Untick one only if it’s going ahead anyway.',
             ],
             tile: { text: 'Needs a decision', tone: 'waiting' },
-            app: 'The sessions stay on the calendar as Therapist time off and aren’t billed. Sessions made later for those days are marked too.',
+            app: 'The sessions stay on the calendar as Therapist time off and aren’t billed. Sessions made later for those days are marked too. The therapist gets a notification that it was approved.',
             next: 'decide',
           },
           {
@@ -90,7 +90,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             therapist: [
               'Click **Decline**. It’s kept under **Past and declined**.',
             ],
-            app: 'The days leave the calendar.',
+            app: 'The days leave the calendar. The therapist gets a notification.',
           },
           {
             when: 'No answer yet',

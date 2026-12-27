@@ -20,7 +20,6 @@ import {
   type ChatUnread,
 } from '@vitalhis/shared';
 import { api } from './api';
-import { dropOthersAlerts } from './chat-alerts';
 import { useCan, useSession } from './session';
 
 /** Team chat data. Everything lives in the query cache, so signing out clears it with the rest. */
@@ -200,7 +199,6 @@ export function useChatLive() {
       void refreshUnread(true).catch(() => {});
     };
     void refreshUnread(false).catch(() => {});
-    void dropOthersAlerts().catch(() => {});
 
     let source: EventSource;
     let retry: number | undefined;
@@ -243,15 +241,9 @@ export function useChatLive() {
 
     connect();
 
-    // A tap on a phone alert while the app is open.
-    const onAlert = (e: MessageEvent<{ type?: string; chatId?: string }>) => {
-      if (e.data?.type === 'open-chat') void navigate({ to: '/chat', search: e.data.chatId ? { chat: e.data.chatId } : {} });
-    };
-    navigator.serviceWorker?.addEventListener('message', onAlert);
     return () => {
       window.clearTimeout(retry);
       source.close();
-      navigator.serviceWorker?.removeEventListener('message', onAlert);
     };
   }, [allowed, me, queryClient, navigate]);
 }

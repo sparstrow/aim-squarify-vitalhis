@@ -6,26 +6,38 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatRelative } from '@/lib/format';
 import { describeNotification, useCanSeeNotifications, useDismissNotification, useNotifications, useNotificationsSummary } from '@/lib/notifications';
+import { describeMine, sessionWhen, useHasMyNotifications, useMyNotifications, useMyUnread, useReadMine } from '@/lib/my-notifications';
+import { MY_ICONS } from '@/components/my-notifications/list';
 import { cn } from '@/lib/utils';
 
 const PREVIEW = 6;
 
 /**
  * The bell: a count of open notifications, and a short list with an X on each to close it.
- * Hidden for roles that can't see any. `variant="nav"` sits in the sidebar like a nav item.
+ * The person's own news comes first (lib/my-notifications). Hidden for people with neither. `variant="nav"` sits in the sidebar like a nav item.
  */
 export function NotificationBell({ collapsed = false, variant = 'nav', onNavigate }: { collapsed?: boolean; variant?: 'nav' | 'icon'; onNavigate?: () => void }) {
-  const allowed = useCanSeeNotifications();
+  const clinic = useCanSeeNotifications();
+  const mine = useHasMyNotifications();
   const [open, setOpen] = useState(false);
-  const summary = useNotificationsSummary(allowed);
-  const list = useNotifications('open', allowed && open);
+  const summary = useNotificationsSummary(clinic);
+  const unread = useMyUnread(mine);
+  const list = useNotifications('open', clinic && open);
+  const own = useMyNotifications(mine && open);
+  const read = useReadMine();
   const dismiss = useDismissNotification();
-  if (!allowed) return null;
+  if (!clinic && !mine) return null;
 
-  const count = summary.data?.open ?? 0;
+  const count = (clinic ? (summary.data?.open ?? 0) : 0) + unread;
   const countText = count > 99 ? '99+' : String(count);
-  const label = count ? `Notifications, ${count} open` : 'Notifications';
+  const label = count ? `Notifications, ${count} new or open` : 'Notifications';
+  const news = own.data?.notifications.filter((n) => !n.readAt).slice(0, PREVIEW) ?? [];
   const items = list.data?.notifications.slice(0, PREVIEW) ?? [];
+  const loading = (clinic && !list.data) || (mine && !own.data);
+  const close = () => {
+    setOpen(false);
+    onNavigate?.();
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -70,28 +82,56 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
           <h2 className="text-sm font-semibold">Notifications</h2>
           <Link
             to="/notifications"
+            search={clinic ? {} : { tab: 'mine' }}
             className="text-xs font-medium text-primary hover:underline"
-            onClick={() => {
-              setOpen(false);
-              onNavigate?.();
-            }}
+            onClick={close}
           >
-            View all and history
+            {clinic ? 'View all and history' : 'View all'}
           </Link>
         </div>
         <div className="max-h-[26rem] overflow-y-auto">
-          {list.isError ? (
+          {list.isError || own.isError ? (
             <p className="px-3 py-6 text-center text-sm text-destructive">Couldn’t load notifications.</p>
-          ) : !list.data ? (
+          ) : loading ? (
             <div className="space-y-2 p-3">
               {Array.from({ length: 3 }, (_, i) => (
                 <Skeleton key={i} className="h-14 w-full" />
               ))}
             </div>
-          ) : !items.length ? (
+          ) : !items.length && !news.length ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">You’re all caught up.</p>
           ) : (
             <ul className="divide-y">
+              {news.map((n) => {
+                const d = describeMine(n);
+                const Icon = MY_ICONS[n.kind];
+                const first = n.sessions[0];
+                return (
+                  <li key={n.id} className="flex gap-2.5 px-3 py-2.5">
+                    <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <Link
+                      to="/notifications"
+                      search={{ tab: 'mine' }}
+                      className="min-w-0 flex-1 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      onClick={close}
+                    >
+                      <p className="truncate text-sm font-medium">{d.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">{[first ? sessionWhen(first) : d.text, formatRelative(n.createdAt)].filter(Boolean).join(' · ')}</p>
+                    </Link>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 shrink-0 text-muted-foreground"
+                      aria-label={`Mark as read: ${d.title}`}
+                      title="Mark as read"
+                      disabled={read.isPending}
+                      onClick={() => read.mutate([n.id])}
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                );
+              })}
               {items.map((n) => {
                 const d = describeNotification(n);
                 return (
@@ -104,10 +144,8 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
                     <Link
                       to="/notifications"
                       className="min-w-0 flex-1 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      onClick={() => {
-                        setOpen(false);
-                        onNavigate?.();
-                      }}
+                      search={{ tab: 'open' }}
+                      onClick={close}
                     >
                       <p className="truncate text-sm font-medium">{d.title}</p>
                       <p className="truncate text-xs text-muted-foreground">
@@ -136,6 +174,9 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
             </p>
           )}
         </div>
+        <Link to="/notifications/settings" onClick={close} className="block border-t px-3 py-2 text-xs font-medium text-primary hover:underline">
+          My notification settings
+        </Link>
       </PopoverContent>
     </Popover>
   );

@@ -50,10 +50,10 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 | POST | `/api/chats/records/search` | `chat.use` or `ai_chat.use`, + `CHAT_RECORD_PERMISSION[type]` | Search appointments (by date), clients, or staff to share, in a chat or with VitalHIS AI. |
 | POST | `/api/chats/share-check` | `chat.use` | Returns `cantOpen`: chat members who lack permission to open the selected records. |
 | GET | `/api/chats/about/:type/:id` | `chat.use` + `CHAT_RECORD_PERMISSION[type]` | Chats the user is in where the record was shared. |
-| GET | `/api/chats/alerts` | `chat.use` | Returns `{ publicKey }` (`null` when VAPID keys are not configured). |
-| POST | `/api/chats/alerts/check` | `chat.use` | Checks whether a browser push endpoint belongs to the current user. |
-| POST | `/api/chats/alerts/subscribe` | `chat.use` | Saves a browser push subscription (restricted to known push service hosts). |
-| POST | `/api/chats/alerts/unsubscribe` | `chat.use` | Removes a browser push subscription. |
+| GET | `/api/chats/alerts` | any of `PHONE_ALERT_PERMISSIONS` | Returns `{ publicKey }` (`null` when VAPID keys are not configured). |
+| POST | `/api/chats/alerts/check` | same | Checks whether a browser push endpoint belongs to the current user. |
+| POST | `/api/chats/alerts/subscribe` | same | Saves a browser push subscription (restricted to known push service hosts). |
+| POST | `/api/chats/alerts/unsubscribe` | same | Removes a browser push subscription. |
 
 ## Access & audit
 - **Permissions:** `chat.use` and `chat.create_groups` are granted by default to all staff roles except `assistant`. `chat.read_all` is **owner only** and is listed in `NEVER_GRANTED` for all other roles.
@@ -61,8 +61,8 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 - **Shared records never widen access:** each record is resolved per reader against `CHAT_RECORD_PERMISSION` (`appointment` → `appointments.read` or `appointments.read_own` for their own sessions, `client` → `clients.read`, `staff` → `staff.read`). Anything the reader can't open returns `{ access: 'none' }` with no name.
 - **History retention:** deleted message text (`deleted_at`) and earlier versions (`chat_message_edits`) stay in the database, but no route returns them.
 - **Non-members** receive `404` (never `403`) on chat routes so chat IDs cannot be probed. Error messages never echo input values; request bodies, message text, and search terms are never logged.
-- **Phone alerts** (`apps/api/src/lib/push.ts`): web push payloads carry only `{ chatId }` and no PHI, names, or message text; the service worker shows a fixed generic alert (*"New message in VitalHIS"*). Muted chats only alert when the user is `@mentioned`. Alerts belong to one person on one device: pressing Sign out stops them there, the automatic sign-out doesn't, and signing in as someone else drops them.
-- **Asked once per person and device** (`apps/web/src/components/chat/alerts-prompt.tsx`): the first time someone is signed in on a device where alerts can be turned on, *Get alerts for new messages?* offers **Turn on** and **Not now**. Browsers only allow alerts after a tap, so they can't start on. Any answer is remembered in that browser (`localStorage` `vitalhis.alertsAsked`, account ids only); after that the bell in Team chat is the way to change it. Not shown when the server has no keys, alerts are blocked, or an iPhone has VitalHIS open in Safari.
+- **Phone alerts** (`apps/api/src/lib/push.ts`): web push payloads carry only `{ chatId }` and no PHI, names, or message text; the service worker shows a fixed generic alert (*"New message in VitalHIS"*). Muted chats only alert when the user is `@mentioned`, and nobody is alerted who turned off New messages in [My notification settings](../my-notifications/README.md). The same devices get alerts about a person's own sessions, time off and hours. Alerts belong to one person on one device: pressing Sign out stops them there, the automatic sign-out doesn't, and signing in as someone else drops them.
+- **Asked once per person and device** (`apps/web/src/components/chat/alerts-prompt.tsx`): the first time someone is signed in on a device where alerts can be turned on, *Get alerts on this device?* offers **Turn on** and **Not now**. Browsers only allow alerts after a tap, so they can't start on. Any answer is remembered in that browser (`localStorage` `vitalhis.alertsAsked`, account ids only); after that the bell in Team chat, or My notification settings, is the way to change it. Not shown when the server has no keys, alerts are blocked, or an iPhone has VitalHIS open in Safari.
 - **Audit events** (IDs and counts only, never message text, names, or search words): `chats.listed`, `chats.all_listed`, `chat.viewed`, `chat.messages_viewed`, `chat.created`, `chat.updated`, `chat.members_changed`, `chat.message_sent`, `chat.message_edited`, `chat.message_deleted`, `chat.message_reacted`, `chat.searched`, `chat.records_searched`, `chat.share_checked`, `chat.record_shares_viewed`, `chat.records_moved`, `chat.alerts_changed`.
 
 ## Notes
