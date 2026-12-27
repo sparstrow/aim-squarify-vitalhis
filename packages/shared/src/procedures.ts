@@ -592,7 +592,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Check that nothing is left on the client’s **Schedule** tab.',
             ],
-            app: 'No new sessions are made while they’re on hold.',
+            app: 'No new sessions are made while they’re on hold. Drafts made before get a warning and aren’t published. Their recurring sessions stay on the profile, ready for when they come back.',
           },
           {
             when: 'They’re ready to come back',
@@ -1058,6 +1058,7 @@ export const PROCEDURE_WARNINGS = [
   { kinds: ['sibling_apart', 'not_stacked', 'split_days'], says: ['Different pick-up from…', 'Not next to another of their sessions', 'On an ABA day: OT and speech go on another day', 'OT and speech aren’t in one visit'], means: 'It doesn’t match how the family wants their visits grouped. Move it if you can.', go: 'regular' },
   { kinds: ['clinic_closed'], says: ['Clinic closed: …'], means: 'The session is on a holiday.', go: 'holiday' },
   { kinds: ['client_left'], says: ['After the client’s last day', 'The client has stopped service'], means: 'The client has left by then. A draft isn’t published: remove it. Cancel or delete one that’s booked. If the client is still coming, correct their **Last day** or **Status**.', go: 'stop' },
+  { kinds: ['client_on_hold'], says: ['The client is on hold'], means: 'The client’s **Status** is On hold. A draft isn’t published: remove it. Cancel or delete one that’s booked. If they’re back, set **Status** to **Active**.', go: 'pause' },
 ] as const satisfies readonly { kinds: readonly ProcedureWarningKind[]; says: readonly string[]; means: string; go: string }[];
 
 /** A new warning kind must get a row above: this stops compiling, naming the kind, until it has one. */

@@ -147,7 +147,7 @@ export function PublishPeopleDialog({
                   {isOpen && (
                     <div className="space-y-2.5 bg-muted/30 px-3 pt-1 pb-3">
                       <DraftSessionLines sessions={p.sessions} kind={kind} />
-                      {p.toCheck > 0 && <p className="text-xs text-destructive">Sessions with warnings are published too, except on days the clinic is closed or after the client’s last day. To fix one first, close this and click it in the calendar.</p>}
+                      {p.toCheck > 0 && <p className="text-xs text-destructive">Sessions with warnings are published too, except on days the clinic is closed, after the client’s last day, or while the client is on hold. To fix one first, close this and click it in the calendar.</p>}
                       {publish.isError && (
                         <p className="text-xs text-destructive" role="alert">
                           {publish.error.message}

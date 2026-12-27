@@ -14,7 +14,7 @@ How far ahead is the clinic setting **Weeks of sessions ahead** (Settings, Sched
 What is left out of the sessions it makes:
 - clinic holidays ([holidays](../holidays/README.md)), and services that are paused or ended;
 - a session already in Clockify at the same time (for example from a weekly series);
-- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with recurring sessions follows the same client rules. A session drafted before the client's last day was entered stays a draft: publishing refuses it (`client_left`) and it counts as failed.
+- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with recurring sessions follows the same client rules. A session drafted before the client's last day was entered, or before they were put on hold, stays a draft: publishing refuses it (`client_left`, `client_on_hold`) and it counts as failed.
 
 A session whose therapist is on **approved time off** is still made, but with the status "Therapist time off" and not billed, so someone decides who covers it ([sessions during time off](../therapist-time-off/README.md)). Setting **Mark sessions during time off**, on by default.
 
