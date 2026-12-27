@@ -65,7 +65,7 @@ const GROUPING = new Set(['sibling_apart', 'not_stacked', 'split_days']);
 /** Left as it is, and listed: only the family's other sessions are in the way, or the client has two therapists at once. */
 const MAYBE_FINE = new Set([...GROUPING, 'client_booked']);
 /** The session can't happen at all: it's left out rather than moved. */
-const CANT_HAPPEN = new Set(['service_held', 'service_ended', 'client_left']);
+const CANT_HAPPEN = new Set(['service_held', 'service_ended', 'client_left', 'client_on_hold']);
 
 interface Staff {
   id: string;

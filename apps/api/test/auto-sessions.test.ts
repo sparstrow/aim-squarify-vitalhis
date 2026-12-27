@@ -230,8 +230,12 @@ describe('make sessions ahead (runAutoSessions)', () => {
     expect(fake.creates).toHaveLength(before);
     expect((await t.db.query(`SELECT publish_error, deleted_at FROM draft_sessions WHERE standing_session_id = $1`, [id])).rows).toEqual([{ publish_error: 'client_left', deleted_at: null }]);
     expect((await t.db.query(`SELECT ends_on, deleted_at FROM standing_sessions WHERE id = $1`, [id])).rows).toEqual([{ ends_on: null, deleted_at: null }]);
+    // Nor while they're on hold.
+    await t.db.query(`UPDATE clients SET last_day = NULL, care_status = 'on_hold' WHERE id = $1`, [ids.H]);
+    expect(await run()).toMatchObject({ added: 0, published: 0, failed: 1 });
+    expect(fake.creates).toHaveLength(before);
     // Coming back: the next run publishes it.
-    await t.db.query(`UPDATE clients SET last_day = NULL WHERE id = $1`, [ids.H]);
+    await t.db.query(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [ids.H]);
     expect(await run()).toMatchObject({ published: 1, failed: 0 });
   });
 });

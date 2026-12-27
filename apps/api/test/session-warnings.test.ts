@@ -191,6 +191,12 @@ describe('warnings on one session', () => {
     await left(null, 'discharged');
     expect(await warnings(ids.clean!)).toEqual([{ kind: 'client_left', lastDay: null }]);
     expect(await warnings(past)).toEqual([]);
+    // On hold: what's ahead, not what they had. A last day that has passed says more.
+    await left(null, 'on_hold');
+    expect(await warnings(ids.clean!)).toEqual([{ kind: 'client_on_hold' }]);
+    expect(await warnings(past)).toEqual([]);
+    await left(day(-7), 'on_hold');
+    expect(await warnings(ids.clean!)).toEqual([{ kind: 'client_left', lastDay: day(-7) }]);
     await left(null);
     await t.db.query(`DELETE FROM clockify_time_entries WHERE id = $1`, [past]);
   });

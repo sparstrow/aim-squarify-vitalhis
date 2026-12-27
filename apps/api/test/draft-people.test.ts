@@ -171,6 +171,36 @@ describe('publishing one person’s week', () => {
     await t.db.query(`UPDATE clients SET care_status = 'active', last_day = NULL WHERE id = $1`, [id.One]);
   });
 
+  it('publishes nothing for a client put on hold after the draft was made, until they’re active again', async () => {
+    await start({});
+    const status = (s: string) => t.db.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [id.One, s]);
+    const held = (w: DraftWeek) => w.sessions.filter((s) => s.warnings.some((x) => x.kind === 'client_on_hold')).map((s) => `${s.clientName}/${s.staffName}`);
+    await status('on_hold');
+    expect(held(await week())).toEqual(['One/Ann', 'One/Bob']);
+    expect(await publish(client('One'))).toMatchObject({ created: 0, failed: 2, errors: [{ code: 'client_on_hold', count: 2 }] });
+    // By therapist, somebody else's sessions still go.
+    expect(await publish(staff('Ann'))).toMatchObject({ created: 1, failed: 1 });
+    await req('POST', url(`/${W}/ready`));
+    expect(await publish()).toMatchObject({ created: 0, failed: 2 });
+    expect(fake.creates.map((c) => c.body.projectId)).toEqual(['p2']);
+    expect((await t.db.query(`SELECT 1 FROM standing_sessions WHERE client_id = $1 AND deleted_at IS NULL AND ends_on IS NULL`, [id.One])).rowCount).toBe(2);
+
+    await status('active');
+    const back = await publish(client('One'));
+    expect(back).toMatchObject({ created: 2, failed: 0 });
+    expect(back.sessions.map((s) => s.publishError)).toEqual([null, null, null]);
+  });
+
+  it('one paused service isn’t the whole client: their other services publish without a warning', async () => {
+    const speech = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'Speech Therapy', 'client') RETURNING id`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source, on_hold) VALUES ($1, $2, 'user', true)`, [id.One, speech]);
+    await start({ person: client('One') });
+    expect((await week()).sessions.flatMap((s) => s.warnings.filter((x) => x.kind === 'client_on_hold' || x.kind === 'service_held'))).toEqual([]);
+    expect(await publish(client('One'))).toMatchObject({ created: 2, failed: 0 });
+    await t.db.query(`DELETE FROM client_services WHERE service_id = $1`, [speech]);
+    await t.db.query(`DELETE FROM services WHERE id = $1`, [speech]);
+  });
+
   it('still links a session after the last day that is in Clockify already', async () => {
     await start({ person: client('One') });
     await t.db.query(

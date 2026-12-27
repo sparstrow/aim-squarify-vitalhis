@@ -345,6 +345,16 @@ describe('what it recommends', () => {
     await run(`UPDATE clients SET last_day = NULL WHERE id = $1`, [id.Kim]);
   });
 
+  it('Scenario 16: a session of a client on hold is left out, and the recurring one stays', async () => {
+    const standing = await recurring('Kim', 'Ann', 3, '10:00');
+    const kept = await draft('Kim', 'Ann', 3, '10:00', { standing });
+    await run(`UPDATE clients SET care_status = 'on_hold' WHERE id = $1`, [id.Kim]);
+    const [o] = (await look()).options;
+    expect(o!.changes).toMatchObject([{ kind: 'remove', sessionId: kept, why: [{ kind: 'client_on_hold' }] }]);
+    expect((await run(`SELECT 1 FROM standing_sessions WHERE id = $1 AND deleted_at IS NULL AND ends_on IS NULL`, [standing])).rowCount).toBe(1);
+    await run(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [id.Kim]);
+  });
+
   it('Scenario 13: supervision with no session at the same time is paperwork: no warning, and it stays', async () => {
     await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2), ($3, $4)`, [id.Ann, id.aba, id.Bob, id.sup]);
     await draft('Kim', 'Ann', 2, '13:00', { minutes: 180, service: 'aba' });

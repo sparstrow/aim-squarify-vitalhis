@@ -102,7 +102,7 @@ export const CLIENTS_HELP = {
     options: [
       { value: 'new', label: 'New', desc: 'Just added from Clockify. Fill in their details, then change the status.' },
       { value: 'active', label: 'Active', desc: 'Currently receiving therapy.' },
-      { value: 'on_hold', label: 'On hold', desc: 'Paused for now, expected to come back.' },
+      { value: 'on_hold', label: 'On hold', desc: 'Paused for now, expected to come back. Nothing is drafted or published for them; their recurring sessions stay on the profile.' },
       { value: 'discharged', label: 'Stopped service', desc: 'No longer receiving therapy.' },
     ],
     note: 'Separate from “Archived in Clockify”, which follows the client’s project in Clockify. Needs the “Edit clients” permission to change.',

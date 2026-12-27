@@ -302,6 +302,8 @@ export const genderRuleWarningSchema = z.object({ kind: z.literal('gender_rule')
 
 /** After the client's last day, or (`lastDay` null) they stopped service without one. Publishing leaves it out. */
 export const clientLeftWarningSchema = z.object({ kind: z.literal('client_left'), lastDay: isoDate.nullable() });
+/** The client's status is On hold (all their services; one paused service is `service_held`). Publishing leaves it out. */
+export const clientOnHoldWarningSchema = z.object({ kind: z.literal('client_on_hold') });
 
 /** Warnings that are only worth knowing: they don't count as something to check. */
 export const isWarningNote = (w: { kind: string; marked?: boolean }) => w.kind === 'no_hours' || w.kind === 'dyad' || w.marked === true;
@@ -625,11 +627,12 @@ export const draftWarningSchema = z.union([
   /** The clinic is closed then (a holiday): publishing leaves it out. */
   z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
   clientLeftWarningSchema,
+  clientOnHoldWarningSchema,
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that keep a draft session from being published at all. Same rules as `publishWeek`. */
-const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left'];
+const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left', 'client_on_hold'];
 export const draftNotPublished = (warnings: readonly DraftWarning[]) => warnings.some((w) => NOT_PUBLISHED.includes(w.kind));
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
@@ -720,6 +723,7 @@ export const PUBLISH_ERRORS = {
   gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
   clinic_closed: 'The clinic is closed then. Move or remove this session.',
   client_left: 'The client has stopped service by then. Remove this session, or correct their last day or status.',
+  client_on_hold: 'The client is on hold. Remove this session, or set their status back to Active and publish again.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
   unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',

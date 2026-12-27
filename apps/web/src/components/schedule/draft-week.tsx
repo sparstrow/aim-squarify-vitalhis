@@ -146,6 +146,8 @@ export function draftWarningText(w: DraftWarning): string {
       return `Clinic closed: ${w.name}`;
     case 'client_left':
       return w.lastDay ? `After the client’s last day (${dayLabel(w.lastDay)})` : 'The client has stopped service';
+    case 'client_on_hold':
+      return 'The client is on hold';
     default:
       return conflictText(w);
   }
@@ -557,7 +559,7 @@ export function DraftBar({
             <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               {count(publishChecks, 'session still has warnings', 'sessions still have warnings')}. They’re published anyway
-              {leftOut > 0 && `, except ${leftOut.toLocaleString()} that can’t be: the clinic is closed, the client has left, or the two are never booked together`}.
+              {leftOut > 0 && `, except ${leftOut.toLocaleString()} that can’t be: the clinic is closed, the client has left or is on hold, or the two are never booked together`}.
             </p>
           )}
           {publish.isError && (

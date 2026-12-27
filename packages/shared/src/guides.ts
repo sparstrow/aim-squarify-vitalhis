@@ -1057,7 +1057,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'You publish a therapist, then one of their clients', shows: 'Only the client’s sessions with other therapists are left to publish. Nothing is created twice.' },
-      { when: 'A session can’t be created, for example because the clinic is closed that day or it’s after the client’s last day', shows: 'It stays in the draft with the reason in red. Fix or remove it, then publish that person again.' },
+      { when: 'A session can’t be created, for example because the clinic is closed that day, it’s after the client’s last day, or the client is on hold', shows: 'It stays in the draft with the reason in red. Fix or remove it, then publish that person again.' },
       { when: 'Everyone is published', shows: 'The week changes to Published by itself. Mark ready and Publish week are still there for doing the rest in one go.' },
       { when: 'You discard the draft after publishing some people', shows: 'Only what isn’t in Clockify is thrown away. The published sessions stay.' },
       { when: 'Make sessions ahead runs while the week is a draft', shows: 'It adds missing recurring sessions to your draft and books nothing. That goes for everyone, also when you started the draft for one person.' },
@@ -1135,7 +1135,7 @@ export const GUIDES: Guide[] = [
       { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
       { when: 'A day is a clinic holiday', shows: 'No session is made that day. If the holiday is removed later, the next run adds it.' },
       { when: 'The client is away', shows: 'The session is made as cancelled by the client: not billed, and the therapist is free. With less notice than your cancellation policy asks, it’s a normal session with a warning, and you decide.' },
-      { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days. A draft made before their last day was entered isn’t published after it either.' },
+      { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days. A draft made before their last day was entered, or before they were put on hold, isn’t published either.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing recurring sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
       { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
       { when: 'A group repeats every week', shows: 'Its coming dates are added in the same run, and booked once somebody has booked the group (see Run a group every week).' },
@@ -1960,6 +1960,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'All their services are paused', shows: 'Set the client’s Status to On hold as well. Drafts made before then get the warning “The client is on hold” and aren’t published. Their recurring sessions stay on the profile.' },
       { when: 'One service is paused and the client has others', shows: 'Only that service reads “On hold until …”. Their other services and sessions are untouched.' },
       { when: 'You pause with no return date', shows: 'It reads “On hold”. No reminder is raised until you give a date.' },
       { when: 'The return date is already within a week when you save', shows: 'The reminder is raised straight away.' },

@@ -1,20 +1,25 @@
 import type { DbClient } from '../db/pool.ts';
 
 /**
- * Clients who have left by a session's day: after their last day, or stopped service without one. The
- * last day itself still counts as service. Their recurring sessions stay on the profile as a record, but
- * a draft of one is never published (`publishWeek`), however it got into the week.
+ * Clients who aren't receiving service on a session's day: they have left (after their last day, or stopped
+ * service without one; the last day itself still counts as service), or their status is On hold. Their
+ * recurring sessions stay on the profile, but a draft of one is never published (`publishWeek`), however
+ * it got into the week. One paused service isn't this: the client's others carry on (`service-hold.ts`).
  */
 
 /** SQL: has the client (alias `c`) left by `date`? A last day decides when there is one, whatever the status is by now. */
 export const clientLeftSql = (c: string, date: string) => `coalesce(${date} > ${c}.last_day, ${c}.care_status = 'discharged')`;
 
-/** The clients who have a last day or stopped service, with that last day (null: none entered). */
-export async function loadClientsLeaving(q: DbClient, clientIds: readonly string[]): Promise<Map<string, string | null>> {
+/** SQL: is the client (alias `c`) on hold? It has no dates, so it holds for every session not published yet. */
+export const clientOnHoldSql = (c: string) => `(${c}.care_status = 'on_hold')`;
+
+/** The clients who have a last day (`lastDay`), stopped service or are on hold. */
+export async function loadClientsNotReceiving(q: DbClient, clientIds: readonly string[]): Promise<Map<string, { lastDay: string | null; stopped: boolean; onHold: boolean }>> {
   if (!clientIds.length) return new Map();
-  const { rows } = await q.query<{ id: string; last_day: string | null }>(
-    `SELECT id, to_char(last_day, 'YYYY-MM-DD') AS last_day FROM clients WHERE id = ANY($1::uuid[]) AND (last_day IS NOT NULL OR care_status = 'discharged')`,
+  const { rows } = await q.query<{ id: string; last_day: string | null; stopped: boolean; on_hold: boolean }>(
+    `SELECT c.id, to_char(c.last_day, 'YYYY-MM-DD') AS last_day, c.care_status = 'discharged' AS stopped, ${clientOnHoldSql('c')} AS on_hold
+       FROM clients c WHERE c.id = ANY($1::uuid[]) AND (c.last_day IS NOT NULL OR c.care_status IN ('discharged', 'on_hold'))`,
     [clientIds],
   );
-  return new Map(rows.map((r) => [r.id, r.last_day]));
+  return new Map(rows.map((r) => [r.id, { lastDay: r.last_day, stopped: r.stopped, onHold: r.on_hold }]));
 }
