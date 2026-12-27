@@ -39,6 +39,7 @@ import {
   sessionSetting,
   staffWeekHoursUpdateSchema,
   standingMinutesInWeek,
+  isHolidayStatus,
   startsWithAny,
   timeOffInputSchema,
   travelGapText,
@@ -641,7 +642,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'add_sessions',
     title: 'Add sessions',
     description:
-      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved and the warnings are returned.',
+      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved and the warnings are returned. On a day the clinic is closed, only a session with the clinic’s holiday status can be booked: send that status. It gets the holiday tag and is never billed.',
     needs: ['appointments.read', 'appointments.create', 'clients.read'],
     readOnly: false,
     input: z.object({
@@ -653,9 +654,11 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       room: place.optional(),
       tagIds: z.array(optionId).max(20).optional(),
       billable: z.boolean().optional().describe('Leave out for billable. Needs access to billable.'),
+      status: z.string().trim().min(1).max(100).optional().describe('From get_booking_options. Leave out for the usual one.'),
       ...typeInput,
     }),
     run: async (ctx, a) => {
+      const asHoliday = isHolidayStatus(a.status, await loadNameRules(ctx.db));
       const { workspaceId, projectId } = await projectOf(ctx, a.clientId);
       const tagIds = a.tagIds ?? [];
       const { services } = await servicesOf(ctx, workspaceId, projectId, a.staffId);
@@ -675,7 +678,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ...pairReasons(check),
         ...(check.bookingNote === 'not_bookable' ? ['The therapist doesn’t take sessions'] : []),
         ...(check.bookingNote === 'new_client' ? ['The therapist takes no new clients'] : []),
-        ...check.results.flatMap((r, i) => timeReasons(r).map((w) => `${a.sessions[i]!.date} ${a.sessions[i]!.start}: ${w}`)),
+        // A holiday on a closed day: nobody comes, so nothing else about the time matters.
+        ...check.results.flatMap((r, i) => (asHoliday && r.closed ? [] : timeReasons(r)).map((w) => `${a.sessions[i]!.date} ${a.sessions[i]!.start}: ${w}`)),
       ];
       if (warnings.length) return heldBack(warnings);
       const r = await call<AppointmentCreateResult>(ctx, 'POST', '/api/appointments', {
@@ -686,6 +690,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         location: a.location ?? null,
         room: a.room ?? null,
         ...(a.billable === undefined ? {} : { billable: a.billable }),
+        ...(a.status === undefined ? {} : { status: a.status }),
         ...typeChange(a),
         sessions,
       });

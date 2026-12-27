@@ -52,7 +52,7 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
     One-time sessions are left out of either copy, and coverage goes back to the therapist who was covered ([session type](../session-type/README.md));
   - **a copy of an earlier draft**, same days and times;
   - **empty**.
-  A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify". Sessions that fall in a [clinic holiday](../holidays/README.md) are also left out (`closed` count), existing drafts show a `clinic_closed` warning, and publishing refuses closed sessions.
+  A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify". Recurring sessions in a [clinic holiday](../holidays/README.md) are kept and published as a holiday, not billed (`holiday` count). Copied ones that aren't recurring are left out (`closed` count); any other draft in a closed time shows a `clinic_closed` warning and isn't published.
 - **Draft sessions** show with a dashed blue outline on top of the week's Clockify sessions (a **Draft** key joins the colour legend). **Only draft sessions** hides the Clockify ones. In Day mode (Staff view) only that day's drafts show.
 - Clicking a draft session opens the **Draft session** sheet (instead of the session details): service, therapist, day (within the week), start, end and length (kept in sync as in the recurring session form), location and room (same room picker as booking). **Add session** opens it empty, with a client picker.
 - **Just this week / From now on** on every change and on **Remove**:
@@ -63,12 +63,12 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
 - States: loading skeleton in the bar, "No draft for this week yet", error with retry. Without `schedule.plan` the switch isn't shown.
 
 **Checks on draft sessions (step 6)**
-Every draft session is checked whenever the week is opened, so time off approved after the draft was made shows straight away. Warnings never block a save. Publishing refuses only a closed day, a pair that's never booked together, and a client who has left by then or is on hold.
+Every draft session is checked whenever the week is opened, so time off approved after the draft was made shows straight away. Warnings never block a save. Publishing refuses only a closed day (unless the session is recurring), a pair that's never booked together, and a client who has left by then or is on hold.
 - **The therapist:** before their first day or after their last, time off (approved or requested), outside their hours, working at another location then, not taking sessions, and "no new clients" when they haven't had a session with this client. No weekly hours set is a muted note, not counted.
 - **Double-booking:** the therapist already has a session then (another draft, or anything in Clockify, admin hours included); the client already has a session then with someone else (draft or Clockify).
 - **Room space:** the room (from Locations) is full then, counting Clockify sessions and other drafts in it the way the room picker does (sessions sharing a therapist or client count once).
 - **Shown as:** a red outline on the draft session, the reasons in its tooltip and screen-reader label, a **To check** box at the top of its sheet, an "N to check" button in the Draft week bar (click it to show only those sessions; it switches off when none are left), "· N to check" in the week summary, and a cover note for approved time off ("Ann off: 3 sessions need cover").
-- **Status when published:** when the therapist (approved time off) or the client is away, the calendar tile, the sheet and *Publish one by one* show the Session Status the session will get ([therapist](../therapist-time-off/README.md), [client](../client-time-off/README.md)). It isn't stored: it's worked out from the time off, and left out when publishing would refuse the session, such as on a closed day or after the client's last day.
+- **Status when published:** on a clinic holiday, or when the therapist (approved time off) or the client is away, the calendar tile, the sheet and *Publish one by one* show the Session Status the session will get ([therapist](../therapist-time-off/README.md), [client](../client-time-off/README.md)). It isn't stored: it's worked out from the holidays and time off, and left out when publishing would refuse the session, such as after the client's last day.
 - The sheet shows the warnings as last saved; they're checked again after each save.
 
 **How progress is counted**
@@ -147,7 +147,7 @@ Recurring sessions may overlap: overlaps are warnings, not errors.
 | `GET /api/schedule/weeks` | `schedule.plan` | Draft weeks (up to 52, newest first) with session counts, for "copy of an earlier draft". Not audited (no client data). |
 | `GET /api/schedule/weeks/:weekStart` | `schedule.plan` | The week's draft (`week: null` when there is none) and its sessions. Audited `schedule.week_viewed`. |
 | `POST /api/schedule/weeks` `{ weekStart, source, copyFrom?, person? }` | `schedule.plan` | Start a draft (201, with `linked`: candidates already in Clockify). `person` (`{ kind: 'client' \| 'staff', id }`): only their sessions; `404 person_not_found`. `409 week_exists`; `404 no_week` when the draft to copy is missing; `copyFrom` required for `draft`. |
-| `POST /api/schedule/weeks/:weekStart/fill` `{ person? }` | `schedule.plan` | Add the recurring sessions the week doesn't have yet. Returns the week plus `added`, `linked`, `away`, `closed`. |
+| `POST /api/schedule/weeks/:weekStart/fill` `{ person? }` | `schedule.plan` | Add the recurring sessions the week doesn't have yet. Returns the week plus `added`, `linked`, `away`, `clientAway`, `holiday`, `closed`. |
 | `DELETE /api/schedule/weeks/:weekStart` | `schedule.plan` | Discard (soft delete of the week and its unpublished sessions; published ones stay as a published week). `409 publish_running`. |
 | `POST /api/schedule/weeks/:weekStart/sessions` | `schedule.plan` | Add a draft session (201). `400 date_outside_week`, `400 service_not_taken`, `400 staff_not_found`. |
 | `PUT /api/schedule/weeks/:weekStart/sessions/:sessionId` | `schedule.plan` | Change one, with `scope` `week` or `from_now`. `400 not_standing` for `from_now` on a session not made from a recurring session. |

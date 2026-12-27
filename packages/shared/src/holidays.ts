@@ -4,8 +4,9 @@ import { z } from 'zod';
  * Holidays: days, or part of a day, the clinic is closed (Settings → Holidays). For the whole clinic
  * (in-home and online sessions included) or one location. Not PHI.
  *
- * Nothing is booked in a closed time: booking, moving and publishing a session there are refused, new
- * drafts skip it, the Slot Finder leaves the day out and the calendar shows it. Sessions booked before
+ * Recurring sessions in a closed time go on the schedule with the holiday status and tag, not billed.
+ * Nothing else is booked there: booking, moving and publishing are refused, copied drafts skip it, the
+ * Slot Finder leaves the day out and the calendar shows it. Sessions booked before
  * the holiday was added stay until someone marks them. `closedAt` is the one rule for all of these.
  */
 export const HOLIDAYS_MAX = 300;

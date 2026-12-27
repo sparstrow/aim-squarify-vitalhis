@@ -174,6 +174,26 @@ describe('what it recommends', () => {
     expect((await look()).unsolved).toMatchObject([{ reason: 'nobody_free' }]);
   });
 
+  it('Scenario 17: a recurring session on a closed day stays there as a holiday, is added when missing, and nothing is made up', async () => {
+    await run(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed', $1)`, [day(1)]);
+    await windows('Kim', [1, 3], '10:00', '12:00');
+    await goal('Kim', 1);
+    const standing = await recurring('Kim', 'Ann', 1, '10:00');
+    const missing = (await look()).options[0]!;
+    expect(brief(missing)).toEqual(['Kim: - > Ann 1 10:00']);
+    expect(missing).toMatchObject({ unsolved: [], changes: [{ why: [{ kind: 'clinic_closed', name: 'Closed', marked: true }] }] });
+    await draft('Kim', 'Ann', 1, '10:00', { standing });
+    expect(await look()).toMatchObject({ problems: 0, options: [], unsolved: [] });
+  });
+
+  it('Scenario 17: a recurring session with a problem isn’t solved by moving it to the closed day', async () => {
+    await run(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed', $1)`, [day(1)]);
+    await draft('Kim', 'Ann', 2, '10:00', { standing: await recurring('Kim', 'Ann', 2, '10:00') });
+    await windows('Kim', [1, 2], '10:00', '11:00');
+    for (const s of ['Ann', 'Bob', 'Cat']) await off(s, 2);
+    expect(await look()).toMatchObject({ options: [], unsolved: [{ reason: 'nobody_free' }] });
+  });
+
   it('Scenario 5: a client who may only see one therapist isn’t given another', async () => {
     await draft('Kim', 'Ann', 1, '10:00');
     await prefers('Kim', 'Ann', true);

@@ -17,6 +17,12 @@ class FakeClockify {
   async listProjects() {
     return ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'].map((id) => ({ id, name: id }));
   }
+  async listCustomFields() {
+    return [{ id: 'f-status', name: 'Session Status', allowedValues: ['Completed', 'Holiday'], defaultValue: 'Completed' }];
+  }
+  async listTags() {
+    return [{ id: 'g-hol', name: 'Holiday' }];
+  }
   async listTasks() {
     return [{ id: 't-ot', name: 'OT - Clinic' }];
   }
@@ -75,7 +81,7 @@ const week = async (weekStart: string) =>
   (await t.db.query<{ status: string; made_by_job: boolean }>(`SELECT status, made_by_job FROM schedule_weeks WHERE week_start = $1 AND deleted_at IS NULL`, [weekStart])).rows[0];
 
 beforeAll(async () => {
-  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS }, null, fake as unknown as ClockifyClient);
+  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_STATUS_FIELD_ID: 'f-status' }, null, fake as unknown as ClockifyClient);
   tz = t.config.timeZone;
   await createUser(t.db, SCHEDULER, { userId: null, via: 'cli' });
   h = await signIn(t, SCHEDULER.email, SCHEDULER.password);
@@ -123,15 +129,16 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe('make sessions ahead (runAutoSessions)', () => {
-  it('builds and publishes N weeks, leaving out holidays, clients not receiving service, and what is already in Clockify', async () => {
+  it('builds and publishes N weeks, with a holiday as one, leaving out clients not receiving service, and what is already in Clockify', async () => {
     const r = await run();
-    expect(r).toEqual({ weeks: 3, createdWeeks: 3, added: 16, published: 16, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
-    expect(fake.creates).toHaveLength(16);
-    // A and I share Ann's Tuesday 10:00; B is away W1 Wed (kept; this Clockify has no status for it, so it has a warning); C closed W2 Thu; D starts W2; E ends W1; F and G not receiving;
+    expect(r).toEqual({ weeks: 3, createdWeeks: 3, added: 17, published: 17, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
+    expect(fake.creates).toHaveLength(17);
+    // A and I share Ann's Tuesday 10:00; B is away W1 Wed (kept; this Clockify has no status for it, so it has a warning); C's W2 Thu is closed: made as a holiday; D starts W2; E ends W1; F and G not receiving;
+    expect(fake.creates.filter((c) => !c.billable)).toMatchObject([{ tagIds: ['g-hol'], customFields: [{ customFieldId: 'f-status', value: 'Holiday' }] }]);
     // H is already in Clockify W1: not created again, kept as a published row linked to that session.
     expect(await clients(W1)).toEqual(['A', 'B', 'C', 'E', 'H', 'I']);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM draft_sessions WHERE clockify_entry_id = 'series1'`)).rows[0].n).toBe(1);
-    expect(await clients(W2)).toEqual(['A', 'B', 'D', 'H', 'I']);
+    expect(await clients(W2)).toEqual(['A', 'B', 'C', 'D', 'H', 'I']);
     expect(await clients(W3)).toEqual(['A', 'B', 'C', 'D', 'H', 'I']);
     for (const w of [W1, W2, W3]) {
       expect(await week(w)).toEqual({ status: 'published', made_by_job: true });
@@ -143,7 +150,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     const before = (await t.db.query(`SELECT count(*)::int AS n FROM audit_log`)).rows[0].n;
     const r = await run();
     expect(r).toEqual({ weeks: 3, createdWeeks: 0, added: 0, published: 0, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
-    expect(fake.creates).toHaveLength(16);
+    expect(fake.creates).toHaveLength(17);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM audit_log`)).rows[0].n).toBe(before);
   });
 
@@ -151,7 +158,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_id = 'series1'`);
     const r = await run();
     expect(r).toMatchObject({ added: 0, published: 0, matched: 0 });
-    expect(fake.creates).toHaveLength(16);
+    expect(fake.creates).toHaveLength(17);
     expect(await clients(W1)).toEqual(['A', 'B', 'C', 'E', 'H', 'I']);
   });
 
@@ -160,7 +167,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     const me = (await t.db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [SCHEDULER.email])).rows[0]!.id;
     const r = await run(true, me);
     expect(r).toMatchObject({ createdWeeks: 0, added: 3, published: 3, failed: 0 });
-    expect(await clients(W2)).toEqual(['A', 'A', 'B', 'D', 'H', 'I']);
+    expect(await clients(W2)).toEqual(['A', 'A', 'B', 'C', 'D', 'H', 'I']);
     const a = (await t.db.query(`SELECT actor_user_id FROM audit_log WHERE action = 'schedule.week_topped_up' ORDER BY id DESC LIMIT 1`)).rows[0];
     expect(a.actor_user_id).toBe(me);
   });
@@ -178,7 +185,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     const again = await run();
     expect(again).toMatchObject({ added: 0, published: 2, failed: 0 });
     expect(await sessions(W2, 'drafts')).toHaveLength(0);
-    expect(await clients(W2)).toEqual(['A', 'A', 'B', 'D', 'H', 'I']);
+    expect(await clients(W2)).toEqual(['A', 'A', 'B', 'C', 'D', 'H', 'I']);
     const rerun = await run();
     expect(rerun).toMatchObject({ added: 0, published: 0 });
   });
@@ -211,7 +218,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     expect(viaJob.filter((r) => r.action === 'schedule.week_created')).toHaveLength(3);
     expect(viaJob.filter((r) => r.action === 'schedule.week_topped_up').length).toBeGreaterThan(0);
     expect(viaJob.filter((r) => r.action === 'schedule.week_published').length).toBeGreaterThan(0);
-    expect(viaJob.filter((r) => r.action === 'appointment.created')).toHaveLength(21);
+    expect(viaJob.filter((r) => r.action === 'appointment.created')).toHaveLength(22);
     const first = viaJob.find((r) => r.action === 'schedule.week_created')!;
     expect(first.actor_user_id).toBeNull();
     expect(first.metadata).toEqual({ weekStart: W1, source: 'standing', sessions: 5, linked: 1, away: 0, clientAway: 1, closed: 0, via: 'job' });

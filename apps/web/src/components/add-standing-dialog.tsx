@@ -130,7 +130,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  {p.upcoming.length ? `The next run of Make sessions ahead adds ${plural(p.upcoming.length, 'appointment')}: ${p.upcoming.map((u) => dayOf(u.date)).join(', ')}.` : 'The next weeks are already booked. Make sessions ahead adds later ones.'}
+                  {p.upcoming.length ? `The next run of Make sessions ahead adds ${plural(p.upcoming.length, 'appointment')}: ${p.upcoming.map((u) => `${dayOf(u.date)}${u.warnings.some((w) => w.kind === 'clinic_closed') ? ' (clinic closed: saved as a holiday)' : ''}`).join(', ')}.` : 'The next weeks are already booked. Make sessions ahead adds later ones.'}
                 </p>
               )}
               {risky.length > 0 && (

@@ -1133,7 +1133,7 @@ export const GUIDES: Guide[] = [
       { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
       { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
       { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
-      { when: 'A day is a clinic holiday', shows: 'No session is made that day. If the holiday is removed later, the next run adds it.' },
+      { when: 'A day is a clinic holiday', shows: 'The session is made with the holiday status and tag, not billed, and the therapist is free. If the holiday is removed later, change its status to have it after all.' },
       { when: 'The client is away', shows: 'The session is made as cancelled by the client: not billed, and the therapist is free. With less notice than your cancellation policy asks, it’s a normal session with a warning, and you decide.' },
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days. A draft made before their last day was entered, or before they were put on hold, isn’t published either.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing recurring sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
@@ -2338,7 +2338,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Add a clinic holiday',
     summary:
-      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Nothing can be booked, moved or published during a holiday, new drafts and Slot Finder skip it, and the calendar shows it. Sessions already booked are never changed automatically.',
+      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Each client’s recurring sessions then go on the schedule with the holiday status and tag, not billed. Nothing else can be booked, moved or published during a holiday, Slot Finder skips it, and the calendar shows it. Sessions already booked are never changed automatically.',
     who: 'Owners and admins',
     needs: 'settings.access',
     steps: [
@@ -2351,24 +2351,30 @@ export const GUIDES: Guide[] = [
         shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
       },
       {
-        text: 'If sessions were already booked before you added the holiday, click Mark as Holiday beside that holiday to mark them all with the Holiday status. Nothing is marked automatically, and marking changes billing only if the cancellation policy is on.',
+        text: 'If sessions were already booked before you added the holiday, click Mark as Holiday beside that holiday to mark them all with the Holiday status. Sessions booked before are never marked automatically, and marking changes billing only if the cancellation policy is on.',
         shot: { src: 'holidays-mark.png', caption: 'Marking sessions still booked on a holiday.' },
       },
       {
         text: 'Open the Calendar: the closed day or hours are shaded with the holiday’s name. Whole-clinic holidays cover in-home and online sessions too. Sessions booked directly in Clockify aren’t stopped.',
         shot: { src: 'holidays-calendar.png', caption: 'The calendar showing a clinic holiday.' },
       },
+      {
+        text: 'Each client’s recurring sessions stay on the schedule that day. In a draft week, open one to see the status it gets when published. It also gets the holiday tag, isn’t billed, and the therapist is free. There is nothing to do.',
+        shot: { src: 'holidays-draft.png', caption: 'A draft session on New Year’s Day: Holiday, not billed.' },
+      },
     ],
     situations: [
-      { when: 'Someone tries to book a session on a holiday', shows: 'Booking is refused with “The clinic is closed then” and the holiday name.' },
-      { when: 'A weekly series crosses a holiday', shows: 'The session on the holiday is skipped, while the rest of the series is booked as usual.' },
-      { when: 'You start a draft week that has a holiday', shows: 'New drafts leave out sessions that fall in the closed time. Existing drafts show a warning and publishing refuses them.' },
+      { when: 'Someone tries to book a session on a holiday', shows: 'It can only be saved as a holiday: pick the holiday status. It isn’t billed and gets the holiday tag. With any other status, booking is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'A session that repeats weekly crosses a holiday', shows: 'The session on the holiday is saved as a holiday, not billed. The rest are booked as usual.' },
+      { when: 'A draft week has a holiday', shows: 'Recurring sessions show the holiday status and the note “Clinic closed: goes on the schedule as a holiday, not billed”. Publishing saves them so. A session that isn’t recurring gets a warning and isn’t published.' },
+      { when: 'A week you’re planning has no sessions on the holiday', shows: 'Open the week and click Add missing recurring. They’re added as a holiday.' },
+      { when: 'Publishing says Clockify has no holiday choice', shows: 'Add the holiday status to the Session Status field in Clockify, with the name in Settings → Clockify names, then publish again.' },
       { when: 'Someone tries to move an existing session onto a holiday', shows: 'Saving is refused with “The clinic is closed then” and the holiday name.' },
       { when: 'Sessions were already booked before the holiday was added', shows: 'They stay as they are until you mark them from Settings → Holidays. Marking sets their status to Holiday and changes billing only if the cancellation policy is on.' },
       { when: 'The clinic is closed for only half a day', shows: 'Only sessions overlapping those hours are blocked and marked; the rest of the day stays open.' },
       { when: 'Only one location is closed', shows: 'Only sessions at that location are blocked and shown as closed. Whole-clinic holidays cover in-home and online sessions too.' },
       { when: 'A holiday moves each year, like Good Friday', shows: 'Leave Every year off and add it each year. Every year is for fixed dates only.' },
-      { when: 'You remove a holiday', shows: 'The day opens up for booking again. Sessions already marked with the Holiday status stay marked.' },
+      { when: 'You remove a holiday', shows: 'The day opens up for booking again. Sessions that have the holiday status keep it: change their status to have them.' },
     ],
   },
   {
@@ -2536,7 +2542,7 @@ export const GUIDES: Guide[] = [
         text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
       },
       {
-        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed.',
+        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed. Holiday status and Holiday tag are what sessions get on a day the clinic is closed.',
       },
       {
         text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',

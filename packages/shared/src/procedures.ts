@@ -995,11 +995,12 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Click **Mark as Holiday** beside it to mark them all.',
               'Tell the families.',
             ],
-            app: 'Marking changes billing only if the cancellation policy is on.',
+            app: 'Marking changes billing only if the cancellation policy is on, and doesn’t add the holiday tag.',
           },
           {
             when: 'No',
-            app: 'Nothing can be booked or made in the closed time, and the calendar shows the holiday.',
+            schedule: ['Tell the families.'],
+            app: 'Recurring sessions go on the schedule by themselves with the holiday status and tag, not billed. Nothing else can be booked in the closed time.',
           },
         ],
       },
@@ -1056,7 +1057,7 @@ export const PROCEDURE_WARNINGS = [
   { kinds: ['tell_family'], says: ['Moved from its recurring session: tell the family first'], means: 'This family wants to hear before a change.', go: 'cancel' },
   { kinds: ['needs_assistant'], says: ['add a recurring therapist assistant session at the same time'], means: 'The client needs a therapist assistant for this service and none is planned.', go: 'new-session' },
   { kinds: ['sibling_apart', 'not_stacked', 'split_days'], says: ['Different pick-up from…', 'Not next to another of their sessions', 'On an ABA day: OT and speech go on another day', 'OT and speech aren’t in one visit'], means: 'It doesn’t match how the family wants their visits grouped. Move it if you can.', go: 'regular' },
-  { kinds: ['clinic_closed'], says: ['Clinic closed: …'], means: 'The session is on a holiday.', go: 'holiday' },
+  { kinds: ['clinic_closed'], says: ['Clinic closed: …'], means: 'The session is on a holiday. A recurring one goes on the schedule as a holiday by itself; any other isn’t published.', go: 'holiday' },
   { kinds: ['client_left'], says: ['After the client’s last day', 'The client has stopped service'], means: 'The client has left by then. A draft isn’t published: remove it. Cancel or delete one that’s booked. If the client is still coming, correct their **Last day** or **Status**.', go: 'stop' },
   { kinds: ['client_on_hold'], says: ['The client is on hold'], means: 'The client’s **Status** is On hold. A draft isn’t published: remove it. Cancel or delete one that’s booked. If they’re back, set **Status** to **Active**.', go: 'pause' },
 ] as const satisfies readonly { kinds: readonly ProcedureWarningKind[]; says: readonly string[]; means: string; go: string }[];

@@ -93,13 +93,13 @@ export const SCHEDULE_HELP = {
   },
   draftStatus: {
     title: 'Status when published',
-    body: 'Somebody is away then, so the session gets this Session Status by itself when the week is published. It’s worked out from the time off, so it changes if the time off does.',
+    body: 'The clinic is closed or somebody is away then, so the session gets this Session Status by itself when the week is published. It’s worked out from the holidays and the time off, so it changes if those do.',
     note: 'A therapist’s time off counts once it’s approved. A client’s counts when the family told you with enough notice for your cancellation policy.',
   },
   draftChecks: {
     title: 'To check',
     body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
-    note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save. Publishing leaves out sessions on a closed day, after the client’s last day, or while the client is on hold.',
+    note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save. Publishing leaves out sessions on a closed day that aren’t recurring, after the client’s last day, or while the client is on hold.',
   },
   clientTimeOff: {
     title: 'Time off',

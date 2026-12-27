@@ -265,13 +265,18 @@ export async function prepareDraftChecks(
     const off = d.recurring && away.get(d.clientId);
     return off ? cancelledByAway(off, rule, { date: d.date, startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes, startAt: d.startAt }) : undefined;
   };
+  const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
+  /** The holiday a recurring session goes on the schedule as. */
+  const holidayFor = (d: DraftToCheck) =>
+    d.recurring && !d.entryId ? closedAt(closedDays, { date: d.date, startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes }, d.location) : undefined;
+  /** On the schedule, but nobody comes. */
+  const wontHappen = (d: DraftToCheck) => !!holidayFor(d) || !!awayFor(d);
   const holds = await loadServiceHolds(q, clients);
   const notReceiving = await loadClientsNotReceiving(q, clientIds);
   const now = new Date();
   const offers = await loadOffers(q, staffIds);
   // It answers for any of these therapists with any of these clients.
   const genderRule = await loadGenderBlocked(q, clientIds.length ? [...clientIds.map((clientId) => ({ staffId: staffIds[0]!, clientId })), ...staffIds.map((staffId) => ({ staffId, clientId: clientIds[0]! }))] : []);
-  const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
   const windows = byClient(await loadClientAvailability(q, clientIds));
 
   const dyads = await loadDyads(
@@ -290,7 +295,7 @@ export async function prepareDraftChecks(
     [drafts.map((d) => d.id)],
   );
   const changed = new Set(movedRows.map((m) => m.id));
-  const { siblings, issues: groupingWarnings } = await prepareGrouping(q, ws, timeZone, clientIds, dates[0]!, dates[dates.length - 1]!, [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))], (d) => !!awayFor(d));
+  const { siblings, issues: groupingWarnings } = await prepareGrouping(q, ws, timeZone, clientIds, dates[0]!, dates[dates.length - 1]!, [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))], wontHappen);
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
   // A long range has thousands of entries: look them up by the (UTC) days they touch, not one by one per session.
@@ -309,7 +314,7 @@ export async function prepareDraftChecks(
     return [...found];
   };
   // Real drafts only, and ones that happen: sessions already in Clockify are among the entries.
-  const plainOf = oncePerList((list) => list.filter((d) => !d.entryId && !awayFor(d)));
+  const plainOf = oncePerList((list) => list.filter((d) => !d.entryId && !wontHappen(d)));
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
   const draftSide = (d: DraftToCheck): DyadSide => ({
     client: `${d.workspaceId}|${d.projectId}`,
@@ -357,8 +362,11 @@ export async function prepareDraftChecks(
     if (status?.lastDay ? d.date > status.lastDay : status?.stopped && ahead) warnings.push({ kind: 'client_left', lastDay: status!.lastDay });
     else if (status?.onHold && ahead) warnings.push({ kind: 'client_on_hold' });
     // It doesn't happen: only what would stop it from being published still matters.
+    const stops = warnings.filter((w) => draftNotPublished([w]));
+    const holiday = holidayFor(d);
+    if (holiday) return [...stops, { kind: 'clinic_closed', name: holiday.name, marked: true }];
     const cancels = awayFor(d);
-    if (cancels) return [...warnings.filter((w) => draftNotPublished([w])), { kind: 'client_away', reason: cancels.reason, marked: true }];
+    if (cancels) return [...stops, { kind: 'client_away', reason: cancels.reason, marked: true }];
 
     const flag = flags.of(d.clientId);
     const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules, d.date);

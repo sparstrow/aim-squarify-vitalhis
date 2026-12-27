@@ -58,7 +58,7 @@ class FakeClockify implements ClockifyClient {
     return [{ id: WS, name: 'Clinic' }];
   }
   async listCustomFields() {
-    return [{ id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Scheduled', 'Cancellation'], defaultValue: 'Scheduled' }];
+    return [{ id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Scheduled', 'Cancellation', 'Holiday'], defaultValue: 'Scheduled' }];
   }
   async detailedReport() {
     return [...this.entries.values()].map((e) => ({
@@ -259,6 +259,17 @@ describe('sessions', () => {
     expect(fake.creates[0]!.body.billable).toBe(false);
     const { rows } = await t.db.query(`SELECT u.email FROM audit_log a JOIN users u ON u.id = a.actor_user_id WHERE a.action = 'appointment.created' ORDER BY a.id DESC LIMIT 1`);
     expect(rows[0].email).toBe(DUET.email);
+  });
+
+  it('books only a holiday on a day the clinic is closed', async () => {
+    const date = dayAt(15);
+    await t.db.query(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed for the test', $1)`, [date]);
+    const book = (more: object) => use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date, start: '10:00', end: '11:00' }], ...more });
+    expect(await book({})).toMatchObject({ saved: false, heldBack: true, warnings: [`${date} 10:00: The clinic is closed (Closed for the test)`] });
+    expect(await book({ status: 'Holiday' })).toMatchObject({ saved: true, created: 1 });
+    await t.db.query(`DELETE FROM clinic_holidays WHERE name = 'Closed for the test'`);
+    expect(fake.creates).toHaveLength(1);
+    expect(fake.creates[0]!.body).toMatchObject({ billable: false, customFields: expect.arrayContaining([{ customFieldId: STATUS, value: 'Holiday' }]) });
   });
 
   it('holds back every session of a booking when one has a warning', async () => {
