@@ -9,6 +9,7 @@ import { clinicMidnight } from './clinic-time.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
+import { loadClientsLeaving } from './client-left.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadServiceHolds } from './service-hold.ts';
 import { loadOffers } from './staff-offers.ts';
@@ -265,6 +266,8 @@ export async function prepareDraftChecks(
     return off ? cancelledByAway(off, rule, { date: d.date, startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes, startAt: d.startAt }) : undefined;
   };
   const holds = await loadServiceHolds(q, clients);
+  const leaving = await loadClientsLeaving(q, clientIds);
+  const now = new Date();
   const offers = await loadOffers(q, staffIds);
   // It answers for any of these therapists with any of these clients.
   const genderRule = await loadGenderBlocked(q, clientIds.length ? [...clientIds.map((clientId) => ({ staffId: staffIds[0]!, clientId })), ...staffIds.map((staffId) => ({ staffId, clientId: clientIds[0]! }))] : []);
@@ -348,9 +351,12 @@ export async function prepareDraftChecks(
 
     if (d.excluded) warnings.push({ kind: 'client_excluded' });
     if (genderRule.has(`${d.staffId}|${d.clientId}`)) warnings.push({ kind: 'gender_rule' });
+    // Stopped without a last day: sessions they already had are fine, so only drafts and what's ahead.
+    const last = leaving.get(d.clientId);
+    if (last ? d.date > last : last === null && (!d.entryId || d.startAt > now)) warnings.push({ kind: 'client_left', lastDay: last ?? null });
     // It doesn't happen: only what would stop it from being published still matters.
     const cancels = awayFor(d);
-    if (cancels) return [...warnings.filter((w) => w.kind === 'client_excluded' || w.kind === 'gender_rule'), { kind: 'client_away', reason: cancels.reason, marked: true }];
+    if (cancels) return [...warnings.filter((w) => w.kind === 'client_excluded' || w.kind === 'gender_rule' || w.kind === 'client_left'), { kind: 'client_away', reason: cancels.reason, marked: true }];
 
     const flag = flags.of(d.clientId);
     const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules, d.date);

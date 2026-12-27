@@ -219,4 +219,19 @@ describe('make sessions ahead (runAutoSessions)', () => {
     const text = JSON.stringify(rows.map((r) => r.metadata));
     expect(text).not.toMatch(/Client [A-I]|Ann|Bob/);
   });
+
+  it('doesn’t publish a draft after a last day entered since, and leaves the recurring session alone', async () => {
+    await setWeeks(1);
+    const id = await standing('H', bob, 3, '15:00');
+    expect(await run(false)).toMatchObject({ added: 1, published: 0 });
+    await t.db.query(`UPDATE clients SET last_day = $2 WHERE id = $1`, [ids.H, addDaysIso(W1, 1)]);
+    const before = fake.creates.length;
+    expect(await run()).toMatchObject({ added: 0, published: 0, failed: 1 });
+    expect(fake.creates).toHaveLength(before);
+    expect((await t.db.query(`SELECT publish_error, deleted_at FROM draft_sessions WHERE standing_session_id = $1`, [id])).rows).toEqual([{ publish_error: 'client_left', deleted_at: null }]);
+    expect((await t.db.query(`SELECT ends_on, deleted_at FROM standing_sessions WHERE id = $1`, [id])).rows).toEqual([{ ends_on: null, deleted_at: null }]);
+    // Coming back: the next run publishes it.
+    await t.db.query(`UPDATE clients SET last_day = NULL WHERE id = $1`, [ids.H]);
+    expect(await run()).toMatchObject({ published: 1, failed: 0 });
+  });
 });

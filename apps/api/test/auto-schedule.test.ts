@@ -332,6 +332,19 @@ describe('what it recommends', () => {
     expect(o!.changes[0]!.notes).toContain('recurring');
   });
 
+  it('Scenario 15: a session after the client’s last day is left out, never moved or made up after it', async () => {
+    const standing = await recurring('Kim', 'Ann', 3, '10:00');
+    const late = await draft('Kim', 'Ann', 3, '10:00', { standing });
+    await goal('Kim', 2);
+    await windows('Kim', [1, 2, 3, 4, 5], '09:00', '17:00');
+    await run(`UPDATE clients SET last_day = $2 WHERE id = $1`, [id.Kim, day(1)]);
+    const [o] = (await look()).options;
+    expect(o!.changes.filter((c) => c.kind !== 'add')).toMatchObject([{ kind: 'remove', sessionId: late, why: [{ kind: 'client_left', lastDay: day(1) }] }]);
+    expect(o!.changes.filter((c) => c.kind === 'add').every((c) => c.after!.date <= day(1))).toBe(true);
+    expect((await run(`SELECT 1 FROM standing_sessions WHERE id = $1 AND deleted_at IS NULL AND ends_on IS NULL`, [standing])).rowCount).toBe(1);
+    await run(`UPDATE clients SET last_day = NULL WHERE id = $1`, [id.Kim]);
+  });
+
   it('Scenario 13: supervision with no session at the same time is paperwork: no warning, and it stays', async () => {
     await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2), ($3, $4)`, [id.Ann, id.aba, id.Bob, id.sup]);
     await draft('Kim', 'Ann', 2, '13:00', { minutes: 180, service: 'aba' });

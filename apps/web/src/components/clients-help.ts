@@ -94,7 +94,7 @@ export const CLIENTS_HELP = {
   lastDay: {
     title: 'Last day',
     body: 'The last day this client receives therapy, if they’ve told you. The day after it, their status changes to Stopped service on its own and owners and admins are notified.',
-    note: 'A date that has already passed changes the status as soon as you save. Sessions already booked in Clockify are not removed.',
+    note: 'A date that has already passed changes the status as soon as you save. Their recurring sessions stay as a record, but none is drafted or published after this day. Sessions already booked in Clockify are not removed.',
   },
   status: {
     title: 'Status',

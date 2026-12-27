@@ -154,6 +154,12 @@ describe('recurring sessions while the client is away', () => {
     expect(gets(draft, { ...now, markTimeOffSessions: false })[1]).toEqual(['Lee', null, true]);
     // A closed day isn't published, so no status is promised.
     expect(draftStatus([...draft.sessions[1]!.warnings, { kind: 'clinic_closed', name: 'Closed' }], now)).toBeNull();
+    // Nor is one after the client's last day, even when they're away as well.
+    await run(`UPDATE clients SET last_day = $2 WHERE id = $1`, [id.Kim, day(0)]);
+    const [kim] = ((await send('GET', `/api/schedule/weeks/${W}`)).json() as DraftWeek).sessions;
+    expect(kim!.warnings).toEqual([{ kind: 'client_left', lastDay: day(0) }, { kind: 'client_away', reason: 'vacation', marked: true }]);
+    expect(draftStatus(kim!.warnings, now)).toBeNull();
+    await run(`UPDATE clients SET last_day = NULL WHERE id = $1`, [id.Kim]);
     // Not approved yet: nothing is marked.
     await run(`UPDATE staff_time_off SET status = 'pending'`);
     expect(gets((await send('GET', `/api/schedule/weeks/${W}`)).json() as DraftWeek)[1]).toEqual(['Lee', null, true]);

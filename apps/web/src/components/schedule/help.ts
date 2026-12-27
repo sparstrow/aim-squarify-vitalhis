@@ -99,7 +99,7 @@ export const SCHEDULE_HELP = {
   draftChecks: {
     title: 'To check',
     body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
-    note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save or a publish.',
+    note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save. Publishing leaves out sessions on a closed day or after the client’s last day.',
   },
   clientTimeOff: {
     title: 'Time off',

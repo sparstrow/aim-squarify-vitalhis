@@ -18,6 +18,7 @@ export const SESSION_WARNING_LABELS: Record<DraftWarning['kind'], string> = {
   time_off_undecided: 'Therapist time off, not decided',
   not_time_off: 'Marked time off, but not away',
   clinic_closed: 'Clinic closed',
+  client_left: 'After client’s last day, or stopped service',
 };
 
 /** GET /api/appointments/:id/warnings */

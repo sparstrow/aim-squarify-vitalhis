@@ -300,6 +300,9 @@ export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_ex
 /** The clinic's gender rule: a male therapist with a female client. Publishing refuses it. */
 export const genderRuleWarningSchema = z.object({ kind: z.literal('gender_rule') });
 
+/** After the client's last day, or (`lastDay` null) they stopped service without one. Publishing leaves it out. */
+export const clientLeftWarningSchema = z.object({ kind: z.literal('client_left'), lastDay: isoDate.nullable() });
+
 /** Warnings that are only worth knowing: they don't count as something to check. */
 export const isWarningNote = (w: { kind: string; marked?: boolean }) => w.kind === 'no_hours' || w.kind === 'dyad' || w.marked === true;
 
@@ -621,8 +624,13 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('not_time_off') }),
   /** The clinic is closed then (a holiday): publishing leaves it out. */
   z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
+  clientLeftWarningSchema,
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
+
+/** Warnings that keep a draft session from being published at all. Same rules as `publishWeek`. */
+const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left'];
+export const draftNotPublished = (warnings: readonly DraftWarning[]) => warnings.some((w) => NOT_PUBLISHED.includes(w.kind));
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
 export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => !isWarningNote(w));
@@ -633,7 +641,7 @@ export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some
  */
 export function draftStatus(warnings: readonly DraftWarning[], s: Pick<ClinicSettings, 'markTimeOffSessions' | 'statusBilling' | 'nameRules'>): { by: 'client' | 'therapist'; status: string } | null {
   // Not published at all.
-  if (warnings.some((w) => w.kind === 'clinic_closed' || w.kind === 'client_excluded' || w.kind === 'gender_rule')) return null;
+  if (draftNotPublished(warnings)) return null;
   if (warnings.some((w) => w.kind === 'client_away' && w.marked)) return { by: 'client', status: s.statusBilling.clientCancelStatus };
   if (s.markTimeOffSessions && warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) return { by: 'therapist', status: s.nameRules.therapistOffStatus };
   return null;
@@ -711,6 +719,7 @@ export const PUBLISH_ERRORS = {
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
   gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
   clinic_closed: 'The clinic is closed then. Move or remove this session.',
+  client_left: 'The client has stopped service by then. Remove this session, or correct their last day or status.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
   unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',

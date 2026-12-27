@@ -10,6 +10,7 @@ import {
   DRAFT_SOURCES,
   DRAFT_SOURCE_LABELS,
   draftSessionCreateSchema,
+  draftNotPublished,
   draftStatus,
   draftToCheck,
   draftSessionUpdateSchema,
@@ -143,6 +144,8 @@ export function draftWarningText(w: DraftWarning): string {
       return 'Marked as therapist time off, but they aren’t away then';
     case 'clinic_closed':
       return `Clinic closed: ${w.name}`;
+    case 'client_left':
+      return w.lastDay ? `After the client’s last day (${dayLabel(w.lastDay)})` : 'The client has stopped service';
     default:
       return conflictText(w);
   }
@@ -529,6 +532,7 @@ export function DraftBar({
 
   const toPublish = open.length;
   const publishChecks = open.filter((d) => draftToCheck(d.warnings)).length;
+  const leftOut = open.filter((d) => draftNotPublished(d.warnings)).length;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 max-md:gap-2" aria-live="polite">
       <span className="text-sm font-medium">
@@ -552,7 +556,8 @@ export function DraftBar({
           {publishChecks > 0 && (
             <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              {count(publishChecks, 'session still has warnings', 'sessions still have warnings')}. They’re published anyway.
+              {count(publishChecks, 'session still has warnings', 'sessions still have warnings')}. They’re published anyway
+              {leftOut > 0 && `, except ${leftOut.toLocaleString()} that can’t be: the clinic is closed, the client has left, or the two are never booked together`}.
             </p>
           )}
           {publish.isError && (
