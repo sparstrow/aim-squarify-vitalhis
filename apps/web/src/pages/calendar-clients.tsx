@@ -17,7 +17,7 @@ import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
 import { ClinicRecurring, ShowingSelect } from '@/components/schedule/person-recurring';
-import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftDefaults } from '@/components/schedule/draft-week';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -65,8 +65,6 @@ export function ClientViewPage() {
   const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyClientsWithSessions');
   const [discipline, setDiscipline] = useState(ALL);
   const [openId, setOpenId] = useState<string | null>(null);
-  const edit = useSessionEdit();
-  const { apply } = edit;
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const canPlan = useCan('schedule.plan');
@@ -76,7 +74,7 @@ export function ClientViewPage() {
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
-  const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
+  const [draftSheet, setDraftSheet] = useState<DraftDefaults | null>(null);
 
   const start = weekStart(date);
   const days = weekDays(start);
@@ -89,12 +87,15 @@ export function ClientViewPage() {
   const draftOn = canPlan && draftMode;
   const draft = useDraftWeek(from, allowed && draftOn);
   const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
+  const edit = useSessionEdit(draftData);
+  const { apply } = edit;
   const drafts = useMemo(() => draftsToCalendar(unpublished(draftData)), [draftData, draftsToCalendar]);
   // With an unsaved move or copy where it would go.
-  const withDrafts = useMemo(() => (data ? [...apply(data.sessions, new Date(`${from}T00:00:00`), addDays(new Date(`${from}T00:00:00`), 7), data.staff), ...drafts] : undefined), [data, drafts, apply, from]);
+  const planned = useMemo(() => apply(drafts, new Date(`${from}T00:00:00`), addDays(new Date(`${from}T00:00:00`), 7), data?.staff, true), [data, drafts, apply, from]);
+  const withDrafts = useMemo(() => (data ? [...apply(data.sessions, new Date(`${from}T00:00:00`), addDays(new Date(`${from}T00:00:00`), 7), data.staff), ...planned] : undefined), [data, planned, apply, from]);
   const viewSessions = useMemo(
-    () => (!draftData?.week ? withDrafts : onlyCheck && drafts.some((d) => d.warnings?.length) ? drafts.filter((d) => d.warnings?.length) : onlyDrafts ? drafts : withDrafts),
-    [onlyDrafts, onlyCheck, draftData, drafts, withDrafts],
+    () => (!draftData?.week ? withDrafts : onlyCheck && drafts.some((d) => d.warnings?.length) ? planned.filter((d) => d.warnings?.length || d.unsaved) : onlyDrafts ? planned : withDrafts),
+    [onlyDrafts, onlyCheck, draftData, drafts, planned, withDrafts],
   );
   // Against all the client's sessions that week (drafts too), whatever the filters show.
   const goalsByClient = useGoalProgress(weekGoals.data?.goals, withDrafts, from, to);
@@ -106,15 +107,13 @@ export function ClientViewPage() {
       ? (row: MatrixRow, day: Date) => {
           if (!edit.leave()) return;
           const date = format(day, 'yyyy-MM-dd');
-          if (addToDraft) setDraftSheet({ session: null, defaults: { clientId: row.id, date } });
+          if (addToDraft) setDraftSheet({ clientId: row.id, date });
           else booking.openAt!({ clientId: data?.clients.find((c) => c.id === row.id)?.projectId, date, startTime: '09:00' });
         }
       : undefined;
   const openSession = (id: string) => {
-    if (!edit.leave(id)) return;
-    const d = draftData?.sessions.find((s) => s.id === id);
-    if (d) setDraftSheet({ session: d });
-    else setOpenId(id);
+    if (drafts.some((d) => d.id === id)) edit.drafts?.edit(id);
+    else if (edit.leave(id)) setOpenId(id);
   };
   const linked = !(data?.own?.linkedStaff === 0);
 
@@ -258,7 +257,7 @@ export function ClientViewPage() {
       <div className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')} aria-busy={query.isPlaceholderData}>
         <WeekMatrix days={days} rows={rows} rowHeaderLabel="Client" disciplines={data.disciplines} fields={['time', 'service', 'staff']}
           onOpen={openSession}
-          selectedId={openId}
+          selectedId={edit.selected ?? openId}
           onCellOpen={openCell}
           cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
           closed={data.closed}
@@ -341,9 +340,9 @@ export function ClientViewPage() {
         {booking.sheet}
         {agreed.sheet}
         {draftOn && (
-          <DraftBar listBy="client" weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ session: null, defaults: { date: from } })} />
+          <DraftBar listBy="client" weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ date: from })} />
         )}
-        <DraftSessionSheet weekStart={from} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
+        <DraftSessionSheet weekStart={from} defaults={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
         {data?.truncated && (
           <Alert>
@@ -363,7 +362,7 @@ export function ClientViewPage() {
             <p className="text-xs text-muted-foreground tabular-nums max-md:order-first" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.clientSummary}>
                 {countLabel(rows.length, 'client', 'clients')} · {countLabel(counted(shownSessions).length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
-                {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft).length, 'draft', 'drafts')}`}
+                {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft && s.unsaved !== 'was').length, 'draft', 'drafts')}`}
                 {draftOn && shownSessions.some((s) => s.warnings?.length) && ` · ${shownSessions.filter((s) => s.warnings?.length).length} to check`}
                 {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
                 {filtered && ' (filtered)'}

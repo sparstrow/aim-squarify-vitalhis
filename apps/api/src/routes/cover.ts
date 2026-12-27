@@ -21,6 +21,7 @@ import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { loadGrouping } from '../lib/client-grouping.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
+import { coveredBefore } from '../lib/covered-before.ts';
 import { coveredStaffSql, sessionTypeSql } from '../lib/session-type.ts';
 import { byTherapistSql, inPlaceSql, loadTimeOffInfo, timeOffStateSql } from '../lib/time-off-sessions.ts';
 import { evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
@@ -147,17 +148,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       [therapist.workspace_id, therapist.id, date, tz],
     );
     // Who has covered each of these clients before (a year back), leaving out cancelled ones.
-    const { rows: before } = await db.query<{ clientId: string; staffId: string; count: number; lastOn: string }>(
-      `SELECT c.id AS "clientId", st.id AS "staffId", count(*)::int AS count, to_char(max(e.start_at AT TIME ZONE $4), 'YYYY-MM-DD') AS "lastOn"
-         FROM clockify_time_entries e
-         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
-         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
-        WHERE c.id = ANY($2::uuid[]) AND e.deleted_in_source_at IS NULL AND e.workspace_id = $1
-          AND e.start_at < now() AND e.start_at >= ($3::date - 365)::timestamp AT TIME ZONE $4
-          AND NOT ${cancelledSql('e', rules)} AND ${sessionTypeSql('e', rules)} = 'coverage'
-        GROUP BY 1, 2`,
-      [therapist.workspace_id, [...new Set(found.map((s) => s.client_id))], date, tz],
-    );
+    const before = await coveredBefore(db, rules, tz, therapist.workspace_id, [...new Set(found.map((s) => s.client_id))], date);
 
     // Who had one of these sessions that day and cancelled it: still free, but good to know before asking again.
     const { rows: backedOut } = await db.query<{ client_id: string; staff_id: string; from: number; to: number }>(

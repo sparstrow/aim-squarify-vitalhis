@@ -77,6 +77,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
+import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -156,6 +157,19 @@ function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null
   };
 }
 
+/**
+ * A session given to another therapist, as its form would send it: cover for `from`, everything else
+ * as it is. Null when its therapist can't be changed (no client or service, or marked as time off).
+ */
+export function therapistChange(a: AppointmentDetail, staffId: string, from: string, typesOn: boolean): AppointmentUpdate | null {
+  if (!a.projectId || !a.taskId || a.timeOff || !a.endAt) return null;
+  const was = toForm(a);
+  const covers = was.type === null || was.type === 'standing';
+  const body = toUpdate({ ...was, staffId, ...(covers ? { type: 'coverage' as const, coveringFor: from } : {}) }, typesOn && !a.typeFixed ? was : null);
+  // To the second, as it was logged.
+  return body && { ...body, start: a.startAt, end: a.endAt };
+}
+
 const sameForm = (a: FormState, b: FormState) => JSON.stringify({ ...a, tagIds: [...a.tagIds].sort() }) === JSON.stringify({ ...b, tagIds: [...b.tagIds].sort() });
 
 export const minutesOf = (hhmm: string) => {
@@ -218,7 +232,7 @@ export function AssistantMissingBadge({ compact = false, className }: { compact?
 }
 
 /** While a change isn't saved: `next`, the time it would move to, and `therapist`, who would have it. */
-function SessionCard({ a, next, therapist }: { a: AppointmentDetail; next?: { start: Date; end: Date } | null; therapist?: string }) {
+export function SessionCard({ a, next, therapist }: { a: Pick<AppointmentDetail, 'clientId' | 'clientName' | 'serviceName' | 'staffName' | 'startAt' | 'endAt' | 'durationSeconds' | 'recurring'>; next?: { start: Date; end: Date } | null; therapist?: string }) {
   const line = 'flex items-center justify-between gap-2 rounded-md px-3 py-2 text-sm max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1';
   return (
     <div className="rounded-lg border border-t-4 border-t-primary bg-card p-4 shadow-xs">
@@ -595,6 +609,14 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
     if (start && end) onTimes?.({ start, end, staffId: form.staffId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start?.getTime(), end?.getTime(), form.staffId, onTimes]);
+  const times = pickerTimes([start], minutes);
+  const pickerSlot = times && {
+    ...times,
+    projectId: form.clientId || null,
+    serviceName: services.data?.services.find((s) => s.id === form.serviceId)?.name ?? (form.serviceId && form.serviceId === a.taskId ? a.serviceName : null),
+    location: form.location.trim() || null,
+    entryId: a.id,
+  };
   const statuses = options.data?.statuses ?? [];
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const manualBillingChange =
@@ -701,21 +723,31 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
             ) : staffOptions.isError ? (
               <p className="text-xs text-muted-foreground">Couldn’t load therapists. The therapist stays as it is.</p>
             ) : (
-              <Combobox
-                id={`${ids}-staff`}
-                value={form.staffId ?? CURRENT_STAFF}
-                options={[
-                  { id: CURRENT_STAFF, name: a.staffName ?? 'Current therapist' },
-                  ...therapists
-                    .filter((s) => s.name !== a.staffName)
-                    .map((s) => ({ id: s.id, name: s.name, note: s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined })),
-                ]}
-                placeholder="Pick a therapist"
-                searchPlaceholder="Search therapists…"
-                onChange={(v) => {
-                  set(withTherapist(v === CURRENT_STAFF ? null : v, options.data?.therapists.find((s) => s.name === a.staffName)?.id ?? null));
-                }}
-              />
+              <TherapistPicker
+                slot={pickerSlot}
+                value={form.staffId ?? a.staffId ?? ''}
+                currentStaffId={a.staffId}
+                about={[options.data?.clients.find((c) => c.id === form.clientId)?.name, services.data?.services.find((s) => s.id === form.serviceId)?.name]}
+                canPick={(id) => id === a.staffId || therapists.some((s) => s.id === id)}
+                watch={moved || form.staffId !== null}
+                onPick={(id) => set(withTherapist(id === a.staffId ? null : id, a.staffId ?? null))}
+              >
+                <Combobox
+                  id={`${ids}-staff`}
+                  value={form.staffId ?? CURRENT_STAFF}
+                  options={[
+                    { id: CURRENT_STAFF, name: a.staffName ?? 'Current therapist' },
+                    ...therapists
+                      .filter((s) => s.name !== a.staffName)
+                      .map((s) => ({ id: s.id, name: s.name, note: s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined })),
+                  ]}
+                  placeholder="Pick a therapist"
+                  searchPlaceholder="Search therapists…"
+                  onChange={(v) => {
+                    set(withTherapist(v === CURRENT_STAFF ? null : v, options.data?.therapists.find((s) => s.name === a.staffName)?.id ?? null));
+                  }}
+                />
+              </TherapistPicker>
             )}
             {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
           </div>

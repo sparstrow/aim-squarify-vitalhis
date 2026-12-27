@@ -82,6 +82,8 @@ import {
   type TimeOffList,
   type TimeOffSessionsPlan,
   type UpcomingWarnings,
+  SLOT_FINDER_MAX_WEEKS,
+  type TherapistPickResult,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -876,6 +878,49 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ...typeChange(a),
       });
       return { saved: true, ...despite(warnings), session: shownSession(ctx.config, saved) };
+    },
+  }),
+  tool({
+    name: 'find_therapists',
+    title: 'Find who can take a session',
+    description:
+      'Every active therapist for one time, on one or more days, best first: fits = free, almost = one thing in the way, cant = more than one, or ruled out (in problems). Shows the sessions they have then and when two clients could share them (dyadWith). Draft sessions count. Give the client and service when known, or who suits them isn’t checked. Read-only. To see who could take a busy therapist’s own session, use find_cover with that therapist and day.',
+    needs: PLAN,
+    readOnly: true,
+    input: z.object({
+      dates: z.array(day).min(1).max(SLOT_FINDER_MAX_WEEKS).describe('One day, or each day of a weekly session'),
+      start: clock,
+      end: clock,
+      clientId: id.optional(),
+      serviceId: id.optional().describe('The service’s id from get_client (not the one from get_booking_options)'),
+      location: place.optional().describe('From list_locations'),
+      sessionId: id.optional().describe('The booked session being changed, so it isn’t in its own way'),
+    }),
+    run: async (ctx, { sessionId, ...a }) => {
+      const r = await call<TherapistPickResult>(ctx, 'POST', '/api/therapist-picker', { ...a, ...(sessionId ? { entryId: sessionId } : {}) });
+      return {
+        dates: r.dates,
+        ...(r.closed.length ? { clinicClosed: r.closed } : {}),
+        ...(r.clientChecked ? {} : { clientNotChecked: true }),
+        ...(r.serviceChecked ? {} : { serviceNotChecked: true }),
+        therapists: r.candidates.map((c) => ({
+          staffId: c.staffId,
+          name: c.name,
+          group: c.group,
+          ...(r.dates.length > 1 ? { freeDays: c.fitsDays } : {}),
+          weekHours: c.weekHours,
+          ...(c.minWeekHours !== null ? { minWeekHours: c.minWeekHours } : {}),
+          ...(c.maxWeekHours !== null ? { maxWeekHours: c.maxWeekHours } : {}),
+          ...(c.problems.length ? { problems: c.problems.map(({ dates, ...p }) => ({ ...p, ...(r.dates.length > 1 && dates.length ? { dates } : {}) })) } : {}),
+          ...(c.sessions.length
+            ? { sessionsThen: c.sessions.map((s) => ({ ...(s.kind === 'booked' ? { sessionId: s.id } : { [s.kind]: true }), date: s.date, start: s.start, end: s.end, client: s.clientName, service: s.serviceName })) }
+            : {}),
+          ...(c.dyadWith ? { dyadWith: c.dyadWith.clientName } : {}),
+          ...(c.dyadRefused.length ? { dyadRefusedBy: c.dyadRefused } : {}),
+          ...(c.preferred ? { preferred: true } : {}),
+          ...(c.seesClient ? { seesClient: true } : {}),
+        })),
+      };
     },
   }),
   tool({

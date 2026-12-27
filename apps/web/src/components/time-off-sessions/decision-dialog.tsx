@@ -15,6 +15,7 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { problemText } from '@/components/slot-finder/problem-text';
 import { ErrorState } from '@/components/states';
 import { TimeField } from '@/components/time-field';
+import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 import { api } from '@/lib/api';
 import { fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatTimeRange } from '@/lib/format';
@@ -128,6 +129,8 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
     ...(decided ? [{ value: 'undecided' as const, label: 'Not decided yet', hint: 'Takes back what was decided.' }] : []),
   ];
   const { location, room } = place;
+  const times = pickerTimes([start], length / 60_000);
+  const pickerSlot = times && { ...times, projectId: a.projectId, serviceName: a.serviceName, location: location.trim() || null, entryId: a.id };
   const onConflict = useCallback((c: boolean) => setConflict(c), []);
 
   return (
@@ -174,7 +177,16 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
                 ) : staff.isPending || cover.isLoading ? (
                   <Skeleton className="h-9 w-full" />
                 ) : (
-                  <Combobox id={`${ids}-staff`} value={staffId} options={options} groups={groups} placeholder="Pick a therapist" searchPlaceholder="Search therapists…" onChange={setStaffId} />
+                  <TherapistPicker
+                    slot={pickerSlot}
+                    value={staffId}
+                    about={[a.clientName, a.serviceName]}
+                    canPick={(id) => id !== awayId && !!staff.data?.staff.some((x) => x.id === id && x.workspaceId === a.workspaceId)}
+                    watch
+                    onPick={setStaffId}
+                  >
+                    <Combobox id={`${ids}-staff`} value={staffId} options={options} groups={groups} placeholder="Pick a therapist" searchPlaceholder="Search therapists…" onChange={setStaffId} />
+                  </TherapistPicker>
                 )}
               </div>
             )}

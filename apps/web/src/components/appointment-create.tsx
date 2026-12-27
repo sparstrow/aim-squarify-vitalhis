@@ -56,6 +56,7 @@ import { Money } from '@/lib/amounts';
 import { formatDuration } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SessionTypeField } from '@/components/session-type';
+import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
@@ -299,6 +300,21 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const serviceName = services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null;
   const tagNames = (lists.data?.tags ?? []).filter((t) => form.tagIds.includes(t.id)).map((t) => t.name);
   const setting = sessionSetting(serviceName, tagNames, rules);
+
+  const times = pickerTimes(unskippedStarts.length ? unskippedStarts : [first], minutes);
+  const pickerSlot = times && { ...times, projectId: form.clientId || null, serviceName, location, setting };
+  const pickStaff = (staffId: string) => {
+    const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
+    // Clients and tags belong to a workspace: keep them only within the same one.
+    if (ws !== workspaceId) {
+      set({ staffId, clientId: '', serviceId: null, status: null, tagIds: [] });
+      setAssistantStaffId('');
+      setAssistantTouched(false);
+      setBookAssistant(true);
+    } else {
+      set({ staffId });
+    }
+  };
 
   // Therapist assistant: does this client need one for the chosen service?
   const needsAssistant =
@@ -555,32 +571,31 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
             {options.isPending ? (
               <Skeleton className="h-9 w-full" />
             ) : (
-              <Combobox
-                id={`${ids}-staff`}
+              <TherapistPicker
+                slot={pickerSlot}
                 value={form.staffId}
-                options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && !genderBlocked.has(s.id))}
-                groups={[
-                  {
-                    heading: 'Male therapists aren’t booked with female clients',
-                    options: staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && genderBlocked.has(s.id)).map((s) => ({ ...s, disabled: true })),
-                  },
-                ]}
-                // Supervisors and managers who don't do sessions: only when searched for by name.
-                hidden={{ heading: 'Not bookable', options: staffOptions.filter((s) => s.bookingStatus === 'not_bookable') }}
-                placeholder="Pick a therapist"
-                onChange={(staffId) => {
-                  const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
-                  // Clients and tags belong to a workspace: keep them only within the same one.
-                  if (ws !== workspaceId) {
-                    set({ staffId, clientId: '', serviceId: null, status: null, tagIds: [] });
-                    setAssistantStaffId('');
-                    setAssistantTouched(false);
-                    setBookAssistant(true);
-                  } else {
-                    set({ staffId });
-                  }
-                }}
-              />
+                about={[lists.data?.clients.find((c) => c.id === form.clientId)?.name, serviceName]}
+                canPick={(id) => staffOptions.some((s) => s.id === id) && !genderBlocked.has(id)}
+                watch={!bookingOutcome}
+                disabled={locked}
+                onPick={pickStaff}
+              >
+                <Combobox
+                  id={`${ids}-staff`}
+                  value={form.staffId}
+                  options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && !genderBlocked.has(s.id))}
+                  groups={[
+                    {
+                      heading: 'Male therapists aren’t booked with female clients',
+                      options: staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && genderBlocked.has(s.id)).map((s) => ({ ...s, disabled: true })),
+                    },
+                  ]}
+                  // Supervisors and managers who don't do sessions: only when searched for by name.
+                  hidden={{ heading: 'Not bookable', options: staffOptions.filter((s) => s.bookingStatus === 'not_bookable') }}
+                  placeholder="Pick a therapist"
+                  onChange={pickStaff}
+                />
+              </TherapistPicker>
             )}
             {bookingNote && (
               <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
@@ -702,19 +717,32 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                   <Label htmlFor={`${ids}-assistant`}>
                     Therapist assistant <span className="text-destructive">*</span>
                   </Label>
-                  <Combobox
-                    id={`${ids}-assistant`}
+                  <TherapistPicker
+                    slot={pickerSlot && { ...pickerSlot, serviceName: assistantTask?.name ?? rules.assistantService }}
                     value={assistantStaffId}
-                    options={assistantChoices.map((a) => ({ id: a.staffId, name: a.name, note: a.preferred ? 'Preferred' : undefined }))}
-                    placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'}
-                    searchPlaceholder="Search assistants…"
-                    className="bg-background"
-                    onChange={(v) => {
+                    about={[lists.data?.clients.find((c) => c.id === form.clientId)?.name, assistantTask?.name]}
+                    canPick={(id) => assistantChoices.some((a) => a.staffId === id)}
+                    watch={!bookingOutcome}
+                    disabled={locked || !assistantChoices.length}
+                    onPick={(v) => {
                       setAssistantStaffId(v);
                       setAssistantTouched(true);
                     }}
-                    disabled={locked || !assistantChoices.length}
-                  />
+                  >
+                    <Combobox
+                      id={`${ids}-assistant`}
+                      value={assistantStaffId}
+                      options={assistantChoices.map((a) => ({ id: a.staffId, name: a.name, note: a.preferred ? 'Preferred' : undefined }))}
+                      placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'}
+                      searchPlaceholder="Search assistants…"
+                      className="bg-background"
+                      onChange={(v) => {
+                        setAssistantStaffId(v);
+                        setAssistantTouched(true);
+                      }}
+                      disabled={locked || !assistantChoices.length}
+                    />
+                  </TherapistPicker>
                   {assistantBookingNote && (
                     <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                       <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />

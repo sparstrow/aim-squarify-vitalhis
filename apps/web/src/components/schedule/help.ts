@@ -44,7 +44,7 @@ export const SCHEDULE_HELP = {
   },
   draftMode: {
     title: 'Draft',
-    body: 'Shows this week’s draft on top of what’s already in Clockify, so the week can be planned before it’s booked. Draft sessions have a dashed blue outline; click one to change or remove it.',
+    body: 'Shows this week’s draft on top of what’s already in Clockify, so the week can be planned before it’s booked. Draft sessions have a dashed blue outline; click one to change or remove it, or drag it to another time.',
     note: 'Only people who can plan schedules see drafts. Therapists never do.',
   },
   draftWeek: {
