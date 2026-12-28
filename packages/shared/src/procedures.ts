@@ -154,8 +154,9 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'The client keeps their therapist (Only them)',
             schedule: [
-              'Only the therapists kept for that service are suggested.',
-              'If none can come, tell the family. Then move the session, or record that the family doesn’t want cover or the clinic cancelled it.',
+              '**Can take it** lists only the therapists kept for that service.',
+              'If none can come, ask the family if someone else may, this once. Those who are free are under **Almost fits**, with “Client keeps their therapist”. If they agree, click **Decide** and book the cover.',
+              'If they don’t, move the session, or record that the family doesn’t want cover or the clinic cancelled it.',
             ],
             next: 'decide',
           },

@@ -238,7 +238,7 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
     });
     const flags = (await loadClientFlags(db, [], [client.id])).of(client.id);
     const others = picks(ev).filter((c) => c.staffId !== s.staff_id);
-    // "Keep this therapist": nobody else is asked, as in Sick-day cover.
+    // "Keep this therapist": nobody else is asked to take it.
     const before = await coveredBefore(db, rules, tz, s.workspace_id, [s.client_id], s.date);
     const candidates = others
       .filter((c) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist'))

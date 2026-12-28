@@ -1934,7 +1934,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cover-can-take.png', caption: 'One person can take the 9 AM session: the family asks for her.' },
       },
       {
-        text: 'When nobody is free, Dyad options suggests ways two clients could share one therapist, if both are set to Yes. Open Almost fits to see the one thing in each person’s way, or take the session yourself.',
+        text: 'When nobody is free, Dyad options suggests ways two clients could share one therapist, if both are set to Yes. Almost fits is open then, with the one thing in each person’s way. Open Not a good match to see everyone else and why. Or take the session yourself.',
         shot: { src: 'cover-nobody.png', caption: 'Nobody is free in the afternoon: one dyad would cover it, and three almost fit.' },
       },
       {
@@ -1950,7 +1950,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'Someone has covered this client before', shows: '“Covered them 3 times, last Dec 8” beside their name: the family already knows them.' },
       { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
-      { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists. If none can, cancel the session and tell the family.' },
+      { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists under Can take it. Others who are free are under Almost fits, with “Client keeps their therapist”: ask the family first. If they’d rather not, cancel the session.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
       { when: 'The client isn’t set to Yes for dyads', shows: 'A line saying so. Nobody is asked to take them together with another client, though someone can still be freed by pairing two other clients.' },
@@ -2187,7 +2187,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Flag a client who needs notice or keeps their therapist',
     summary:
-      'Give notice before a change reminds you to tell the family. On each service you can list the client’s therapists and switch on Only them, which rules everyone else out for that service: sick-day cover suggests nobody else.',
+      'Give notice before a change reminds you to tell the family. On each service you can list the client’s therapists and switch on Only them, so nobody else is suggested for that service. Sick-day cover still shows who else is free, in case the family agrees.',
     who: 'Scheduling team, admins and owners (edit clients)',
     needs: 'clients.edit',
     steps: [
@@ -2202,7 +2202,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
       },
       {
-        text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, cancel the session yourself.',
+        text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, Almost fits shows who else is free: ask the family, or cancel the session yourself.',
         shot: { src: 'flags-cover.png', caption: 'A flagged client’s session on the Sick-day cover page.' },
       },
     ],

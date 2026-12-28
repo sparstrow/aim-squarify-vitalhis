@@ -375,6 +375,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
               tellFamilyBeforeAChange: s.notice,
               clientKeepsOnly: s.keptOnly,
               couldTakeIt: s.candidates.slice(0, 6).map(candidate),
+              onlyIfTheFamilyAgreesToSomeoneElse: s.others.filter((c) => c.group === 'almost').slice(0, 6).map(candidate),
               dyadIdeas: s.dyads.map(({ kind, staffName, withClientName, withStart, withEnd }) => ({ kind, therapist: staffName, withClient: withClientName, from: withStart, to: withEnd })),
             })),
           },

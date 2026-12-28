@@ -22,6 +22,8 @@ import { formatDuration, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { TIME_OFF_SESSIONS_HELP } from './help';
 
+/** For the middle of a line; names in it keep their capitals. */
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
 type Action = TimeOffDecisionInput['action'];
@@ -87,11 +89,13 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
   });
   const { options, groups } = useMemo(() => {
     const everyone: ComboOption[] = (staff.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && s.id !== awayId).map((s) => ({ id: s.id, name: s.name }));
-    const found = sameTime ? cover.data?.sessions.find((s) => s.id === a.id)?.candidates : undefined;
-    if (!found) return { options: everyone, groups: undefined };
+    const session = sameTime ? cover.data?.sessions.find((s) => s.id === a.id) : undefined;
+    if (!session) return { options: everyone, groups: undefined };
+    // With those only the family's wish for their own therapist rules out: it says so beside the name.
+    const found = [...session.candidates, ...session.others.filter((c) => c.group === 'almost')];
     const listed = new Set(found.map((c) => c.staffId));
     const fits = found.filter((c) => c.group === 'fits').map((c) => ({ id: c.staffId, name: c.name, note: c.cancelledThis ? 'cancelled this session' : c.coveredBefore ? 'covered them before' : c.preferred ? 'preferred' : c.seesClient ? 'sees this client' : undefined }));
-    const almost = found.filter((c) => c.group === 'almost').map((c) => ({ id: c.staffId, name: c.name, note: [...(c.cancelledThis ? ['cancelled this session'] : []), ...c.problems.map((p) => problemText(p, 1).toLowerCase())].join(', ') }));
+    const almost = found.filter((c) => c.group === 'almost').map((c) => ({ id: c.staffId, name: c.name, note: [...(c.cancelledThis ? ['cancelled this session'] : []), ...c.problems.map((p) => lowerFirst(problemText(p, 1)))].join(', ') }));
     return {
       options: [] as ComboOption[],
       groups: [

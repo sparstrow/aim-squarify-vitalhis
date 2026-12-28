@@ -71,11 +71,14 @@ export const coverSessionSchema = z.object({
   undecided: z.boolean(),
   /** Everyone who fits, or has one kind of problem, best first. */
   candidates: z.array(slotCandidateSchema),
-  /** Others, ruled out. */
-  cantCount: z.number().int(),
+  /**
+   * Everyone else, with what's in their way, best first. `almost` here means the only thing is that the client
+   * keeps their therapist: they could still cover if the family agrees.
+   */
+  others: z.array(slotCandidateSchema),
   /** The client wants to hear before a change. */
   notice: z.boolean(),
-  /** The client keeps their therapist: the only others who may cover (maybe none). Null = no such limit. */
+  /** The client keeps their therapist: the only others suggested (maybe none). Null = no such limit. */
   keptOnly: z.array(z.string()).nullable(),
   /** Siblings who also have a session that day. */
   siblingsThen: z.array(z.string()),
