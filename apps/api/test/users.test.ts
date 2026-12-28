@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import type { Mailer, MailMessage } from '../src/mail/mailer.ts';
 import { createUser } from '../src/users/create.ts';
+import { changeCredentials } from '../src/users/update.ts';
 import { CSRF, sessionCookie, setup, signIn, type TestCtx } from './helpers.ts';
 
 const WS = 'ws-users';
@@ -90,10 +91,9 @@ describe('users page', () => {
     expect((await login('ana@example.test', 'a-good-password')).statusCode).toBe(200);
     expect((await accept(link)).statusCode).toBe(404);
 
-    // Still connected, and now set up: no new link and no removing.
+    // Still connected, and now set up: no removing.
     const after = (await req('GET', '/api/users', h.admin!)).json().users.find((u: { id: string }) => u.id === user.id);
     expect(after).toMatchObject({ status: 'active', linkExpiresAt: null, staff: [{ id: staffId }] });
-    expect((await req('POST', `/api/users/${user.id}/link`, h.owner!)).json().error.code).toBe('already_set_up');
     expect((await req('DELETE', `/api/users/${user.id}`, h.owner!)).json().error.code).toBe('already_set_up');
   });
 
@@ -174,6 +174,98 @@ describe('users page', () => {
     expect((await req('PUT', '/api/auth/name', CSRF, { name: 'Nobody' })).statusCode).toBe(401);
     expect((await req('PUT', '/api/auth/name', { cookie: h.scheduler!.cookie! }, { name: 'Forged' })).statusCode).toBe(403);
     expect((await req('GET', '/api/auth/session', h.scheduler!)).json().user).toMatchObject({ name: 'Sched Two', role: 'scheduler' });
+  });
+
+  describe('password reset links', () => {
+    const idOf = async (email: string) => (await t.db.query(`SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL`, [email])).rows[0].id as string;
+    const sendReset = (id: string, as = h.owner!) => req('POST', `/api/users/${id}/link`, as);
+    /** An account that has a password, made the way the app makes one. */
+    async function setUp(email: string) {
+      const { user, link } = (await add(email, 'staff', 'Rita R')).json();
+      const res = await accept(link, 'Rita R');
+      const cookie = { ...CSRF, cookie: `${t.config.cookie.name}=${sessionCookie(res, t.config.cookie.name)}` };
+      return { id: user.id as string, cookie };
+    }
+    const newPassword = (link: string) => req('POST', '/api/invites/accept', CSRF, { token: tokenOf(link), name: 'Someone Else', password: 'the-new-password' });
+    /** The link as the person gets it, from the last email. */
+    const emailed = () => mailer.sent.at(-1)!.text.match(/http:\/\/app\.test\S+/)![0];
+
+    it('emails the link to its owner only; using it replaces the password and signs out other sessions', async () => {
+      const { id, cookie } = await setUp('rita@example.test');
+      const res = await sendReset(id);
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ reset: true, emailSent: true, link: null, user: { status: 'active' } });
+      expect(res.json().user.linkExpiresAt).not.toBeNull();
+      const mail = mailer.sent.at(-1)!;
+      expect(mail.to).toBe('rita@example.test');
+      expect(mail.subject).toBe('Reset your VitalHIS password');
+      expect(mail.text).not.toMatch(/Rita/);
+      const audit = await lastAudit('user.password_reset_requested');
+      expect(audit).toMatchObject({ entity_type: 'user', entity_id: id, metadata: { role: 'staff', emailSent: true } });
+      expect(JSON.stringify(audit)).not.toMatch(/example|Rita|token/);
+      // Nothing changes until the link is used.
+      expect((await login('rita@example.test', 'a-good-password')).statusCode).toBe(200);
+
+      const link = emailed();
+      expect((await req('POST', '/api/invites/inspect', CSRF, { token: tokenOf(link) })).json()).toMatchObject({ email: 'rita@example.test', reset: true });
+      // Locked out by wrong passwords: the reset clears it.
+      await t.db.query(`UPDATE users SET locked_until = now() + interval '1 hour', failed_login_count = 3 WHERE id = $1`, [id]);
+      const ok = await newPassword(link);
+      expect(ok.statusCode).toBe(200);
+      // The password changes, the name doesn't.
+      expect(ok.json().user).toMatchObject({ id, name: 'Rita R', role: 'staff' });
+      expect((await req('GET', '/api/auth/session', cookie)).statusCode).toBe(401);
+      expect((await login('rita@example.test', 'a-good-password')).statusCode).toBe(401);
+      expect((await login('rita@example.test', 'the-new-password')).statusCode).toBe(200);
+      expect((await newPassword(link)).statusCode).toBe(404);
+      expect(await lastAudit('user.password_reset')).toMatchObject({ entity_type: 'user', entity_id: id, metadata: { sessionsRevoked: expect.any(Number) } });
+    });
+
+    it('gives the link to the sender only when it could not be emailed, for 24 hours', async () => {
+      const { id } = await setUp('sam@example.test');
+      mailer.fail = true;
+      const first = (await sendReset(id)).json();
+      const second = (await sendReset(id)).json();
+      mailer.fail = false;
+      expect(first).toMatchObject({ reset: true, emailSent: false });
+      expect(first.link).toContain('/accept-invite#token=');
+      // A newer link replaces the older one.
+      expect((await newPassword(first.link)).statusCode).toBe(404);
+      const open = `FROM user_invites WHERE user_id = $1 AND revoked_at IS NULL AND accepted_at IS NULL`;
+      const { hours } = (await t.db.query(`SELECT extract(epoch FROM expires_at - created_at) / 3600 AS hours ${open}`, [id])).rows[0];
+      expect(Number(hours)).toBeCloseTo(24, 0);
+      await t.db.query(`UPDATE user_invites SET expires_at = now() - interval '1 minute' WHERE user_id = $1 AND revoked_at IS NULL`, [id]);
+      expect((await newPassword(second.link)).statusCode).toBe(404);
+    });
+
+    it('stops working when the account is turned off, changes role or gets a new password another way', async () => {
+      const { id } = await setUp('tess@example.test');
+      const makeLink = async () => {
+        await sendReset(id);
+        return emailed();
+      };
+
+      let link = await makeLink();
+      await req('PATCH', `/api/users/${id}`, h.owner!, { isActive: false });
+      expect((await sendReset(id)).json().error.code).toBe('turned_off');
+      await req('PATCH', `/api/users/${id}`, h.owner!, { isActive: true });
+      expect((await newPassword(link)).statusCode).toBe(404);
+
+      link = await makeLink();
+      await req('PATCH', `/api/users/${id}`, h.owner!, { role: 'scheduler' });
+      expect((await newPassword(link)).statusCode).toBe(404);
+
+      link = await makeLink();
+      await changeCredentials(t.db, { from: 'tess@example.test', email: 'tess@example.test', password: 'set-on-the-server' }, { userId: null, via: 'cli' });
+      expect((await newPassword(link)).statusCode).toBe(404);
+    });
+
+    it('takes the same access as giving the role, and is not for your own account', async () => {
+      const owner = await idOf(OWNER.email);
+      expect((await sendReset(owner, h.admin!)).json().error.code).toBe('owner_only');
+      expect((await sendReset(owner)).json().error.code).toBe('self');
+      expect((await sendReset(await idOf(SCHEDULER.email), h.scheduler!)).statusCode).toBe(403);
+    });
   });
 
   it('protects owners and your own account', async () => {

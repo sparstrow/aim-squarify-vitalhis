@@ -20,7 +20,7 @@ import { changeAccount, issueInvite, needAccount, needRole, ownAccess } from '..
 /**
  * Users page: every app account, with its role. Creating one makes the account right away, so it can be
  * connected to a staff member on the Staff page; the person chooses their own password with a one-time
- * link. Owner and admin only (users.manage); only an owner can give or change Owner access.
+ * link, and gets another such link to reset it. Owner and admin only (users.manage); only an owner can give or change Owner access.
  * Accounts are workforce data, not PHI; every change is audited with ids and roles only.
  */
 
@@ -60,7 +60,7 @@ async function loadUsers(db: DbClient, ws: string[], id: string | null = null): 
     status: !r.is_active ? 'off' : r.has_password ? 'active' : 'waiting',
     lastLoginAt: r.last_login_at?.toISOString() ?? null,
     staff: r.staff,
-    linkExpiresAt: r.has_password ? null : (r.link_expires_at?.toISOString() ?? null),
+    linkExpiresAt: r.link_expires_at?.toISOString() ?? null,
   }));
 }
 
@@ -127,30 +127,35 @@ export async function userRoutes(app: FastifyInstance, { config, db, mailer }: {
       await writeAudit(tx, { ...ctx, action: 'user.created', metadata: { role, via: 'app' } });
       const { inviteId, link, emailSent } = await issueInvite(tx, { config, mailer, req }, { userId: id }, { email, role });
       await writeAudit(tx, { ...ctx, action: 'invite.created', metadata: { inviteId, role, emailSent, replacedInvite: false } });
-      return { user: await loadUser(tx, ws, id), emailSent, link };
+      return { user: await loadUser(tx, ws, id), emailSent, link, reset: false };
     });
     return reply.code(201).send(body);
   });
 
-  /** A new set-up link for someone who hasn't chosen a password. The old one stops working. */
+  /**
+   * A one-time link to choose a password: a new set-up link for someone who hasn't chosen one, or a
+   * password reset link for someone who has. The old link stops working; a password stays as it is
+   * until a reset link is used.
+   */
   app.post('/api/users/:id/link', { preHandler: manage }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const body = await withTransaction(db, async (tx): Promise<UserLinkResult> => {
       const user = await lockUser(tx, req, id);
-      if (user.has_password) throw new HttpError(409, 'already_set_up', 'This person has already set up their account.');
       if (!user.is_active) throw new HttpError(409, 'turned_off', 'This account is turned off. Turn it back on first.');
       // The link opens the account, so it takes the same as giving the role.
       await needRole(db, req, user.role);
-      const { inviteId, link, emailSent, replaced } = await issueInvite(tx, { config, mailer, req }, { userId: id }, user);
+      const reset = user.has_password;
+      const { inviteId, link, emailSent, replaced } = await issueInvite(tx, { config, mailer, req }, { userId: id, reset }, user);
       await writeAudit(tx, {
         ...auditContext(req),
-        action: 'invite.created',
+        action: reset ? 'user.password_reset_requested' : 'invite.created',
         outcome: 'success',
         entityType: 'user',
         entityId: id,
         metadata: { inviteId, role: user.role, emailSent, replacedInvite: replaced },
       });
-      return { user: await loadUser(tx, ws, id), emailSent, link };
+      // An emailed reset link goes to its owner only: whoever holds it can sign in as them.
+      return { user: await loadUser(tx, ws, id), emailSent, link: reset && emailSent ? null : link, reset };
     });
     return reply.code(201).send(body);
   });

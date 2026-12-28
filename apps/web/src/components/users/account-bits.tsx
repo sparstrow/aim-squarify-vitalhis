@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
-import { canAssignRole, canManageAccount, INVITE_TTL_DAYS, ROLE_LABELS, type Role, type RolesResponse } from '@vitalhis/shared';
+import { canAssignRole, canManageAccount, INVITE_TTL_DAYS, PASSWORD_RESET_TTL_HOURS, ROLE_LABELS, type Role, type RolesResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -63,13 +63,14 @@ export function RoleSelect({ id, value, onChange, roles, disabled }: { id?: stri
 }
 
 /** The one-time link to send by hand when it wasn't emailed. Kept in memory only. */
-export function ShareLink({ link }: { link: string }) {
+export function ShareLink({ link, reset = false }: { link: string; reset?: boolean }) {
+  const what = reset ? 'Reset link' : 'Invite link';
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
-      toast.success('Invite link copied');
+      toast.success(`${what} copied`);
     } catch {
       toast.error('Couldn’t copy. Select the link and copy it.');
     }
@@ -77,14 +78,15 @@ export function ShareLink({ link }: { link: string }) {
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Input readOnly value={link} aria-label="Invite link" onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
-        <Button type="button" variant="outline" onClick={() => void copy()} aria-label="Copy invite link">
+        <Input readOnly value={link} aria-label={what} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
+        <Button type="button" variant="outline" onClick={() => void copy()} aria-label={`Copy ${what.toLowerCase()}`}>
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Anyone with this link can set up the account, so send it only to them. It works once and expires in {INVITE_TTL_DAYS} days.
+        Anyone with this link can {reset ? 'sign in to the account with a password they choose' : 'set up the account'}, so send it only to them. It works once and
+        expires in {reset ? `${PASSWORD_RESET_TTL_HOURS} hours` : `${INVITE_TTL_DAYS} days`}.
       </p>
     </div>
   );

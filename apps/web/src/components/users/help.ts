@@ -17,6 +17,11 @@ export const USERS_HELP = {
     body: 'How you appear to everyone else in VitalHIS, such as in Team chat and beside the changes you make.',
     note: 'It doesn’t change the name on a staff profile or in Clockify.',
   },
+  reset: {
+    title: 'Password reset link',
+    body: 'For someone who forgot their password or can’t get in. It emails them a one-time link to choose a new one, good for 24 hours. Their current password keeps working until they use it.',
+    note: 'If the email can’t be sent, you get the link to copy and send to them. You can’t send one for your own account.',
+  },
   status: {
     title: 'Status',
     body: '“Active” can sign in. “Waiting” hasn’t chosen a password yet. “Invited” was invited from a staff profile and hasn’t accepted. “Turned off” can’t sign in, but nothing is deleted.',

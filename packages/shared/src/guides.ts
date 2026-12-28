@@ -792,6 +792,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'They haven’t chosen a password yet', shows: 'Waiting, and the date their link stops working. They can’t sign in until they use it.' },
       { when: 'Their link expired or got lost', shows: 'Click their name, then New set-up link. The old link stops working.' },
+      { when: 'They forgot their password', shows: 'Click their name, then Password reset link. See “Reset someone’s password”.' },
       { when: 'You typed the wrong email', shows: 'Click their name, then Remove, and add them again. Remove is only there until they choose a password.' },
       { when: 'Someone leaves', shows: 'Click their name, then Turn off account. They’re signed out right away and nothing is deleted.' },
       { when: 'A therapist isn’t connected', shows: 'An amber “Connect on Staff” in the list. They can sign in but see no sessions.' },
@@ -800,6 +801,39 @@ export const GUIDES: Guide[] = [
       { when: 'An admin opens an owner’s account', shows: 'They can look but not change it.' },
       { when: 'Someone should run the office but not see money', shows: 'Pick the Admin (no billing) role.' },
       { when: 'You want one role to do more or less', shows: 'Change it in Settings, Organization, Roles & access. It changes for everyone with that role.' },
+    ],
+  },
+  {
+    id: 'password-reset',
+    area: 'Admin',
+    title: 'Reset someone’s password',
+    summary:
+      'Someone forgot their password or can’t sign in. Send them a one-time link to choose a new one, from the Users page.',
+    who: 'Owners and admins (Manage accounts and access)',
+    needs: 'users.manage',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar, choose Organization, then Users. Click the person’s name, then Password reset link.',
+        shot: { src: 'reset-button.png', caption: 'An account that already has a password.' },
+      },
+      {
+        text: 'They get an email with the link. If the app couldn’t send it, copy the link shown and send it to them yourself, and only to them: whoever has it can sign in as that person.',
+        shot: { src: 'reset-link.png', caption: 'The link to copy when it couldn’t be emailed.' },
+      },
+      {
+        text: 'They open the link within 24 hours, type a new password twice and click Save new password. They’re signed in, and signed out everywhere else.',
+        shot: { src: 'reset-page.png', caption: 'The page the link opens.' },
+      },
+    ],
+    situations: [
+      { when: 'They haven’t used the link yet', shows: 'Their current password still works. Their account on Users says a password reset link is open.' },
+      { when: 'The link expired, got lost or was already used', shows: 'They see “This link can’t be used”. Send another: the older one stops working.' },
+      { when: 'They were locked out after wrong passwords', shows: 'Saving a new password unlocks the account.' },
+      { when: 'You turn their account off or change their role before they use it', shows: 'The link stops working. Send a new one.' },
+      { when: 'The account is turned off', shows: 'There’s no reset link. Turn the account back on first.' },
+      { when: 'They never chose a password', shows: 'The button is New set-up link instead.' },
+      { when: 'It’s your own password', shows: 'You can’t send yourself a link. Ask an owner or someone else who manages accounts.' },
+      { when: 'An admin opens an owner’s account', shows: 'No reset link: only an owner can send one to an owner.' },
     ],
   },
   {
