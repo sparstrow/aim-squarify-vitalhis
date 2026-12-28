@@ -237,48 +237,52 @@ export function SessionChip({
   );
 }
 
-/** Colour key: one swatch per discipline, plus "No discipline" and the running-timer outline. */
+/** Colour key: one swatch per discipline, plus "No discipline"; and what the outlines and symbols on a session mean. */
 export function DisciplineLegend({
   disciplines,
   className,
   draft,
   only,
+  part,
 }: {
   disciplines: CalendarResponse['disciplines'];
   className?: string;
+  /** Only the colours, or only the outlines and symbols; left out, both. */
+  part?: 'colours' | 'marks';
   /** Draft mode: key the draft outline. */
   draft?: boolean;
   /** Key only what these sessions use (one person's calendar); left out, everything. */
   only?: readonly CalendarSession[];
 }) {
   const uses = (test: (s: CalendarSession) => boolean) => !only || only.some(test);
+  const [colours, marks] = [part !== 'marks', part !== 'colours'];
   return (
-    <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Colour key">
-      {disciplines.filter((d) => uses((s) => s.disciplineId === d.id)).map((d) => (
+    <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label={part === 'marks' ? 'Session marks key' : 'Colour key'}>
+      {colours && disciplines.filter((d) => uses((s) => s.disciplineId === d.id)).map((d) => (
         <li key={d.id} className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
           {d.name}
         </li>
       ))}
-      {uses((s) => !s.disciplineId) && (
+      {colours && uses((s) => !s.disciplineId) && (
         <li className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, null).dot)} aria-hidden="true" />
           <HelpTarget help={CALENDAR_HELP.disciplineColours}>No discipline</HelpTarget>
         </li>
       )}
-      {uses((s) => !s.endAt) && (
+      {marks && uses((s) => !s.endAt) && (
         <li className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
           <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
         </li>
       )}
-      {uses((s) => !!s.recurring) && (
+      {marks && uses((s) => !!s.recurring) && (
         <li className="flex items-center gap-1.5">
           <Repeat className="size-3" aria-hidden="true" />
           <HelpTarget help={CALENDAR_HELP.repeats}>Repeats weekly</HelpTarget>
         </li>
       )}
-      {draft && (
+      {marks && draft && (
         <li className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm border-2 border-dashed border-primary/70" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.draftMode}>Draft</HelpTarget>

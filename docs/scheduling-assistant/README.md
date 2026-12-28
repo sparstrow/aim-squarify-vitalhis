@@ -19,7 +19,7 @@ Each week's draft is built from them (step 5). Goals and recurring sessions are 
 **Where it shows**
 - **Client view** (`/calendar/clients`), with `schedule.plan`:
   - **Under each client's name**, one line per goal in effect that week. Each line shows a tick when met, "4 of 6 h" (or "1 of 2" sessions) when short, and amber when over. "≠2 h" means some sessions aren't the agreed length. Clients with no goal show **+ Add goal**. Clicking either opens the client's **Agreed schedule** panel.
-  - **Goals filter:** All goals / Goal not met / No goal.
+  - **Weekly goal** in the calendar's [Filter](../calendar/README.md#filter): Goal met / Goal not met / No goal.
   - The week summary counts "N goals not met".
   - Clients with a goal stay listed when **Only clients with sessions** is on, so a client with nothing booked yet still shows.
 - **Agreed schedule panel** (side sheet):
@@ -72,7 +72,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 - The form shows the warnings as last saved; they're checked again after each save, and the message then names anything to check.
 
 **How progress is counted**
-- Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the discipline filter shows. Running timers don't count.
+- Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the calendar's filters show. Running timers don't count.
 - Hours are met within 5 minutes of the target (setting **Goal tolerance**), because Clockify times drift a little.
 - If a goal changes mid-week, the one that started last counts for that week.
 - A cancelled session (deleted in Clockify) leaves the client short, which is the cue to book a make-up.

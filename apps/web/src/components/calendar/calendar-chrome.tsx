@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Search, UserCog, Users, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Info, Search, UserCog, Users, type LucideIcon } from 'lucide-react';
+import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { useOwnSessionsOnly } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { PageHeader } from '@/components/states';
+import { PhoneMore } from '@/components/phone-more';
 import { HelpTarget } from '@/components/help/help-target';
+import type { HelpEntry } from '@/components/help/types';
 import { CALENDAR_HELP } from './help';
 import { AppointmentDetailsPane } from '@/components/appointment-panel';
+import { DisciplineLegend } from './session-chip';
 import { RemoveSession, SessionEditContext, SessionEditPane, type SessionEdit } from './session-edit';
 import { WEEK_STARTS_ON } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -68,82 +75,201 @@ export function CalendarHeader({ description, actions }: { description: string; 
   );
 }
 
-/**
- * Today, previous / next, a heading that opens a month picker, and a search box.
- * `children` go on the right (view toggles, legend). Steps are the caller's (day, week or month).
- */
-export function CalendarToolbar(props: {
+/** Where the calendar is and how it moves. Left out for a usual week, which has no dates. */
+export interface CalendarNav {
   heading: string;
   date: Date;
   onDateChange: (d: Date) => void;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
-  /** e.g. "previous week" */
+  /** e.g. "week", for "Previous week". */
   stepLabel: string;
+}
+
+function DateNav(props: CalendarNav) {
+  const [open, setOpen] = useState(false);
+  const phone = usePhone();
+  // A phone has no room for the year; it shows it only when it isn't this one.
+  const thisYear = props.date.getFullYear() === new Date().getFullYear();
+  const heading = phone && thisYear ? props.heading.replace(/, \d{4}/g, '') : props.heading;
+  return (
+    <div className="order-1 flex min-w-0 items-center gap-1 max-md:w-full">
+      <Button variant="outline" size="sm" className="h-8 shrink-0" onClick={props.onToday} title="Today (T)">
+        Today
+      </Button>
+      <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={props.onPrev} aria-label={`Previous ${props.stepLabel}`} title={`Previous ${props.stepLabel} (←)`}>
+        <ChevronLeft />
+      </Button>
+      <Button variant="ghost" size="icon" className="size-8 shrink-0 max-md:order-last" onClick={props.onNext} aria-label={`Next ${props.stepLabel}`} title={`Next ${props.stepLabel} (→)`}>
+        <ChevronRight />
+      </Button>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-8 min-w-0 gap-1 px-2 text-base font-semibold max-md:flex-1 max-md:justify-center max-md:px-1 max-md:text-sm" aria-label={`${props.heading}. Pick a date`}>
+            <span className="truncate">{heading}</span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            mode="single"
+            selected={props.date}
+            defaultMonth={props.date}
+            weekStartsOn={WEEK_STARTS_ON}
+            onSelect={(d) => {
+              if (!d) return;
+              props.onDateChange(d);
+              setOpen(false);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * The toolbar of every calendar, always in this order: the dates, what narrows them (search, Filter,
+ * `options`), then what is shown and how (`showing`, `modes`) and New session (`action`).
+ * One row where it fits, else the dates and the view on the first and the rest on the second; on a
+ * tablet the dates, search and Filter come first. It goes by its own width (a container query), so a
+ * profile or an open sidebar counts too. On a phone: dates; search and Filter, with `options` folded;
+ * then the view and New session, in thumb reach.
+ */
+export function CalendarToolbar(props: {
+  nav?: CalendarNav;
   search: string;
   onSearchChange: (s: string) => void;
   searchPlaceholder: string;
   searchRef?: RefObject<HTMLInputElement | null>;
-  children?: ReactNode;
+  filter?: ReactNode;
+  options?: ReactNode;
+  showing?: ReactNode;
+  modes?: ReactNode;
+  action?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const { nav, options, showing, modes, action } = props;
+  // A phone's last row has room for one of the two beside New session.
+  const phone = usePhone();
+  const foldShowing = phone && !!nav && !!modes;
+  const folded = foldShowing ? showing : null;
+  // One row from the width its controls need: with `options` they take more.
+  // Too narrow for the dates and the view together (a tablet): the search and Filter go beside the
+  // dates, the search giving way, so ticking a filter never moves the row; the rest goes below.
+  const [narrowOrder, viewOrder] = options ? ['@[94rem]:order-2 @[94rem]:w-auto', '@[94rem]:order-3'] : ['@[84rem]:order-2 @[84rem]:w-auto', '@[84rem]:order-3'];
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex w-full min-w-0 items-center gap-1 md:contents">
-        <Button variant="outline" size="sm" className="h-8 shrink-0 max-md:order-1" onClick={props.onToday} title="Today (T)">
-          Today
-        </Button>
-        <div className="contents md:flex md:items-center">
-          <Button variant="ghost" size="icon" className="size-8 shrink-0 max-md:order-2" onClick={props.onPrev} aria-label={`Previous ${props.stepLabel}`} title={`Previous ${props.stepLabel} (←)`}>
-            <ChevronLeft />
-          </Button>
-          <Button variant="ghost" size="icon" className="size-8 shrink-0 max-md:order-4" onClick={props.onNext} aria-label={`Next ${props.stepLabel}`} title={`Next ${props.stepLabel} (→)`}>
-            <ChevronRight />
-          </Button>
+    <div className="@container">
+      <div className="flex flex-wrap items-center gap-2">
+        {nav && <DateNav {...nav} />}
+        <div className={cn('flex min-w-0 flex-wrap items-center gap-2 max-md:contents md:@max-[60rem]:contents', nav ? cn('order-3 w-full', narrowOrder) : 'order-1')}>
+          <div className="relative max-md:order-2 max-md:min-w-0 max-md:flex-1 max-md:basis-24 md:w-56 md:@max-[60rem]:order-2 md:@max-[60rem]:min-w-0 md:@max-[60rem]:flex-1 md:@max-[60rem]:basis-24">
+            <Label htmlFor="calendar-search" className="sr-only">
+              {props.searchPlaceholder}
+            </Label>
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              ref={props.searchRef}
+              id="calendar-search"
+              type="search"
+              placeholder={phone ? 'Search' : `${props.searchPlaceholder} (/)`}
+              className="h-8 pl-8 text-xs"
+              value={props.search}
+              onChange={(e) => props.onSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') e.currentTarget.blur();
+              }}
+              autoComplete="off"
+            />
+          </div>
+          {props.filter}
+          {(options || folded) && (
+            <PhoneMore label="Options" className="gap-x-4 max-md:order-5 md:@max-[60rem]:order-3 md:@max-[60rem]:flex md:@max-[60rem]:items-center md:@max-[60rem]:gap-x-3" buttonClassName="max-md:order-4">
+              {folded}
+              {options}
+            </PhoneMore>
+          )}
         </div>
-        <Popover open={open} onOpenChange={setOpen}>
+        <div className={cn('order-2 ml-auto flex items-center gap-2 max-md:order-6 max-md:ml-0 max-md:w-full max-md:justify-between md:@max-[60rem]:order-4', viewOrder)}>
+          {!foldShowing && showing}
+          {modes}
+          {action}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Day / Week / … switch, the same on every calendar. */
+export function CalendarModes<M extends string>({ modes, value, onChange }: { modes: readonly { id: M; label: string; key: string }[]; value: M; onChange: (m: M) => void }) {
+  return (
+    <div role="group" aria-label="Calendar view" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+      {modes.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          aria-pressed={value === m.id}
+          title={`${m.label} (${m.key})`}
+          onClick={() => onChange(m.id)}
+          className="h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm max-md:px-2 pointer-coarse:h-9"
+        >
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** An on/off choice in the toolbar, with its ⓘ. */
+export function ToolbarSwitch({ label, help, checked, onChange }: { label: string; help: HelpEntry; checked: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <Switch id={id} size="sm" checked={checked} onCheckedChange={onChange} />
+      <HelpTarget help={help}>
+        <Label htmlFor={id} className="cursor-pointer text-xs font-normal">
+          {label}
+        </Label>
+      </HelpTarget>
+    </div>
+  );
+}
+
+/** How the lists in the Key are laid out: one under the other. */
+export const KEY_LIST = 'flex-col items-start gap-y-2';
+
+/**
+ * The line under the toolbar: the totals on the left, the colours and the Key on the right. `marks`
+ * (the outlines, symbols and shading) are explained in the Key; a phone has the colours there too.
+ */
+export function CalendarStatus({ summary, disciplines, only, draft, marks }: { /** Undefined while loading. */ summary?: ReactNode; disciplines: CalendarResponse['disciplines']; only?: readonly CalendarSession[]; draft?: boolean; marks?: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-x-4 gap-y-1 max-md:items-center">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums md:min-h-6" aria-live="polite">
+        {summary ?? <Skeleton className="h-3.5 w-44" />}
+      </div>
+      <div className="flex shrink-0 items-center gap-3">
+        <DisciplineLegend part="colours" disciplines={disciplines} only={only} className="max-md:hidden" />
+        <Popover>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-8 min-w-0 gap-1 px-2 text-base font-semibold max-md:order-3 max-md:flex-1 max-md:justify-center max-md:px-1 max-md:text-sm" aria-label={`${props.heading}. Pick a date`}>
-              <span className="truncate">{props.heading}</span>
-              <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Button variant="ghost" size="sm" className="h-6 gap-1.5 px-2 text-xs font-normal text-muted-foreground max-md:h-8 max-md:border">
+              <Info className="size-3.5" aria-hidden="true" />
+              Key
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <Calendar
-              mode="single"
-              selected={props.date}
-              defaultMonth={props.date}
-              weekStartsOn={WEEK_STARTS_ON}
-              onSelect={(d) => {
-                if (!d) return;
-                props.onDateChange(d);
-                setOpen(false);
-              }}
-            />
+          <PopoverContent align="end" className="max-h-[70dvh] w-64 space-y-3 overflow-y-auto" onOpenAutoFocus={(e) => e.preventDefault()}>
+            <section className="space-y-2">
+              <h2 className="text-xs font-semibold">Colours</h2>
+              <DisciplineLegend part="colours" disciplines={disciplines} only={only} className={KEY_LIST} />
+            </section>
+            <section className="space-y-2">
+              <h2 className="text-xs font-semibold">Marks</h2>
+              <DisciplineLegend part="marks" disciplines={disciplines} only={only} draft={draft} className={KEY_LIST} />
+              {marks}
+            </section>
           </PopoverContent>
         </Popover>
       </div>
-      <div className="relative w-full md:w-56">
-        <Label htmlFor="calendar-search" className="sr-only">
-          {props.searchPlaceholder}
-        </Label>
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input
-          ref={props.searchRef}
-          id="calendar-search"
-          type="search"
-          placeholder={`${props.searchPlaceholder} (/)`}
-          className="h-8 pl-8 text-xs"
-          value={props.search}
-          onChange={(e) => props.onSearchChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') e.currentTarget.blur();
-          }}
-          autoComplete="off"
-        />
-      </div>
-      <div className={cn('ml-auto flex flex-wrap items-center gap-2 max-md:ml-0 max-md:w-full')}>{props.children}</div>
     </div>
   );
 }

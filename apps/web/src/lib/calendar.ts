@@ -52,6 +52,12 @@ export function sessionsByDay(sessions: CalendarSession[]): Map<string, Calendar
 /** Sessions that count in totals: not cancelled ones, the old place of one being moved, or ones marked as their therapist's time off (whoever has them instead counts). */
 export const counted = <T extends { timeOff?: unknown; unsaved?: 'new' | 'was'; status: { kind: string } | null }>(sessions: readonly T[]): T[] => sessions.filter((s) => !s.timeOff && s.unsaved !== 'was' && s.status?.kind !== 'cancelled');
 
+/** " · 2 cancelled" for a line of totals: the cancelled sessions on screen, which the totals leave out. */
+export const cancelledNote = (sessions: readonly { status: { kind: string } | null }[]): string => {
+  const n = sessions.filter((s) => s.status?.kind === 'cancelled').length;
+  return n > 0 ? ` · ${n} cancelled` : '';
+};
+
 /** End of a session; a running timer (no end) counts as 30 minutes for layout. */
 export const sessionEnd = (s: CalendarSession) => (s.endAt ? new Date(s.endAt) : new Date(new Date(s.startAt).getTime() + 30 * 60_000));
 
@@ -99,13 +105,14 @@ export interface CalendarKeyHandlers {
   onPrev?: () => void;
   onNext?: () => void;
   onFocusSearch?: () => void;
+  onOpenFilter?: () => void;
   /** Letter → handler, e.g. { d: dayView, w: weekView }. Lower-case keys. */
   views?: Record<string, () => void>;
 }
 
 /**
  * Page shortcuts for the calendar screens (registered in lib/shortcuts.ts under "Calendar"):
- * T today, ← / → previous / next, / search, and the page's view letters. D / W / M / A that the
+ * T today, ← / → previous / next, / search, F filter, and the page's view letters. D / W / M / A that the
  * page doesn't handle open the Schedule in that view.
  * Ignored while typing in a field or while a dialog, menu or sheet is open.
  */
@@ -126,6 +133,7 @@ export function useCalendarKeys(h: CalendarKeyHandlers, enabled = true) {
       else if (k === 'ArrowLeft') run(h.onPrev);
       else if (k === 'ArrowRight') run(h.onNext);
       else if (k === '/') run(h.onFocusSearch);
+      else if (k === 'f' && !e.shiftKey) run(h.onOpenFilter);
       else if (!e.shiftKey && h.views?.[k]) run(h.views[k]);
       else if (!e.shiftKey && k in SCHEDULE_VIEW_LETTERS) {
         // A view this page doesn't have (e.g. M on Staff view): open the Schedule in that view.
