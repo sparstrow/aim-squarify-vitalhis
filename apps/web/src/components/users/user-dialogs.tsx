@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Loader2, Mail, Plus } from 'lucide-react';
+import { KeyRound, Loader2, Mail, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { PERMISSION_INFO, type Role, type UserAccount, type UserCreate, type UserLinkResult, type UserUpdate } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
@@ -46,12 +46,13 @@ function LinkView({ result, onClose }: { result: UserLinkResult; onClose: () => 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Share the set-up link</DialogTitle>
+        <DialogTitle>{result.reset ? 'Share the password reset link' : 'Share the set-up link'}</DialogTitle>
         <DialogDescription>
-          The link for {result.user.name} couldn’t be emailed. Copy it and send it to them yourself. They choose their own password with it.
+          The link for {result.user.name} couldn’t be emailed. Copy it and send it to them yourself.{' '}
+          {result.reset ? 'They choose a new password with it. Their current one works until then.' : 'They choose their own password with it.'}
         </DialogDescription>
       </DialogHeader>
-      <ShareLink link={result.link} />
+      {result.link && <ShareLink link={result.link} reset={result.reset} />}
       <DialogFooter>
         <Button onClick={onClose}>Done</Button>
       </DialogFooter>
@@ -157,13 +158,16 @@ const CONFIRM = {
 
 function statusText(user: UserAccount): string {
   if (user.status === 'off') return 'This account is turned off.';
-  if (user.status === 'active') return user.lastLoginAt ? `Last signed in ${formatRelative(user.lastLoginAt)}.` : 'Hasn’t signed in yet.';
+  if (user.status === 'active') {
+    const seen = user.lastLoginAt ? `Last signed in ${formatRelative(user.lastLoginAt)}.` : 'Hasn’t signed in yet.';
+    return user.linkExpiresAt ? `${seen} A password reset link is open until ${formatDate(user.linkExpiresAt)}.` : seen;
+  }
   return user.linkExpiresAt
     ? `Hasn’t chosen a password yet. Their link works until ${formatDate(user.linkExpiresAt)}.`
     : 'Hasn’t chosen a password, and their link has expired. Send a new one.';
 }
 
-/** Change a user's name or role, send a new set-up link, turn the account off / on, or remove an unused one. */
+/** Change a user's name or role, send a new set-up or password reset link, turn the account off / on, or remove an unused one. */
 export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () => void }) {
   const refresh = useRefresh();
   const me = useSession().data?.user;
@@ -193,7 +197,7 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
   const newLink = useMutation({
     mutationFn: () => api<UserLinkResult>(`/users/${user.id}/link`, { method: 'POST' }),
     onSuccess: (res) => {
-      if (res.emailSent) done(`A new set-up link was sent to ${res.user.email}`);
+      if (res.emailSent) done(res.reset ? `A password reset link was sent to ${res.user.email}` : `A new set-up link was sent to ${res.user.email}`);
       else void refresh();
     },
   });
@@ -280,9 +284,18 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
                 </>
               )}
               {user.status === 'active' && (
-                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setConfirm('off')}>
-                  Turn off account
-                </Button>
+                <>
+                  <span className="inline-flex items-center gap-1">
+                    <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => newLink.mutate()}>
+                      {newLink.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
+                      Password reset link
+                    </Button>
+                    <HelpTarget help={USERS_HELP.reset}>{null}</HelpTarget>
+                  </span>
+                  <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setConfirm('off')}>
+                    Turn off account
+                  </Button>
+                </>
               )}
               {user.status === 'off' && (
                 <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => update.mutate({ isActive: true })}>

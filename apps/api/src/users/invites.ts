@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { can, canAssignRole, canManageAccount, INVITE_TTL_DAYS, type Role } from '@vitalhis/shared';
+import { can, canAssignRole, canManageAccount, INVITE_TTL_DAYS, PASSWORD_RESET_TTL_HOURS, type Role } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db, DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -53,19 +53,36 @@ function inviteEmail(link: string) {
   return { subject: 'Your VitalHIS invite', text, html };
 }
 
+/** The password reset email: a link only, no names or PHI. */
+function resetEmail(link: string) {
+  const expires = `The link works once and expires in ${PASSWORD_RESET_TTL_HOURS} hours.`;
+  const ignore = `If you didn't ask for this, you can ignore it: your current password keeps working.`;
+  const text = ['A password reset link was made for your VitalHIS account.', '', 'Open this link to choose a new password:', link, '', `${expires} ${ignore}`].join('\n');
+  const html = `<p>A password reset link was made for your VitalHIS account.</p>
+<p><a href="${escapeHtml(link)}">Choose a new password</a></p>
+<p>${expires} ${ignore}</p>`;
+  return { subject: 'Reset your VitalHIS password', text, html };
+}
+
+/** Stop an account's open password reset link: its password, role or access changed since it was made. */
+export const revokeResetLinks = (tx: DbClient, userId: string) =>
+  tx.query(`UPDATE user_invites SET revoked_at = now() WHERE user_id = $1 AND purpose = 'reset' AND accepted_at IS NULL AND revoked_at IS NULL`, [userId]);
+
 /**
  * Make a one-time link for a staff member (accepting makes their account) or for an account (accepting
- * sets its password), cancel the open one it replaces, and email it. Only the token's hash is stored.
+ * sets its password, or with `reset` replaces it), cancel the open one it replaces, and email it. Only
+ * the token's hash is stored.
  */
 export async function issueInvite(
   tx: DbClient,
   deps: { config: Config; mailer: Mailer | null; req: FastifyRequest },
-  target: { staffId: string } | { userId: string },
+  target: { staffId: string } | { userId: string; reset?: boolean },
   to: { email: string; role: Role },
 ): Promise<{ inviteId: string; link: string; emailSent: boolean; replaced: boolean }> {
   const { config, mailer, req } = deps;
   const staffId = 'staffId' in target ? target.staffId : null;
   const userId = 'userId' in target ? target.userId : null;
+  const reset = 'userId' in target && !!target.reset;
   const token = randomBytes(32).toString('base64url');
   const link = `${config.appUrl}/accept-invite#token=${token}`;
 
@@ -74,19 +91,19 @@ export async function issueInvite(
     [staffId, userId],
   );
   const { rows } = await tx.query<{ id: string }>(
-    `INSERT INTO user_invites (staff_id, user_id, email, role, token_hash, invited_by, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(days => $7)) RETURNING id`,
-    [staffId, userId, to.email, to.role, hashToken(token), req.auth!.user.id, INVITE_TTL_DAYS],
+    `INSERT INTO user_invites (staff_id, user_id, email, role, token_hash, invited_by, expires_at, purpose)
+     VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7), $8) RETURNING id`,
+    [staffId, userId, to.email, to.role, hashToken(token), req.auth!.user.id, reset ? PASSWORD_RESET_TTL_HOURS : INVITE_TTL_DAYS * 24, reset ? 'reset' : 'setup'],
   );
 
   let emailSent = false;
   if (mailer) {
     try {
-      await mailer.send({ to: to.email, ...inviteEmail(link) });
+      await mailer.send({ to: to.email, ...(reset ? resetEmail(link) : inviteEmail(link)) });
       emailSent = true;
     } catch (err) {
       // The error type only: messages can echo the address.
-      req.log.warn({ err: { type: (err as Error).name } }, 'invite email could not be sent');
+      req.log.warn({ err: { type: (err as Error).name } }, 'account link email could not be sent');
     }
   }
   return { inviteId: rows[0]!.id, link, emailSent, replaced: (replaced ?? 0) > 0 };
@@ -101,6 +118,8 @@ export async function changeAccount(
   extra: Record<string, string> = {},
 ) {
   const ctx = { ...auditContext(req), outcome: 'success' as const, entityType: 'user', entityId: account.id };
+  // Whoever made a reset link was allowed to for the account as it was then.
+  if ((change.role && change.role !== account.role) || change.isActive === false) await revokeResetLinks(tx, account.id);
   if (change.role && change.role !== account.role) {
     await tx.query(`UPDATE users SET role = $2 WHERE id = $1`, [account.id, change.role]);
     await writeAudit(tx, { ...ctx, action: 'user.role_changed', metadata: { from: account.role, to: change.role, ...extra } });

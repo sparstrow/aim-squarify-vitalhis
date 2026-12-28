@@ -27,11 +27,10 @@ function takeToken(): string | null {
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** Public page: set up the account an owner or admin invited you to. Signs you in when done. */
+/** Public page for a one-time link: set up the account you were invited to, or choose a new password. Signs you in when done. */
 export function AcceptInvitePage() {
-  useTabTitle('Set up your account');
   const [token, setToken] = useState(takeToken);
-  // Another invite link opened in this tab while the page is open.
+  // Another link opened in this tab while the page is open.
   useEffect(() => {
     const onHash = () => {
       const next = takeToken();
@@ -59,6 +58,11 @@ export function AcceptInvitePage() {
     staleTime: Infinity,
     gcTime: 0,
   });
+
+  // A password reset link: the account exists, so only the password is asked for.
+  const reset = preview.data?.reset === true;
+  const title = !preview.data ? 'Your account link' : reset ? 'Choose a new password' : 'Set up your account';
+  useTabTitle(title);
 
   const accept = useMutation({
     mutationFn: () => api<SessionResponse>('/invites/accept', { method: 'POST', body: { token, name: (name ?? preview.data?.name ?? '').trim(), password } }),
@@ -90,8 +94,8 @@ export function AcceptInvitePage() {
       return (
         <CardContent className="flex flex-col items-center gap-3 py-6 text-center max-md:px-4">
           <MailX className="size-8 text-muted-foreground" aria-hidden="true" />
-          <p className="text-sm font-medium">This invite link can’t be used</p>
-          <p className="text-sm text-muted-foreground">It has expired, was already used, or was replaced by a newer invite. Ask the clinic for a new one.</p>
+          <p className="text-sm font-medium">This link can’t be used</p>
+          <p className="text-sm text-muted-foreground">It has expired, was already used, or was replaced by a newer one. Ask the clinic for a new one.</p>
           <Button variant="outline" size="sm" onClick={() => void navigate({ to: '/login' })}>
             Go to sign in
           </Button>
@@ -113,7 +117,7 @@ export function AcceptInvitePage() {
     }
     if (!preview.data) {
       return (
-        <CardContent className="space-y-4 max-md:px-4" aria-busy="true" aria-label="Loading invite">
+        <CardContent className="space-y-4 max-md:px-4" aria-busy="true" aria-label="Loading your link">
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
@@ -133,12 +137,14 @@ export function AcceptInvitePage() {
             <Label htmlFor="invite-email">Email</Label>
             <Input id="invite-email" type="email" autoComplete="username" value={preview.data.email} readOnly className="bg-muted/50" />
           </div>
+          {!reset && (
+            <div className="space-y-2">
+              <Label htmlFor="invite-name">Your name</Label>
+              <Input id="invite-name" autoComplete="name" required maxLength={200} value={shownName} onChange={(e) => setName(e.target.value)} />
+            </div>
+          )}
           <div className="space-y-2">
-            <Label htmlFor="invite-name">Your name</Label>
-            <Input id="invite-name" autoComplete="name" required maxLength={200} value={shownName} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="invite-password">Password</Label>
+            <Label htmlFor="invite-password">{reset ? 'New password' : 'Password'}</Label>
             <Input
               id="invite-password"
               type="password"
@@ -155,7 +161,7 @@ export function AcceptInvitePage() {
             </p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="invite-confirm">Confirm password</Label>
+            <Label htmlFor="invite-confirm">{reset ? 'Confirm new password' : 'Confirm password'}</Label>
             <Input
               id="invite-confirm"
               type="password"
@@ -174,7 +180,7 @@ export function AcceptInvitePage() {
           </div>
           <Button type="submit" className="w-full" disabled={!canSubmit}>
             {accept.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {accept.isPending ? 'Setting up…' : 'Create account'}
+            {accept.isPending ? (reset ? 'Saving…' : 'Setting up…') : reset ? 'Save new password' : 'Create account'}
           </Button>
           <p className="text-center text-xs text-muted-foreground">This link expires on {fmtDate.format(new Date(preview.data.expiresAt))}.</p>
         </form>
@@ -191,8 +197,12 @@ export function AcceptInvitePage() {
         </div>
         <Card>
           <CardHeader className="max-md:px-4">
-            <CardTitle className="text-xl">Set up your account</CardTitle>
-            <CardDescription>You’ve been invited to the clinic’s VitalHIS. Choose a password to finish.</CardDescription>
+            <CardTitle className="text-xl">{title}</CardTitle>
+            {preview.data && (
+              <CardDescription>
+                {reset ? 'You’ll be signed in, and signed out everywhere else.' : 'You’ve been invited to the clinic’s VitalHIS. Choose a password to finish.'}
+              </CardDescription>
+            )}
           </CardHeader>
           {body()}
         </Card>

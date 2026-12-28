@@ -19,7 +19,7 @@ export const userAccountSchema = z.object({
   lastLoginAt: z.string().nullable(),
   /** Staff members connected to this account (on the Staff page). */
   staff: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
-  /** When the open set-up link stops working; null when there is none. Only while waiting. */
+  /** When the open set-up link (waiting) or password reset link stops working; null when there is none. */
   linkExpiresAt: z.string().nullable(),
 });
 export type UserAccount = z.infer<typeof userAccountSchema>;
@@ -44,8 +44,13 @@ export const userLinkResultSchema = z.object({
   user: userAccountSchema,
   /** False when email isn't set up on the server or sending failed: share `link` by hand then. */
   emailSent: z.boolean(),
-  /** The set-up link (secret: anyone with it can choose the password). */
-  link: z.string(),
+  /**
+   * The set-up or password reset link (secret: anyone with it can choose the password).
+   * Null for a reset link that was emailed: only the account's owner gets that one.
+   */
+  link: z.string().nullable(),
+  /** True for a password reset link: the account already has a password. */
+  reset: z.boolean(),
 });
 export type UserLinkResult = z.infer<typeof userLinkResultSchema>;
 

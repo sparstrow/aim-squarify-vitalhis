@@ -32,7 +32,7 @@ import { sessionBody } from './auth.ts';
 
 const idParams = z.object({ id: z.string().uuid() });
 const staffNotFound = () => new HttpError(404, 'not_found', 'This staff member no longer exists. Reload the list.');
-const inviteInvalid = () => new HttpError(404, 'invite_invalid', 'This invite link has expired or was already used. Ask the clinic for a new one.');
+const inviteInvalid = () => new HttpError(404, 'invite_invalid', 'This link has expired or was already used. Ask the clinic for a new one.');
 
 interface AccessRow {
   staff_id: string;
@@ -183,15 +183,16 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
     return loadAccess(db, id, ws);
   });
 
-  // ─── Public: the invite link page. Rate limited; the token is in the body, never the URL. ───
+  // ─── Public: the one-time link page (invite, set-up, password reset). Rate limited; the token is in the body, never the URL. ───
 
   const limit = { config: { rateLimit: { max: config.lockout.ratePerMinute * 2, timeWindow: '1 minute' } } };
 
   async function openInvite(tx: DbClient, req: FastifyRequest, token: string, lock: boolean) {
-    // A staff invite (no account yet), or the set-up link of an account that has no password yet.
-    const { rows } = await tx.query<{ id: string; staff_id: string | null; target_user_id: string | null; email: string; role: Role; name: string; expires_at: Date; used: boolean }>(
+    // A staff invite (no account yet), the set-up link of an account that has no password yet, or a password reset link.
+    const { rows } = await tx.query<{ id: string; staff_id: string | null; target_user_id: string | null; email: string; role: Role; name: string; expires_at: Date; reset: boolean; used: boolean }>(
       `SELECT i.id, i.staff_id, i.user_id AS target_user_id, i.email, COALESCE(u.role, i.role) AS role, COALESCE(u.name, s.name) AS name, i.expires_at,
-              (s.user_id IS NOT NULL OR u.password_hash IS NOT NULL) AS used
+              i.purpose = 'reset' AS reset,
+              (s.user_id IS NOT NULL OR (i.purpose = 'setup' AND u.password_hash IS NOT NULL)) AS used
          FROM user_invites i
          LEFT JOIN staff s ON s.id = i.staff_id AND s.deleted_at IS NULL
          LEFT JOIN users u ON u.id = i.user_id AND u.deleted_at IS NULL AND u.is_active
@@ -216,19 +217,24 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
   app.post('/api/invites/inspect', limit, async (req) => {
     const { token } = inviteTokenSchema.parse(req.body);
     const inv = await openInvite(db, req, token, false);
-    const body: InvitePreview = { email: inv.email, name: inv.name, expiresAt: inv.expires_at.toISOString() };
+    const body: InvitePreview = { email: inv.email, name: inv.name, expiresAt: inv.expires_at.toISOString(), reset: inv.reset };
     return body;
   });
 
-  /** Create the account and link it to the staff member, or set the password of one made on the Users page; then sign in. */
+  /**
+   * Create the account and link it to the staff member, set the password of one made on the Users page,
+   * or replace a password with a reset link; then sign in.
+   */
   app.post('/api/invites/accept', limit, async (req, reply) => {
-    const { token, name, password } = inviteAcceptSchema.parse(req.body);
+    const { token, name: typedName, password } = inviteAcceptSchema.parse(req.body);
     const passwordHash = await hashPassword(password);
     if (req.auth) await revokeSession(db, req.auth.tokenHash);
 
     const { user, sessionToken } = await withTransaction(db, async (tx) => {
       const inv = await openInvite(tx, req, token, true);
       const who = { ...auditContext(req), actorEmail: inv.email, outcome: 'success' as const };
+      // A reset changes the password only.
+      const name = inv.reset ? inv.name : typedName;
       let userId: string;
       if (inv.staff_id) {
         const { rowCount: taken } = await tx.query(`SELECT 1 FROM users WHERE email = $1 AND deleted_at IS NULL`, [inv.email]);
@@ -248,6 +254,17 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
           entityId: inv.staff_id,
           metadata: { changed: ['user'], userId, previousUserId: null, via: 'invite' },
         });
+      } else if (inv.reset) {
+        userId = inv.target_user_id!;
+        const { rowCount } = await tx.query(
+          `UPDATE users SET password_hash = $2, failed_login_count = 0, locked_until = NULL, last_login_at = now()
+            WHERE id = $1 AND deleted_at IS NULL AND is_active`,
+          [userId, passwordHash],
+        );
+        if (!rowCount) throw inviteInvalid();
+        // Anyone signed in with the old password is signed out.
+        const { rowCount: revoked } = await tx.query(`UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [userId]);
+        await writeAudit(tx, { ...who, actorUserId: userId, action: 'user.password_reset', entityType: 'user', entityId: userId, metadata: { inviteId: inv.id, sessionsRevoked: revoked ?? 0 } });
       } else {
         userId = inv.target_user_id!;
         // Checked again here: it may have been turned off or removed since the link was opened.
@@ -259,16 +276,18 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
         if (!rowCount) throw inviteInvalid();
       }
       await tx.query(`UPDATE user_invites SET accepted_at = now(), accepted_user_id = $2 WHERE id = $1`, [inv.id, userId]);
-      await writeAudit(tx, {
-        ...who,
-        actorUserId: userId,
-        action: 'invite.accepted',
-        entityType: inv.staff_id ? 'staff' : 'user',
-        entityId: inv.staff_id ?? userId,
-        metadata: { inviteId: inv.id },
-      });
+      if (!inv.reset) {
+        await writeAudit(tx, {
+          ...who,
+          actorUserId: userId,
+          action: 'invite.accepted',
+          entityType: inv.staff_id ? 'staff' : 'user',
+          entityId: inv.staff_id ?? userId,
+          metadata: { inviteId: inv.id },
+        });
+      }
       const t = await createSession(tx, config, userId, { ip: req.ip, userAgent: req.headers['user-agent'] ?? null });
-      await writeAudit(tx, { ...who, actorUserId: userId, action: 'auth.login.succeeded', metadata: { via: 'invite' } });
+      await writeAudit(tx, { ...who, actorUserId: userId, action: 'auth.login.succeeded', metadata: { via: inv.reset ? 'password_reset' : 'invite' } });
       return { user: { id: userId, email: inv.email, name, role: inv.role, permissions: await loadPermissions(tx, inv.role) }, sessionToken: t };
     });
 
