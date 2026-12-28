@@ -72,7 +72,7 @@ describe('client goals (agreed schedule)', () => {
       noticeBeforeChange: false,
       clientStartDate: null,
       assistant: { serviceIds: [], preferred: [], providerStaffIds: [] },
-      serviceLocations: { enabled: false, services: [], options: expect.any(Array) },
+      serviceLocations: { services: [], suggested: [], options: expect.any(Array) },
       clientId: client,
       projectId: 'p1',
       standing: [],
@@ -82,7 +82,7 @@ describe('client goals (agreed schedule)', () => {
       genderBlockedStaffIds: [],
       availability: [],
       serviceStaff: [],
-      missing: { therapistServiceIds: expect.toSatisfy((x: string[]) => x.length === 2 && x.includes(ot) && x.includes(speech)), locationStandingIds: [], roomStandingIds: [] },
+      missing: { therapistServiceIds: expect.toSatisfy((x: string[]) => x.length === 2 && x.includes(ot) && x.includes(speech)), locationServiceIds: expect.toSatisfy((x: string[]) => x.length === 2 && x.includes(ot) && x.includes(speech)), locationStandingIds: [], roomStandingIds: [] },
       services: [
         { id: ot, name: 'OT - Clinic' },
         { id: speech, name: 'Speech Therapy' },

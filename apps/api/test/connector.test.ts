@@ -530,6 +530,28 @@ describe('services a client takes', () => {
     expect((await use('get_client', { clientId })).services).toMatchObject([{ serviceId: service, onHold: false, pauses: [{ from: dayAt(30), firstDayBack: dayAt(42) }] }]);
   });
 
+  it('sets where they have it, which fills in their sessions, and holds back while sessions are somewhere else', async () => {
+    await t.db.query(`UPDATE client_services SET location_id = NULL, no_fixed_location = false`);
+    const { locations } = (await use('list_locations', {})) as { locations: { location: string }[] };
+    const [here, there] = locations.map((l) => l.location);
+    expect((await change('location')).error).toMatch(/Send the location/);
+    expect((await change('location', { location: 'Nowhere' })).error).toMatch(/list_locations/);
+    const elsewhere = await change('location', { location: there });
+    expect(elsewhere).toMatchObject({ saved: false, heldBack: true, warnings: ['Booked sessions of this service somewhere else: 1'] });
+    expect(await change('location', { location: null })).toEqual({ saved: true, serviceId: service, location: null });
+    await use('change_session', { sessionId: await sessionId('e1'), location: here });
+    expect(await change('location', { location: here })).toEqual({ saved: true, serviceId: service, location: here });
+
+    // Left out: filled in. Another one: a warning first.
+    const row = { clientId, serviceId: service, staffId, weekday: 2, start: '08:00', minutes: 60, startsOn: dayAt(1) };
+    expect(await use('add_standing_session', row)).toMatchObject({ location: here });
+    const task = ((await use('get_booking_options', { clientId })).services as { serviceId: string; name: string; usualLocation?: string | null }[]).find((s) => s.name === 'Speech Therapy - Clinic')!;
+    expect(task.usualLocation).toBe(here);
+    const booking = { clientId, staffId, serviceId: task.serviceId, sessions: [{ date: dayAt(15), start: '10:00', end: '11:00' }] };
+    expect((await use('add_sessions', { ...booking, location: there })).warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^This client usually has this service at/)]));
+    await t.db.query(`UPDATE client_services SET location_id = NULL, no_fixed_location = false`);
+  });
+
   it('removes one added by mistake and adds it again', async () => {
     await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
     await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(0) });

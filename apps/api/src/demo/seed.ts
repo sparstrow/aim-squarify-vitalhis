@@ -593,6 +593,11 @@ const skillsId = await one(
   [demoGroupsId, svc['Group Program'], groupStart, staff['Sam Okafor']!.id, ownerId],
 );
 await addClientService('FW', 'Social Skills Group');
+// Where each client has each service: where their recurring sessions are. Daniel's isn't picked yet, so the app suggests one.
+await q(`UPDATE client_services cs SET location_id = x.location_id, no_fixed_location = x.location_id IS NULL
+           FROM (SELECT ss.client_id, ss.service_id, min(l.id::text)::uuid AS location_id
+                   FROM standing_sessions ss LEFT JOIN locations l ON l.clockify_value = ss.location GROUP BY 1, 2) x
+          WHERE cs.client_id = x.client_id AND cs.service_id = x.service_id AND cs.client_id <> $1 RETURNING cs.client_id AS id`, [C('DB').id]);
 for (const [c, billing] of [['DB', 'prepaid'], ['JW', 'prepaid'], ['FW', 'session']] as const) {
   await q(`INSERT INTO program_clients (program_id, client_id, billing, staff_id, service_id, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`, [
     skillsId, C(c).id, billing, billing === 'session' ? staff['Group Programs']!.id : null, billing === 'session' ? svc['Social Skills Group'] : null, ownerId,

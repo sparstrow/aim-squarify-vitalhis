@@ -1,8 +1,8 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { Loader2, Lock, MapPin, MessageSquare, Pencil, Plus, Stethoscope, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Loader2, Lock, MessageSquare, Pencil, Plus, Stethoscope, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { PREFERRED_NOTE_MAX, isAssistantService, type AgreedSchedule, type ClientDetail, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
+import { PREFERRED_NOTE_MAX, isAssistantService, sessionSetting, type AgreedSchedule, type AppointmentBulkResult, type ClientDetail, type ServiceLocationPlans, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,8 +48,8 @@ const keepDetail = (qc: QueryClient, next: ClientDetail) => {
 };
 
 /**
- * The services a client takes: a row each with, for someone who can plan schedules, its location (when
- * "different locations per service" is on), its therapists and whether it needs a therapist assistant.
+ * The services a client takes: a row each with, for someone who can plan schedules, its location (what
+ * fills in the location of their sessions), its therapists and whether it needs a therapist assistant.
  * The rows are for reading; adding one and changing one each open a pop-up that saves by itself.
  */
 export function ClientServicesSection({ c }: { c: ClientDetail }) {
@@ -59,7 +59,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
   const queryClient = useQueryClient();
   const ids = useId();
   const schedule = useAgreedScheduleQuery(canPlan ? c.id : null).data;
-  const [dialog, setDialog] = useState<{ service: ServiceName | null } | 'locations' | null>(null);
+  const [dialog, setDialog] = useState<{ service: ServiceName | null; suggested?: string } | null>(null);
 
   const remove = useMutation({
     mutationFn: (serviceId: string) =>
@@ -82,23 +82,9 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
     },
     onError: (err) => toast.error(err.message),
   });
-  const locationsOff = useMutation({
-    mutationFn: () => api<AgreedSchedule>(`/clients/${c.id}/service-locations`, { method: 'PUT', body: { enabled: false, locations: [] } }),
-    onSuccess: (next) => {
-      saveAgreedSchedule(queryClient, c.id, next);
-      void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
-      toast.success('Different locations switched off');
-    },
-    onError: (err) => toast.error(err.message),
-  });
-
   const placed = schedule?.serviceLocations;
-  const showLocation = !!placed?.enabled;
-  const cols = !schedule ? 'minmax(0,1fr) auto' : `minmax(0,1.3fr) ${showLocation ? 'minmax(0,1fr) ' : ''}minmax(0,1.6fr) 6rem 4.5rem`;
-  const locationName = (serviceId: string) => {
-    const at = placed?.services.find((s) => s.serviceId === serviceId)?.locationId;
-    return placed?.options.find((o) => o.id === at)?.name ?? null;
-  };
+  const cols = !schedule ? 'minmax(0,1fr) auto' : 'minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.6fr) 6rem 4.5rem';
+  const placeName = (id: string | null | undefined) => placed?.options.find((o) => o.id === id)?.name;
 
   return (
     <section className="@container space-y-3" aria-labelledby={`${ids}-title`}>
@@ -132,7 +118,9 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
           {schedule && (
             <div className="hidden items-center gap-4 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground @2xl:grid @2xl:[grid-template-columns:var(--cols)]">
               <span>Service</span>
-              {showLocation && <span>Location</span>}
+              <span>
+                <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Location</HelpTarget>
+              </span>
               <span>
                 <HelpTarget help={SCHEDULE_HELP.preferredStaff}>Therapists</HelpTarget>
               </span>
@@ -150,6 +138,9 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
               const noTherapist = !!schedule?.missing.therapistServiceIds.includes(s.id);
               const only = team.some((r) => r.keep);
               const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
+              const answer = placed?.services.find((x) => x.serviceId === s.id);
+              const suggested = placed?.suggested.find((x) => x.serviceId === s.id)?.locationId;
+              const noLocation = !!schedule?.missing.locationServiceIds.includes(s.id);
               const removing = remove.isPending && remove.variables === s.id;
               return (
                 <li
@@ -174,9 +165,14 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                     )}
                     {!plain && <ServiceHoldLine c={c} s={s} canEdit={canEdit} />}
                   </div>
-                  {schedule && showLocation && (
-                    <div className={cn('min-w-0 truncate', (plain || !locationName(s.id)) && 'text-muted-foreground')}>
-                      {plain ? 'Where the session is' : (locationName(s.id) ?? 'No fixed location')}
+                  {schedule && (
+                    <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', (plain || !answer?.locationId) && 'text-muted-foreground')}>
+                      {plain ? 'Where the session is' : answer ? (placeName(answer.locationId) ?? 'No fixed location') : 'No location yet'}
+                      {!plain && !answer && suggested && !s.endedOn && (
+                        <Button size="sm" variant="outline" className="h-6 px-2 text-xs" title="Their recurring sessions are all there" onClick={() => setDialog({ service: s, suggested })}>
+                          Use {placeName(suggested)}
+                        </Button>
+                      )}
                     </div>
                   )}
                   {schedule && (
@@ -211,7 +207,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                   )}
                   <div className="flex justify-end gap-1 @max-2xl:absolute @max-2xl:top-1.5 @max-2xl:right-2">
                     {schedule && !plain && (
-                      <Button variant="ghost" size="icon" className="size-8" data-fill={[noTherapist && 'serviceTherapist', showLocation && !s.endedOn && !locationName(s.id) && 'serviceLocation'].filter(Boolean).join(' ') || undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
+                      <Button variant="ghost" size="icon" className="size-8" data-fill={[noTherapist && 'serviceTherapist', noLocation && 'serviceLocation'].filter(Boolean).join(' ') || undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
                         <Pencil aria-hidden="true" />
                       </Button>
                     )}
@@ -235,17 +231,6 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
         </div>
       )}
 
-      {schedule && placed && (
-        <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={`${ids}-places`} className="flex min-w-0 items-center gap-2 font-normal">
-            <MapPin className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Different locations per service</HelpTarget>
-          </Label>
-          {/* On needs an answer for each service, so it asks first; off keeps the locations for later. */}
-          <Switch id={`${ids}-places`} className="shrink-0" checked={placed.enabled} disabled={locationsOff.isPending} onCheckedChange={(on) => (on ? setDialog('locations') : locationsOff.mutate())} />
-        </div>
-      )}
-
       {schedule && (schedule.assistant.serviceIds.length > 0 || schedule.assistant.preferred.length > 0) && (
         <div className="border-t pt-3">
           <PreferredAssistants clientId={c.id} schedule={schedule} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(c.id), next)} />
@@ -254,8 +239,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
 
       <ServiceLegend />
 
-      {dialog === 'locations' && schedule && <LocationsDialog c={c} schedule={schedule} onClose={() => setDialog(null)} />}
-      {dialog && dialog !== 'locations' && <ServiceDialog c={c} schedule={schedule} service={dialog.service} onClose={() => setDialog(null)} />}
+      {dialog && <ServiceDialog c={c} schedule={schedule} service={dialog.service} suggested={dialog.suggested} onClose={() => setDialog(null)} />}
     </section>
   );
 }
@@ -298,15 +282,29 @@ function DatesNote({ row }: { row: { startsOn: string | null; endsOn: string | n
 }
 
 /** Add a service (`service` null) or change one: its location, therapists and assistant, saved together. */
-function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; schedule: AgreedSchedule | undefined; service: ServiceName | null; onClose: () => void }) {
+function ServiceDialog({
+  c,
+  schedule,
+  service,
+  suggested,
+  onClose,
+}: {
+  c: ClientDetail;
+  schedule: AgreedSchedule | undefined;
+  service: ServiceName | null;
+  /** The location to start with, when none is saved. */
+  suggested?: string;
+  onClose: () => void;
+}) {
   const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const catalog = useQuery({ ...servicesQuery, enabled: !service });
   const [serviceId, setServiceId] = useState(service?.id ?? '');
   const placed = schedule?.serviceLocations;
-  // Already saved without a location: that was a choice. A new service has to be answered.
-  const [location, setLocation] = useState<string | null | undefined>(service ? (placed?.services.find((s) => s.serviceId === service.id)?.locationId ?? null) : undefined);
+  /** undefined = no answer yet: a new service needs one, an older one can still be saved without. */
+  const savedAt = placed?.services.find((s) => s.serviceId === serviceId)?.locationId;
+  const [location, setLocation] = useState<string | null | undefined>(savedAt === undefined ? suggested : savedAt);
   const savedTeam = schedule?.serviceStaff.filter((r) => r.serviceId === service?.id) ?? [];
   const [team, setTeam] = useState(savedTeam.map((r) => ({ staffId: r.staffId, note: r.note ?? '' })));
   const [only, setOnly] = useState(savedTeam.some((r) => r.keep));
@@ -316,13 +314,19 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
   const choices = (catalog.data?.services ?? []).filter((s) => s.active && s.kind === 'client' && (s.id === serviceId || !c.services.some((x) => x.id === s.id)));
   const name = service?.name ?? choices.find((s) => s.id === serviceId)?.name ?? '';
   const details = !!schedule && !!serviceId && !isAssistantService(name, rules);
-  const asksLocation = details && !!placed?.enabled;
   // Someone who left isn't in the staff list any more: their name comes with the row.
   const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? savedTeam.find((r) => r.staffId === id)?.staffName ?? 'Former staff';
   const addable = (schedule?.staff ?? []).filter(
     (s) => s.serviceIds.includes(serviceId) && !s.serviceDates.some((d) => d.serviceId === serviceId && d.endsOn && d.endsOn < todayIso()) && !team.some((t) => t.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && !schedule!.genderBlockedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
   );
-  const ready = !!serviceId && (!asksLocation || location !== undefined);
+  // Sessions still to come that are somewhere else: ask before it's saved.
+  const newPlace = service && location && location !== savedAt ? location : null;
+  const fetchPlans = () => api<ServiceLocationPlans>(`/clients/${c.id}/service-locations/preview`, { method: 'POST', body: { serviceId, locationId: newPlace } });
+  const preview = useQuery({ queryKey: ['service-location-plans', c.id, serviceId, newPlace], queryFn: fetchPlans, enabled: !!newPlace, staleTime: 0, gcTime: 0 });
+  const plans = newPlace ? preview.data : undefined;
+  const affected = plans ? plans.standing + plans.drafts + plans.booked : 0;
+  const [plan, setPlan] = useState<'move' | 'keep' | null>(null);
+  const ready = !!serviceId && (!details || !!service || location !== undefined) && (!newPlace || (!!plans && (!affected || !!plan)));
   const therapistPrompt = addable.length ? (team.length ? 'Add another therapist' : 'Pick a therapist') : team.length ? 'Nobody else offers this service' : 'No therapist offers this service';
 
   const save = useMutation({
@@ -337,8 +341,18 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
       if (!c.services.some((s) => s.id === serviceId))
         keepDetail(queryClient, await api<ClientDetail>(`/clients/${c.id}/services`, { method: 'PUT', body: { serviceIds: [...c.services.map((s) => s.id), serviceId] } }));
       if (details) {
-        const wasAt = placed?.services.find((s) => s.serviceId === serviceId)?.locationId ?? null;
-        if (asksLocation && (!service || (location ?? null) !== wasAt)) await put('service-locations', { enabled: true, locations: [{ serviceId, locationId: location ?? null }] });
+        if (location !== undefined && (!service || location !== savedAt)) {
+          const move = !!affected && plan === 'move';
+          // Looked up again now: sessions may have been booked since the pop-up was opened.
+          const booked = move ? (await fetchPlans()).bookedIds : [];
+          await put('service-locations', { locations: [{ serviceId, locationId: location }], move });
+          if (booked.length) {
+            const value = placed!.options.find((o) => o.id === location)!.clockifyValue;
+            const res = await api<AppointmentBulkResult>('/appointments/bulk-update', { method: 'POST', body: { ids: booked, changes: { location: value, room: null } } });
+            if (res.updated) toast.success(`${res.updated} booked ${res.updated === 1 ? 'session' : 'sessions'} moved`);
+            if (res.failed) toast.error(`${res.failed} booked ${res.failed === 1 ? 'session' : 'sessions'} couldn’t be moved. Change ${res.failed === 1 ? 'it' : 'them'} from the calendar.`);
+          }
+        }
         // Adding always writes these, so nothing comes back from when they last took the service.
         if (!service || assisted !== schedule.assistant.serviceIds.includes(serviceId)) {
           const others = schedule.assistant.serviceIds.filter((x) => x !== serviceId);
@@ -355,7 +369,7 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
     onSuccess: (planned) => {
       // The header chips, and everything that reads where, who and whether an assistant is needed.
       if (planned)
-        for (const key of [['clients', 'detail', c.id], ['cover'], ['draft-week'], ['standing-sessions'], ['appointments'], ['appointment-services'], ['appointment-assistant-options']])
+        for (const key of [['clients', 'detail', c.id], ['cover'], ['draft-week'], ['standing-sessions'], ['calendar'], ['appointments'], ['appointment-services'], ['appointment-assistant-options']])
           void queryClient.invalidateQueries({ queryKey: key });
       void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(c.id) });
       toast.success(service ? 'Service saved' : 'Service added');
@@ -391,6 +405,9 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
                   searchPlaceholder="Search services…"
                   onChange={(v) => {
                     setServiceId(v);
+                    // Named for the home, online or the community: nowhere fixed, unless they pick a place.
+                    const setting = sessionSetting(choices.find((s) => s.id === v)?.name ?? null, [], rules);
+                    setLocation(setting && setting !== 'clinic' ? null : undefined);
                     // Therapists are per service: start again for another one.
                     setTeam([]);
                     setOnly(false);
@@ -400,11 +417,26 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
               </div>
             ))}
 
-          {asksLocation && (
+          {details && placed && (
             <div className="space-y-2">
-              <Label htmlFor={`${ids}-location`}>Location</Label>
-              <LocationSelect id={`${ids}-location`} value={location} options={placed.options} disabled={save.isPending} onChange={setLocation} />
-              <p className="text-xs text-muted-foreground">Pick No fixed location for in-home or online.</p>
+              <HelpTarget help={SCHEDULE_HELP.serviceLocations}>
+                <Label htmlFor={`${ids}-location`}>Location</Label>
+              </HelpTarget>
+              <LocationSelect
+                id={`${ids}-location`}
+                value={location}
+                options={placed.options}
+                disabled={save.isPending}
+                onChange={(v) => {
+                  setLocation(v);
+                  setPlan(null);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                {placed.options.length ? 'Filled in on every session of this service. Pick No fixed location for in-home or online.' : 'No locations yet. Add them on the Locations page.'}
+              </p>
+              {newPlace && preview.isError && <ErrorState message={preview.error.message} onRetry={() => void preview.refetch()} />}
+              {plans && affected > 0 && <Elsewhere plans={plans} place={placed.options.find((o) => o.id === newPlace)?.name ?? ''} plan={plan} name={`${ids}-plan`} disabled={save.isPending} onPlan={setPlan} />}
             </div>
           )}
 
@@ -504,69 +536,48 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
   );
 }
 
-/** Switching on "different locations per service": every service is answered before anything is saved. */
-function LocationsDialog({ c, schedule, onClose }: { c: ClientDetail; schedule: AgreedSchedule; onClose: () => void }) {
-  const rules = useNameRules();
-  const ids = useId();
-  const queryClient = useQueryClient();
-  const { options, services: saved } = schedule.serviceLocations;
-  const services = c.services.filter((s) => !isAssistantService(s.name, rules));
-  const [picked, setPicked] = useState<Record<string, string | null>>(() => Object.fromEntries(saved.map((s) => [s.serviceId, s.locationId])));
-  const ready = services.every((s) => picked[s.id] !== undefined);
-  const save = useMutation({
-    mutationFn: () =>
-      api<AgreedSchedule>(`/clients/${c.id}/service-locations`, {
-        method: 'PUT',
-        body: { enabled: true, locations: services.map((s) => ({ serviceId: s.id, locationId: picked[s.id] ?? null })) },
-      }),
-    onSuccess: (next) => {
-      saveAgreedSchedule(queryClient, c.id, next);
-      for (const key of [['appointment-services'], ['standing-sessions'], ['draft-week']]) void queryClient.invalidateQueries({ queryKey: key });
-      toast.success('Locations saved');
-      onClose();
-    },
-  });
-
+/** The sessions still to come that aren't at the new location, and what to do with them. */
+function Elsewhere({ plans: p, place, plan, name, disabled, onPlan }: { plans: ServiceLocationPlans; place: string; plan: 'move' | 'keep' | null; name: string; disabled: boolean; onPlan: (plan: 'move' | 'keep') => void }) {
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  const movable = p.standing + p.drafts + p.bookedIds.length;
+  const left = p.booked - p.bookedIds.length;
   return (
-    <Dialog open onOpenChange={(o) => !o && !save.isPending && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-        <form
-          className="min-w-0 space-y-5"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ready && !save.isPending) save.mutate();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Different locations per service</DialogTitle>
-            <DialogDescription>
-              {services.length ? 'Pick where they have each service. No fixed location is for in-home or online.' : 'They have no services yet. Each one you add will ask for its location.'}
-            </DialogDescription>
-          </DialogHeader>
-          {services.map((s) => (
-            <div key={s.id} className="space-y-2">
-              <Label htmlFor={`${ids}-${s.id}`}>{s.name}</Label>
-              <LocationSelect id={`${ids}-${s.id}`} value={picked[s.id]} options={options} disabled={save.isPending} onChange={(v) => setPicked({ ...picked, [s.id]: v })} />
-            </div>
-          ))}
-          {!options.length && <p className="text-xs text-muted-foreground">No locations yet. Add them on the Locations page.</p>}
-          {save.isError && (
-            <p className="text-sm text-destructive" role="alert">
-              {save.error.message}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!ready || save.isPending}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-              Switch on
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <div role="alert" className="space-y-2 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
+      <p className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-warning">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+        Some sessions aren’t at {place}
+      </p>
+      <ul className="list-disc pl-5 text-muted-foreground">
+        {p.standing > 0 && <li>{n(p.standing, 'recurring session', 'recurring sessions')}</li>}
+        {p.drafts > 0 && <li>{n(p.drafts, 'session', 'sessions')} in drafts that aren’t published</li>}
+        {p.booked > 0 && (
+          <li>
+            {n(p.booked, 'booked session', 'booked sessions')} still to come
+            {p.bookedSoon > 0 && ` (${p.bookedSoon} within ${p.noticeHours} hours: tell the family)`}
+          </li>
+        )}
+      </ul>
+      {p.therapistElsewhere > 0 && (
+        <p className="text-amber-800 dark:text-warning">For {p.therapistElsewhere} of them, the therapist works somewhere else at that time. Moved there, they get a warning.</p>
+      )}
+      <fieldset className="space-y-1.5" disabled={disabled}>
+        <legend className="mb-1">What should happen to them?</legend>
+        {movable > 0 && (
+          <label className="flex items-center gap-2">
+            <input type="radio" name={name} checked={plan === 'move'} onChange={() => onPlan('move')} className="accent-primary" />
+            Move them to {place}
+          </label>
+        )}
+        <label className="flex items-center gap-2">
+          <input type="radio" name={name} checked={plan === 'keep'} onChange={() => onPlan('keep')} className="accent-primary" />
+          Keep them where they are
+        </label>
+      </fieldset>
+      {plan === 'move' && <p className="text-xs text-muted-foreground">Their rooms are cleared: pick new ones after.</p>}
+      {plan === 'move' && left > 0 && (
+        <p className="text-xs text-muted-foreground">{p.canEditBooked ? `${left} of the booked ones are left for a second time: save this again after.` : 'You can’t change booked sessions, so those stay where they are.'}</p>
+      )}
+      {plan === 'keep' && <p className="text-xs text-muted-foreground">They get a warning that it isn’t the client’s usual location.</p>}
+    </div>
   );
 }

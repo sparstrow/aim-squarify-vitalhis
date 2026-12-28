@@ -41,6 +41,7 @@ import {
   dyadRefusedText, keepTherapistText, groupingText,
   isWarningNote,
   travelGapText,
+  usualLocationText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
@@ -54,6 +55,7 @@ import { Switch } from '@/components/ui/switch';
 import { Combobox, durationTo, endTimeOf, hhmmOf, SessionCard, type CalendarTimes } from '@/components/appointment-panel';
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
+import { useFillLocation, usualOf } from '@/lib/usual-location';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
 import { DurationField } from '@/components/duration-field';
@@ -133,6 +135,8 @@ export function draftWarningText(w: DraftWarning): string {
       return wrongSettingText(w.setting);
     case 'service_not_offered':
       return notOfferedText(w);
+    case 'other_location':
+      return usualLocationText(w.location);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
     case 'gender_rule':
@@ -833,6 +837,8 @@ export function DraftSessionForm({
   const [minutes, setMinutes] = useState<number | null>(droppedAt?.minutes ?? source?.minutes ?? 60);
   const [location, setLocation] = useState(source?.location ?? '');
   const [room, setRoom] = useState(source?.room ?? '');
+  /** Filled in for a new one, and again for another service, until it's picked by hand. */
+  const [fillPlace, setFillPlace] = useState(!source);
   const [scope, setScope] = useState<DraftScope>('week');
   const ignoreBlocked = useCallback(() => {}, []);
   useEffect(() => {
@@ -885,6 +891,20 @@ export function DraftSessionForm({
     if (begin && end) onTimes?.({ start: begin, end, staffId: staffId && staffId !== source?.staffId ? staffId : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [begin?.getTime(), end?.getTime(), staffId, onTimes]);
+  const usual = usualOf(data, serviceId);
+  useFillLocation({
+    on: fillPlace && !!serviceId && !!data,
+    existing: !!s,
+    usual,
+    staffId: staffId || null,
+    start: begin,
+    end,
+    location,
+    fill: (next) => {
+      setLocation(next);
+      setRoom('');
+    },
+  });
   const newTime = !!source && (date !== source.date || start !== source.start || minutes !== source.minutes);
   // A copy still on top of its original: it would be the same session twice.
   const notMoved = copy && !!source && date === source.date && start === source.start && staffId === source.staffId;
@@ -996,6 +1016,7 @@ export function DraftSessionForm({
               onChange={(id) => {
                 setClientId(id);
                 setServiceId('');
+                setFillPlace(true);
               }}
             />
           </div>
@@ -1021,6 +1042,12 @@ export function DraftSessionForm({
                 searchPlaceholder="Search services…"
                 onChange={(id) => {
                   setServiceId(id);
+                  const own = source?.serviceId === id;
+                  setFillPlace(!own);
+                  if (own) {
+                    setLocation(source.location ?? '');
+                    setRoom(source.room ?? '');
+                  }
                   const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
                   if (!s && agreed) setMinutes(agreed);
                 }}
@@ -1156,8 +1183,12 @@ export function DraftSessionForm({
               end={end}
               projectId={data.projectId}
               service={services.find((x) => x.id === serviceId)?.name ?? null}
+              usual={usual}
               onChange={(patch) => {
-                if (patch.location !== undefined) setLocation(patch.location);
+                if (patch.location !== undefined) {
+                  setLocation(patch.location);
+                  setFillPlace(false);
+                }
                 if (patch.room !== undefined) setRoom(patch.room);
               }}
               onBlocked={ignoreBlocked}

@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { AppointmentFilterOptions, RoomAvailability, RoomAvailabilityQuery } from '@vitalhis/shared';
+import { AlertTriangle } from 'lucide-react';
+import { isOtherLocation, usualLocationText, type AppointmentFilterOptions, type RoomAvailability, type RoomAvailabilityQuery, type UsualLocation } from '@vitalhis/shared';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HelpTarget } from '@/components/help/help-target';
@@ -34,6 +35,8 @@ interface Props {
   end: Date | null;
   projectId: string | null;
   service: string | null;
+  /** Where the client has this service: listed first, with a warning when another one is picked. */
+  usual?: UsualLocation | null;
   onChange: (patch: { location?: string; room?: string }) => void;
   /** Why the session can't be saved with this room (full), or null. */
   onBlocked: (reason: string | null) => void;
@@ -63,7 +66,21 @@ export function PlacePicker(p: Props) {
   const { onBlocked } = p;
   useEffect(() => onBlocked(blocked), [blocked, onBlocked]);
 
-  if (!canRead) return <FreeText {...p} />;
+  const other = p.usual && isOtherLocation(p.location, p.usual.value) && (
+    <p className="col-span-2 flex items-start gap-1.5 text-xs text-warning max-md:col-span-1" role="status">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      {usualLocationText(p.usual.name)}
+    </p>
+  );
+  if (!canRead) return <FreeText {...p} other={other} />;
+
+  const all = locations.data?.locations ?? [];
+  const theirs = p.usual ? all.filter((l) => normValue(l.clockifyValue) === normValue(p.usual!.value)) : [];
+  const option = (l: (typeof all)[number]) => (
+    <SelectItem key={l.id} value={v(l.clockifyValue)}>
+      {l.name}
+    </SelectItem>
+  );
 
   const discipline = availability.data?.discipline ?? null;
   const fitting = rooms.filter((r) => r.fitsDiscipline || r.id === current?.id);
@@ -85,11 +102,22 @@ export function PlacePicker(p: Props) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE}>Not set</SelectItem>
-            {locations.data?.locations.map((l) => (
-              <SelectItem key={l.id} value={v(l.clockifyValue)}>
-                {l.name}
-              </SelectItem>
-            ))}
+            {theirs.length ? (
+              <>
+                <SelectGroup>
+                  <SelectLabel>This client’s location</SelectLabel>
+                  {theirs.map(option)}
+                </SelectGroup>
+                {all.length > theirs.length && (
+                  <SelectGroup>
+                    <SelectLabel>Other locations</SelectLabel>
+                    {all.filter((l) => !theirs.includes(l)).map(option)}
+                  </SelectGroup>
+                )}
+              </>
+            ) : (
+              all.map(option)
+            )}
             {p.location && !known && <SelectItem value={v(p.location)}>{p.location} (not a location here)</SelectItem>}
           </SelectContent>
         </Select>
@@ -121,6 +149,7 @@ export function PlacePicker(p: Props) {
           </SelectContent>
         </Select>
       </div>
+      {other}
       <p id={`${p.idPrefix}-room-hint`} className={cn('col-span-2 text-xs max-md:col-span-1', blocked ? 'font-medium text-destructive' : 'text-muted-foreground')} role={blocked ? 'alert' : undefined}>
         {blocked ??
           (known && body && availability.data
@@ -137,7 +166,7 @@ function Space({ room }: { room: RoomAvailability['rooms'][number] }) {
   return <span className={cn('text-xs tabular-nums', room.full ? 'font-medium text-destructive' : 'text-muted-foreground')}>{text}</span>;
 }
 
-function FreeText(p: Props) {
+function FreeText({ other, ...p }: Props & { other: ReactNode }) {
   return (
     <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
       <div className="space-y-1.5">
@@ -154,6 +183,7 @@ function FreeText(p: Props) {
           {p.suggestions?.room.values.map((x) => <option key={x.name} value={x.name} />)}
         </datalist>
       </div>
+      {other}
     </div>
   );
 }

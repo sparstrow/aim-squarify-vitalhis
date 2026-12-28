@@ -542,7 +542,7 @@ export function AgreedScheduleSection({ client }: { client: { id: string; name: 
   const standingNow = query.data?.standing.filter((x) => x.endsOn === null || x.endsOn >= on).length ?? 0;
   const assistantServices =
     query.data?.services.filter((s) => !isAssistantService(s.name, rules) && query.data!.assistant.serviceIds.includes(s.id)).map((s) => s.name) ?? [];
-  const places = query.data?.serviceLocations.enabled
+  const places = query.data
     ? query.data.serviceLocations.services.flatMap((x) => {
         const service = query.data!.services.find((s) => s.id === x.serviceId)?.name;
         const place = query.data!.serviceLocations.options.find((o) => o.id === x.locationId)?.name;

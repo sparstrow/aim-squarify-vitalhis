@@ -328,7 +328,7 @@ export async function appointmentEditRoutes(
     const { clientId, byService } = await usualLocationsByService(db, q.workspaceId, q.clientId);
     const services = list.map((s) => {
       const usualLocation = byService.get(s.name.trim().toLowerCase());
-      return usualLocation ? { ...s, usualLocation } : s;
+      return usualLocation === undefined ? s : { ...s, usualLocation };
     });
     // The services on the client's profile and the therapist's, matched to Clockify's by name.
     const [taken, offered] = await Promise.all([

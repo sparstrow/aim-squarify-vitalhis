@@ -28,7 +28,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `save_therapist_time_off` | time_off.edit | Enter or change a therapist's time off, always waiting for approval |
 | `save_weekly_goal` | schedule.plan | Add, change or end a goal; says what it ended and what the recurring sessions give |
 | `change_client_availability` | schedule.plan | Add, change or end (with a last date) the times a client can come, up to 20 at once |
-| `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause (from a day, until a day if known), resume (first day back), end, restart, remove. `get_client` lists every pause |
+| `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause (from a day, until a day if known), resume (first day back), end, restart, remove, or set its [location](../service-locations/README.md) (held back while sessions are planned somewhere else). `get_client` lists every pause |
 | `change_therapist_hours` | staff.hours | The whole week from a day on, or between two days; earlier hours are kept |
 | `change_therapist_services` | staff.scheduling | One service a therapist offers: add (with dates), change its first or last day, remove |
 | `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status, the day they joined |
@@ -56,6 +56,7 @@ Not included: a client's dates, services and availability, and the services a th
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
 - **Cover or a move for a therapist who is away:** the same as a new time, checked for the therapist who takes it. Declined, cancelled by the clinic and undecided have nothing to check.
+- **A location that isn't where the client has the service.** `add_sessions` and `add_standing_session` fill it in when it's left out and say which one they used; `get_booking_options` shows it.
 - **Status, tags, room, billable or type only:** not held back, so a session with an old warning can still be cancelled.
 - **Recurring session:** any warning the agreed schedule shows (notes don't count). `POST`/`PUT …/standing-sessions?preview=true` does the save, undoes it and answers `{ warnings }`; with none, `?onlyIfClear=true` saves and checks in one transaction (`409 has_warnings` if one just appeared). A change is also held back when booked or draft sessions were already made from it, or the family wants notice. Saved anyway, the sessions already made stay as they are. Ending one sooner only checks sessions after the new end date.
 - **When a client can come:** booked, draft or recurring sessions ahead that fit the times now and wouldn't after the whole change. Ones already outside, and cancelled ones, don't count. Not checked when the clinic setting for client availability is off.

@@ -79,11 +79,26 @@ beforeEach(async () => {
   await run(`UPDATE services SET dyad_allowed = false`);
   await run(`UPDATE client_services SET on_hold = false`);
   await run(`DELETE FROM client_service_pauses`);
+  await run(`UPDATE client_services SET location_id = NULL`);
   await run(`DELETE FROM client_services WHERE service_id = ANY($1::uuid[])`, [[id.aba, id.sup]]);
   id.week = await one(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'standing') RETURNING id`, [W]);
 });
 
 describe('what it recommends', () => {
+  it('adds sessions where the client has the service, and only lists one that is somewhere else', async () => {
+    const east = await one(`INSERT INTO locations (name, clockify_value) VALUES ('East Clinic', 'East') RETURNING id`);
+    await run(`UPDATE client_services SET location_id = $2 WHERE client_id = $1`, [id.Kim, east]);
+    await windows('Kim', [1, 2], '09:00', '12:00');
+    await goal('Kim', 2);
+    const other = await draft('Kim', 'Ann', 1, '10:00', { location: 'West' });
+    const r = await look();
+    expect(r.options.length).toBeGreaterThan(0);
+    for (const o of r.options) {
+      expect(o.changes.map((c) => [c.before, c.after?.location])).toEqual([[null, 'East']]);
+      expect(o.unsolved).toEqual([expect.objectContaining({ sessionId: other, reason: 'other_location' })]);
+    }
+  });
+
   it('leaves a draft with no problem alone', async () => {
     await draft('Kim', 'Ann', 1, '10:00');
     expect(await look()).toEqual({ weekStart: W, problems: 0, options: [], unsolved: [] });
