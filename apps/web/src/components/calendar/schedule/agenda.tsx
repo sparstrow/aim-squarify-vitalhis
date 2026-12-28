@@ -7,7 +7,7 @@ import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
 import { insteadText, outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { counted, toneFor } from '@/lib/calendar';
-import { formatTimeRange } from '@/lib/format';
+import { formatDuration, formatTimeRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** Sessions of the month as a list grouped by day, with sticky day headings (also lists closed days). */
@@ -87,6 +87,7 @@ export function Agenda({
                 >
                   <span className={cn('w-36 shrink-0 text-xs text-muted-foreground tabular-nums max-md:w-auto', cancelled && 'line-through')}>
                     {formatTimeRange(s.startAt, s.endAt)}
+                    {s.endAt && <span className="block opacity-70 max-md:ml-1.5 max-md:inline-block">{formatDuration((Date.parse(s.endAt) - Date.parse(s.startAt)) / 1000)}</span>}
                   </span>
                   <span className={cn('size-2.5 shrink-0 rounded-full', toneFor(disciplines, s.disciplineId).dot)} aria-hidden="true" />
                   <span className={cn('min-w-0 break-words font-medium', cancelled && 'line-through')}>

@@ -377,7 +377,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
         key={`${view}:${phone && view === 'week' ? dayKey(selectedDay) : dayKey(date)}:${focusHour ?? ''}`}
         columns={columns}
         disciplines={disciplines}
-        fields={own ? ['range', 'client', 'service', 'place'] : view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
+        fields={own ? ['time', 'client', 'service', 'place'] : view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
         // One column for a staff profile's Day view: give it room (full width on phones).
         minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
         onOpen={openSession}

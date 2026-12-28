@@ -1389,7 +1389,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
-        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the time, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
         shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week.' },
       },
       {
