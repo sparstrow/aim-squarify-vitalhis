@@ -4,12 +4,15 @@ import {
   closedAt,
   pickRank,
   sessionCoverQuerySchema,
+  SLOT_FINDER_MAX_WEEKS,
   therapistPickQuerySchema,
+  weeklyFit,
   type PickSession,
   type SessionCoverQuery,
   type SessionCoverResult,
   type TherapistPick,
   type TherapistPickResult,
+  type WeeklyFit,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -21,6 +24,7 @@ import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { HttpError } from '../lib/errors.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { evaluateSlot, isoWeekday, toMin, type Booking, type SlotClient, type SlotEvaluation } from '../lib/slot-finder.ts';
+import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { serviceByName } from '../lib/standing-scope.ts';
 
 /**
@@ -72,6 +76,10 @@ function picks(ev: SlotEvaluation): TherapistPick[] {
     .map(({ c }) => c);
 }
 
+/** After who is free: the family's preferred therapists, then the fewest days to sort out. */
+const WEEKLY_ORDER: readonly (WeeklyFit | null)[] = ['free', 'sort', 'busy', null];
+const daysToSort = (c: TherapistPick) => new Set([...c.sessions.map((s) => s.date), ...c.problems.flatMap((p) => p.dates)]).size;
+
 export async function therapistPickerRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
   const tz = config.timeZone;
@@ -106,6 +114,60 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
     return { entries, drafts };
   }
 
+  /**
+   * For a session that repeats: a booked or drafted session that comes from a recurring one of that
+   * therapist's, at its own time, is that recurring one (once, from the first day it's in the way).
+   * Sessions booked after the days checked are added. Then says who could take it every week.
+   */
+  async function weeklyPicks(candidates: TherapistPick[], clashes: Map<string, Booking[]>, later: Map<string, Booking[]> | null, days: number): Promise<TherapistPick[]> {
+    const all = new Map(candidates.map((c) => [c.staffId, [...(clashes.get(c.staffId) ?? []), ...(later?.get(c.staffId) ?? [])].sort((a, b) => a.source.date.localeCompare(b.source.date) || a.from - b.from)]));
+    const ids = (kind: PickSession['kind']) => [...new Set([...all.values()].flat().flatMap((b) => (b.source.kind === kind ? [b.source.id] : [])))];
+    const { rows: from } = await db.query<{ id: string; standing_id: string }>(
+      `SELECT e.id, ss.id AS standing_id
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+         JOIN standing_sessions ss ON ss.client_id = c.id AND ss.staff_id = st.id AND ss.deleted_at IS NULL
+              AND ss.weekday = extract(isodow FROM e.start_at AT TIME ZONE $3) AND ss.start_time = date_trunc('minute', e.start_at AT TIME ZONE $3)::time
+              AND ss.starts_on <= (e.start_at AT TIME ZONE $3)::date AND (ss.ends_on IS NULL OR ss.ends_on >= (e.start_at AT TIME ZONE $3)::date)
+         JOIN services sv ON sv.id = ss.service_id AND lower(btrim(sv.name)) = lower(btrim(e.task_name))
+        WHERE e.id = ANY($1::uuid[])
+       UNION ALL
+       SELECT d.id, ss.id
+         FROM draft_sessions d
+         JOIN standing_sessions ss ON ss.id = d.standing_session_id AND ss.staff_id = d.staff_id AND ss.deleted_at IS NULL
+              AND ss.weekday = extract(isodow FROM d.on_date) AND ss.start_time = d.start_time
+        WHERE d.id = ANY($2::uuid[])`,
+      [ids('booked'), ids('draft'), tz],
+    );
+    const standingOf = new Map(from.map((r) => [r.id, r.standing_id]));
+    const { rows: ends } = await db.query<{ id: string; ends_on: string | null }>(`SELECT id, to_char(ends_on, 'YYYY-MM-DD') AS ends_on FROM standing_sessions WHERE id = ANY($1::uuid[])`, [
+      [...ids('recurring'), ...standingOf.values()],
+    ]);
+    const until = new Map(ends.map((r) => [r.id, r.ends_on]));
+    return candidates
+      .map((c) => {
+        const seen = new Set<string>();
+        const sessions = all.get(c.staffId)!.flatMap((b): PickSession[] => {
+          const s = toSession(b);
+          const weekly = s.kind === 'recurring' ? s.id : standingOf.get(s.id);
+          const id = weekly ?? s.id;
+          if (seen.has(id)) return [];
+          seen.add(id);
+          return [weekly ? { ...s, kind: 'recurring', id: weekly, weekStart: null, until: until.get(weekly) ?? null } : s];
+        });
+        return { ...c, sessions, weekly: weeklyFit(c.problems, sessions, days) };
+      })
+      .map((c, i) => ({ c, i }))
+      .sort(
+        (a, b) =>
+          WEEKLY_ORDER.indexOf(a.c.weekly) - WEEKLY_ORDER.indexOf(b.c.weekly) ||
+          (a.c.weekly === 'sort' ? Number(b.c.preferred) - Number(a.c.preferred) || daysToSort(a.c) - daysToSort(b.c) : 0) ||
+          a.i - b.i,
+      )
+      .map(({ c }) => c);
+  }
+
   /** Who can take it. */
   app.post('/api/therapist-picker', { preHandler: guard }, async (req): Promise<TherapistPickResult> => {
     const q = therapistPickQuerySchema.parse(req.body);
@@ -128,7 +190,10 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
 
     // A closed day is nobody's working day: it's said once, not against each therapist.
     const span = { startMin: toMin(q.start), endMin: toMin(q.end) };
-    const holidays = await loadClosedDays(db, asked[0]!, asked[asked.length - 1]!);
+    // A weekly one goes on after the days asked: the same weekday, as far ahead as a series can be booked.
+    const last = asked[asked.length - 1]!;
+    const after = q.weekly ? Array.from({ length: Math.max(0, SLOT_FINDER_MAX_WEEKS - asked.length) }, (_, i) => addDaysIso(last, 7 * (i + 1))) : [];
+    const holidays = await loadClosedDays(db, asked[0]!, after[after.length - 1] ?? last);
     const closed = asked.flatMap((date) => {
       const hit = closedAt(holidays, { date, ...span }, q.location);
       return hit ? [{ date, name: hit.name }] : [];
@@ -136,8 +201,7 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
     const open = asked.filter((d) => !closed.some((c) => c.date === d));
     const dates = open.length ? open : asked;
 
-    const ev = await evaluateSlot(db, config, {
-      dates,
+    const slot = {
       start: q.start,
       end: q.end,
       serviceId,
@@ -147,9 +211,15 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
       drafts: plans,
       followSwaps: true,
       noHolds: !plans,
-      ignore: await ignored(q, dates),
-    });
-    const candidates = picks(ev);
+      ignore: await ignored(q, [...dates, ...after]),
+    };
+    const ev = await evaluateSlot(db, config, { dates, ...slot });
+    let candidates = picks(ev);
+    if (q.weekly) {
+      const openAfter = after.filter((date) => !closedAt(holidays, { date, ...span }, q.location));
+      const later = openAfter.length ? (await evaluateSlot(db, config, { dates: openAfter, ...slot })).clashes : null;
+      candidates = await weeklyPicks(candidates, ev.clashes, later, dates.length);
+    }
     await writeAudit(db, {
       ...auditContext(req),
       action: 'slot_finder.therapists_viewed',
@@ -164,7 +234,7 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
         clients: new Set(candidates.flatMap((c) => c.sessions.flatMap((s) => s.clientId ?? []))).size,
       },
     });
-    return { dates, closed, clientChecked: !!client, serviceChecked: !!serviceId, candidates };
+    return { dates, closed, clientChecked: !!client, serviceChecked: !!serviceId, ...(q.weekly ? { bookedUntil: after[after.length - 1] ?? last } : {}), candidates };
   });
 
   /** Who could cover the session a therapist has then. */

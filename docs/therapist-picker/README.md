@@ -3,7 +3,7 @@
 ## Overview
 A button beside the therapist list in every session form (**See who is available**) opens **Pick a therapist**: every active therapist, in the order to ask them, for the session as it's filled in. The list itself is unchanged, for quick picks.
 
-**Where:** the booking form (and its therapist assistant), the edit form, the draft session form, the recurring session form, and *Who covers* in the decision about a therapist's time off. A proposal's session form already has the same check in its own list.
+**Where:** the booking form (and its therapist assistant), the edit form, the draft session form, the recurring session form, and *Who covers* in the decision about a therapist's time off. And a [proposal](../schedule-proposals/README.md)'s session form, where it answers for every week (below).
 
 **The order:** three groups, all shown.
 - **Available**: nothing in the way. The client's preferred therapists, those who already see them, those who want more hours, then the least booked.
@@ -18,6 +18,14 @@ Each row shows their hours that week, and what they have then ("Has … , 1–3 
 - a recurring one has no button: it's changed on the client's profile.
 
 **In the form:** once somebody is picked for a new or changed session and already has one then, a line under the list says so, with *See who could cover it*.
+
+**For a weekly session** (a proposal's session): the question is who can take the client for good, so the groups are different:
+- **Free every week**: nothing in the way.
+- **Free every week, once these are sorted out**: only single days, such as a one-off session, a day off, a week over their hours or too little time to travel. Preferred therapists first, then the fewest days. Each one-off says whether somebody else is free to take it (looked up for the first 3 people; for the others under *What to do about …*).
+- **Has another session every week**: a recurring session, also when it's already booked or drafted for the coming weeks (it's then one session, not several), or a session on every day checked.
+- **One thing in the way** and **Not a good match**: things that last, as above.
+
+*What to do about …* says the next step: who could take the one-off, or move it, or start after it; for a weekly one, who could take it over every week, or when it ends. A booked or drafted session counts as the recurring one only with the same client, service, therapist, weekday and start time: cover for somebody else's recurring session, or a session moved to another time, is a one-off. Hours, time off and limits are checked over *Proposal check weeks*; sessions up to 26 weeks from the first day.
 
 **Days checked:** the days being booked (up to 26); for a recurring session, the coming weeks set in *Proposal check weeks*, up to its last day; for one booked or draft session, its day. A session past midnight is checked up to midnight.
 
@@ -34,7 +42,7 @@ Both need `staff.read` and one of `schedule.plan`, `appointments.create`, `appoi
 
 | Route | Does |
 |---|---|
-| `POST /api/therapist-picker` | `{ dates, start, end, clientId or projectId?, serviceId or serviceName?, location?, setting?, entryId?, draftId?, standingId? }` → every active therapist with `group`, `problems`, `sessions`, `dyadWith`, `dyadRefused`, hours and goal |
+| `POST /api/therapist-picker` | `{ dates, start, end, clientId or projectId?, serviceId or serviceName?, location?, setting?, entryId?, draftId?, standingId?, weekly? }` → every active therapist with `group`, `problems`, `sessions`, `dyadWith`, `dyadRefused`, hours and goal. With `weekly`: also `weekly` per therapist (`free`, `sort`, `busy` or null; `weeklyFit` in the shared package) and `bookedUntil` |
 | `POST /api/therapist-picker/cover` | `{ kind, id, dates, ignore? }` → one session and who could take it, `notice`, `keptOnly`, `cantCount`. A draft or a hold is only shown to people with `schedule.plan` (`404` otherwise) |
 
 ## Access & audit
@@ -46,5 +54,6 @@ Both need `staff.read` and one of `schedule.plan`, `appointments.create`, `appoi
 - Read-only: the server checks each session again when it's saved.
 - The assistant has it as `find_therapists` ([assistant-connector](../assistant-connector/README.md)).
 - [Auto scheduling](../auto-scheduling/README.md) doesn't suggest swaps.
+- The recurring session form still uses the day groups.
 - Knowledge center: *Pick the best therapist for a session* (`therapist-picker`).
 - Tests: `apps/api/test/therapist-picker.test.ts`.

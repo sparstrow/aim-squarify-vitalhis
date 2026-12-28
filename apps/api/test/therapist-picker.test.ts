@@ -175,6 +175,79 @@ describe('who can take the session in the form', () => {
   });
 });
 
+describe('for a session that repeats every week', () => {
+  const week = (n: number) => new Date(Date.parse(`${TUE}T12:00:00Z`) + n * 7 * 86_400_000).toISOString().slice(0, 10);
+  const weekly = (more: object = {}, as?: string) => pick({ dates: [0, 1, 2, 3].map(week), weekly: true, ...more }, as);
+
+  it('tells who is free for good from who only has single days to sort out, and who has a weekly session', async () => {
+    const row = await standing('Lee', 'Ann');
+    // Already booked from it for some weeks: still one weekly session, not three.
+    for (const n of [0, 1, 7]) await entry('Ann', 'Lee', `${week(n)}T10:00:00`);
+    const once = await entry('Bea', 'Max', `${NEXT}T10:30:00`);
+    await run(`INSERT INTO staff_time_off (staff_id, kind, status, starts_on, ends_on) VALUES ($1, 'vacation', 'approved', $2, $2)`, [id.Bea, week(2)]);
+    const r = await weekly();
+    expect(r.of('Ann')).toMatchObject({ weekly: 'busy', sessions: [{ kind: 'recurring', id: row, clientName: 'Lee', date: TUE, until: null }] });
+    expect(r.of('Ann').sessions).toHaveLength(1);
+    // Two kinds of things in the way, but single days only.
+    expect(r.of('Bea')).toMatchObject({ weekly: 'sort', group: 'cant', fitsDays: 2, sessions: [{ kind: 'booked', id: once, date: NEXT }] });
+    expect(r.names).toEqual(['Cal', 'Dov', 'Bea', 'Ann']);
+    expect(r.of('Cal').weekly).toBe('free');
+  });
+
+  it('looks for sessions booked after the weeks checked, up to 26 weeks', async () => {
+    const far = await entry('Ann', 'Lee', '2027-03-09T10:00:00');
+    const r = await weekly();
+    expect(r.bookedUntil).toBe(week(25));
+    expect(r.of('Ann')).toMatchObject({ weekly: 'sort', problems: [], sessions: [{ kind: 'booked', id: far, date: '2027-03-09' }] });
+    // Not asked for a weekly session: only the days asked.
+    const days = await pick({ dates: [0, 1, 2, 3].map(week) });
+    expect(days.of('Ann').sessions).toEqual([]);
+    expect(days.of('Ann')).not.toHaveProperty('weekly');
+    expect(days).not.toHaveProperty('bookedUntil');
+  });
+
+  it('a session every week without a recurring one, one that starts later and one that ends', async () => {
+    for (const n of [0, 1, 2, 3]) await entry('Ann', 'Lee', `${week(n)}T10:00:00`);
+    const later = await standing('Max', 'Bea');
+    await run(`UPDATE standing_sessions SET starts_on = '2027-03-02' WHERE id = $1`, [later]);
+    const ending = await standing('Max', 'Cal');
+    await run(`UPDATE standing_sessions SET ends_on = $2 WHERE id = $1`, [ending, NEXT]);
+    const r = await weekly();
+    expect(r.of('Ann').weekly).toBe('busy');
+    expect(r.of('Bea')).toMatchObject({ weekly: 'busy', sessions: [{ kind: 'recurring', id: later, date: '2027-03-02' }] });
+    expect(r.of('Cal')).toMatchObject({ weekly: 'busy', sessions: [{ kind: 'recurring', until: NEXT }] });
+  });
+
+  it('covering another therapist’s recurring session is a single day', async () => {
+    await standing('Lee', 'Ann');
+    const cover = await entry('Bea', 'Lee', `${TUE}T10:00:00`);
+    const r = await weekly();
+    expect(r.of('Bea')).toMatchObject({ weekly: 'sort', sessions: [{ kind: 'booked', id: cover }] });
+    expect(r.of('Ann').weekly).toBe('busy');
+  });
+
+  it('drafts count for people who plan: a recurring one’s own, and a one-off', async () => {
+    const row = await standing('Lee', 'Ann');
+    await draft('Lee', 'Ann', row);
+    const d = await draft('Max', 'Bea');
+    const r = await weekly();
+    expect(r.of('Ann').sessions).toMatchObject([{ kind: 'recurring', id: row }]);
+    expect(r.of('Bea')).toMatchObject({ weekly: 'sort', sessions: [{ kind: 'draft', id: d }] });
+    expect((await weekly({}, 'accountant')).of('Bea').weekly).toBe('free');
+  });
+
+  it('what lasts has no weekly answer: hours, or not offering the service', async () => {
+    await run(`UPDATE staff_availability SET end_time = '10:30' WHERE staff_id = $1 AND weekday = 2`, [id.Dov]);
+    try {
+      const r = await weekly();
+      expect(r.of('Dov')).toMatchObject({ weekly: null, group: 'almost' });
+      expect(r.names.at(-1)).toBe('Dov');
+    } finally {
+      await run(`UPDATE staff_availability SET end_time = '17:00' WHERE staff_id = $1 AND weekday = 2`, [id.Dov]);
+    }
+  });
+});
+
 describe('who could cover the session a busy therapist has', () => {
   it('everybody else, best first, with a straight swap when the form’s session moves away', async () => {
     const theirs = await entry('Ann', 'Lee', `${TUE}T10:00:00`);
@@ -234,5 +307,12 @@ describe('the assistant', () => {
     expect(r.therapists.find((x) => x.name === 'Ann')).toMatchObject({ group: 'almost', dyadWith: 'Lee', problems: [{ kind: 'booked' }], sessionsThen: [{ sessionId: theirs, client: 'Lee', start: '10:00', end: '11:00' }] });
     expect((await ask({ ...slot, sessionId: theirs })).therapists.find((x) => x.name === 'Ann')).toMatchObject({ group: 'fits' });
     expect(await ask(slot)).toMatchObject({ serviceNotChecked: true });
+    // A new client's weekly slot: whose sessions are weekly, and whose are one-offs.
+    const row = await standing('Max', 'Bea');
+    const weekly = await ask({ ...slot, serviceId: id.aba, dates: [TUE, NEXT], weekly: true });
+    expect(weekly).toMatchObject({ bookedSessionsCheckedUntil: '2027-07-27' });
+    expect(weekly.therapists.find((x) => x.name === 'Ann')).toMatchObject({ everyWeek: 'sort', sessionsThen: [{ sessionId: theirs }] });
+    expect(weekly.therapists.find((x) => x.name === 'Bea')).toMatchObject({ everyWeek: 'busy', sessionsThen: [{ recurring: true, client: 'Max' }] });
+    expect(row).toBeTruthy();
   });
 });

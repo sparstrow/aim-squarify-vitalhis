@@ -36,7 +36,7 @@ A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **S
   - The client is never double-booked. Bigger goals are placed first. What it can't place is noted per goal.
 - **Goals** shows each goal met or short ("4 of 6 h"), with Recommend's reason.
 - **The week**: days across, hours down. The client's times are shaded and each session is a card. A card with anything in the way is red with a warning sign; "N other fits" counts other free therapists.
-- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot) or location, or to remove it. **Add session** adds one. Every change is re-checked.
+- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out) or location, or to remove it. **Add session** adds one. Every change is re-checked.
 
 Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
 

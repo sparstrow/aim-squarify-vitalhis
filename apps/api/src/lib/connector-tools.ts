@@ -892,7 +892,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'find_therapists',
     title: 'Find who can take a session',
     description:
-      'Every active therapist for one time, on one or more days, best first: fits = free, almost = one thing in the way, cant = more than one, or ruled out (in problems). Shows the sessions they have then and when two clients could share them (dyadWith). Draft sessions count. Give the client and service when known, or who suits them isn’t checked. Read-only. To see who could take a busy therapist’s own session, use find_cover with that therapist and day.',
+      'Every active therapist for one time, on one or more days, best first: fits = free, almost = one thing in the way, cant = more than one, or ruled out (in problems). Shows the sessions they have then and when two clients could share them (dyadWith). Draft sessions count. For a session that will repeat (a new client’s schedule), set weekly: everyWeek then says free, sort (free every week once the listed single days are sorted out) or busy (has another session every week, marked recurring). Give the client and service when known, or who suits them isn’t checked. Read-only. To see who could take a busy therapist’s own session, use find_cover with that therapist and day.',
     needs: PLAN,
     readOnly: true,
     input: z.object({
@@ -903,25 +903,28 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       serviceId: id.optional().describe('The service’s id from get_client (not the one from get_booking_options)'),
       location: place.optional().describe('From list_locations'),
       sessionId: id.optional().describe('The booked session being changed, so it isn’t in its own way'),
+      weekly: z.boolean().optional().describe('It will repeat every week: give its first few days in dates'),
     }),
     run: async (ctx, { sessionId, ...a }) => {
       const r = await call<TherapistPickResult>(ctx, 'POST', '/api/therapist-picker', { ...a, ...(sessionId ? { entryId: sessionId } : {}) });
       return {
         dates: r.dates,
         ...(r.closed.length ? { clinicClosed: r.closed } : {}),
+        ...(r.bookedUntil ? { bookedSessionsCheckedUntil: r.bookedUntil } : {}),
         ...(r.clientChecked ? {} : { clientNotChecked: true }),
         ...(r.serviceChecked ? {} : { serviceNotChecked: true }),
         therapists: r.candidates.map((c) => ({
           staffId: c.staffId,
           name: c.name,
           group: c.group,
+          ...(c.weekly ? { everyWeek: c.weekly } : {}),
           ...(r.dates.length > 1 ? { freeDays: c.fitsDays } : {}),
           weekHours: c.weekHours,
           ...(c.minWeekHours !== null ? { minWeekHours: c.minWeekHours } : {}),
           ...(c.maxWeekHours !== null ? { maxWeekHours: c.maxWeekHours } : {}),
           ...(c.problems.length ? { problems: c.problems.map(({ dates, ...p }) => ({ ...p, ...(r.dates.length > 1 && dates.length ? { dates } : {}) })) } : {}),
           ...(c.sessions.length
-            ? { sessionsThen: c.sessions.map((s) => ({ ...(s.kind === 'booked' ? { sessionId: s.id } : { [s.kind]: true }), date: s.date, start: s.start, end: s.end, client: s.clientName, service: s.serviceName })) }
+            ? { sessionsThen: c.sessions.map((s) => ({ ...(s.kind === 'booked' ? { sessionId: s.id } : { [s.kind]: true }), date: s.date, start: s.start, end: s.end, client: s.clientName, service: s.serviceName, ...(s.until ? { until: s.until } : {}) })) }
             : {}),
           ...(c.dyadWith ? { dyadWith: c.dyadWith.clientName } : {}),
           ...(c.dyadRefused.length ? { dyadRefusedBy: c.dyadRefused } : {}),

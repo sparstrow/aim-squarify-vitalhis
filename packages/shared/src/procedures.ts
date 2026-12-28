@@ -791,6 +791,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             when: 'Not yet',
             client: [
               '**Proposal** tab: **Start a proposal**, then **Recommend schedule**.',
+              'To choose a therapist yourself, open the session and click the button beside **Therapist**. Look under **Free every week** first. For someone under **Free every week, once these are sorted out**, hand over, move or plan around each session it lists.',
               'When it’s right, click **Mark as proposed** and send the family the **Summary**.',
               'They say yes: click **Accept** and pick the start date. They want changes: **Record the reply**, then **Make version 2**.',
               'Set **Status** to **Active** once they accept.',

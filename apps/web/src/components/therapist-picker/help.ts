@@ -20,6 +20,24 @@ export const PICKER_HELP = {
     title: 'Not a good match',
     body: 'More than one thing in the way first, then those ruled out whatever the time, such as not offering the service or being on the client’s avoid list.',
   },
+  weeklyFree: {
+    title: 'Free every week',
+    body: 'Free at this time every week checked, offers the service, and has nothing booked then later on either.',
+  },
+  weeklySort: {
+    title: 'Free every week, once these are sorted out',
+    body: 'No other weekly session then, only single days: a one-off session, a day off, or a week over their hours. Each says whether somebody else could take it. If nobody can, move it, or start the new weekly session after it.',
+    note: 'Who could take it is looked up for the first few people. For the others, open What to do about their sessions.',
+  },
+  weeklyBusy: {
+    title: 'Has another session every week',
+    body: 'They already have a client then each week. Open What to do about it to see who could take that client over every week, or whether the two could be a dyad.',
+    note: 'Sessions booked ahead from a recurring session count as that one weekly session.',
+  },
+  weeklyAlmost: {
+    title: 'One thing in the way',
+    body: 'Something that lasts, not a single day: such as their hours, their location, a time held for another family’s proposal, or the client keeping another therapist.',
+  },
   hours: {
     title: 'Hours this week',
     body: 'Hours they have the week of the (first) day, without this session and without cancelled ones, with their weekly minimum and maximum when set. If you plan schedules, draft sessions count too.',

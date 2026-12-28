@@ -29,6 +29,7 @@ import {
   type ScheduleProposal,
   type SlotFinderResult,
   DYAD_TEXT,
+  SLOT_HARD_PROBLEMS,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,6 +40,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
+import { TherapistPicker } from '@/components/therapist-picker/therapist-picker';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
@@ -538,7 +540,18 @@ function SessionDialog({
   });
   const fits = finder.data?.candidates.filter((c) => c.group === 'fits') ?? [];
   const almost = finder.data?.candidates.filter((c) => c.group === 'almost') ?? [];
-  const current = session?.staffId && !fits.concat(almost).some((c) => c.staffId === session.staffId) ? session : null;
+  // Somebody who isn't in those two lists: who has it now, or who was chosen with the button beside them.
+  const listed = (id: string) => fits.concat(almost).some((c) => c.staffId === id);
+  const others = [
+    ...(session?.staffId && !listed(session.staffId) ? [{ id: session.staffId, name: session.staffName ?? '' }] : []),
+    ...(finder.data?.candidates ?? []).filter((c) => c.staffId === staffId && c.staffId !== session?.staffId && !listed(c.staffId)).map((c) => ({ id: c.staffId, name: c.name })),
+  ];
+  const firstDay = addDays(proposal.version.weekOf, weekday - 1);
+  const pickerSlot =
+    valid && checkWeeks > 0
+      ? { dates: Array.from({ length: checkWeeks }, (_, i) => addDays(firstDay, 7 * i)), start, end, clientId: proposal.clientId, serviceId, location: location.trim() || null, weekly: true }
+      : null;
+  const changed = !session || staffId !== (session.staffId ?? NONE) || weekday !== session.weekday || start !== session.start || end !== session.end;
 
   const save = useMutation({
     mutationFn: (body: unknown) =>
@@ -678,24 +691,34 @@ function SessionDialog({
                 <HelpTarget help={PROPOSAL_HELP.therapist}>{null}</HelpTarget>
                 {finder.isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Checking who can take it" />}
               </span>
-              <Combobox
-                id={`${ids}-staff`}
-                value={staffId}
-                options={[
-                  { id: NONE, name: 'No therapist yet', icon: <UserRound className="text-muted-foreground" aria-hidden="true" /> },
-                  ...(current ? [{ id: current.staffId!, name: current.staffName ?? '' }] : []),
-                ]}
-                groups={[
-                  { heading: 'Fits', options: fits.map((c) => ({ id: c.staffId, name: c.name, note: c.preferred ? 'preferred' : undefined })) },
-                  {
-                    heading: 'Almost fits',
-                    options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], checkWeeks, c.dyadWith) : undefined })),
-                  },
-                ]}
-                placeholder="No therapist yet"
-                searchPlaceholder="Search therapists…"
-                onChange={setStaffId}
-              />
+              <TherapistPicker
+                slot={pickerSlot}
+                value={staffId === NONE ? '' : staffId}
+                about={[services.find((s) => s.id === serviceId)?.name]}
+                canPick={(id) => !!finder.data?.candidates.some((c) => c.staffId === id && !c.problems.some((p) => SLOT_HARD_PROBLEMS.includes(p.kind) && !p.dates.length))}
+                watch={changed}
+                disabled={readOnly}
+                onPick={setStaffId}
+              >
+                <Combobox
+                  id={`${ids}-staff`}
+                  value={staffId}
+                  options={[
+                    { id: NONE, name: 'No therapist yet', icon: <UserRound className="text-muted-foreground" aria-hidden="true" /> },
+                    ...others,
+                  ]}
+                  groups={[
+                    { heading: 'Fits', options: fits.map((c) => ({ id: c.staffId, name: c.name, note: c.preferred ? 'preferred' : undefined })) },
+                    {
+                      heading: 'Almost fits',
+                      options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], checkWeeks, c.dyadWith) : undefined })),
+                    },
+                  ]}
+                  placeholder="No therapist yet"
+                  searchPlaceholder="Search therapists…"
+                  onChange={setStaffId}
+                />
+              </TherapistPicker>
               {finder.isError && <p className="text-xs text-destructive">Couldn’t check who can take it: {finder.error.message}</p>}
               {finder.data && !fits.length && <p className="text-xs text-muted-foreground">No one is free with nothing in the way at this time.</p>}
             </div>
