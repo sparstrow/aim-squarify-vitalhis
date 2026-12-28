@@ -14,6 +14,7 @@ import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
 import { api } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 const day = (d: string) => formatDate(`${d}T12:00:00`);
 /** The warning on a session whose service is paused, or after it ended. */
@@ -92,8 +93,8 @@ function PauseLine({ c, s, pause, canEdit, onChange }: { c: ClientDetail; s: Lin
   const text = `On hold from ${day(pause.from)}${pause.resumedOn ? `, back on ${day(pause.resumedOn)}` : pause.until ? ` until ${day(pause.until)}${overdue ? ' (confirm and resume)' : ''}` : ''}`;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <span className={overdue ? 'font-medium text-amber-800 dark:text-warning' : 'text-muted-foreground'}>
-        <PauseCircle className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
+      <span className={cn('flex items-start gap-1', overdue ? 'font-medium text-amber-800 dark:text-warning' : 'text-muted-foreground')}>
+        <PauseCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
         <HelpTarget help={CLIENTS_HELP.serviceHold}>{text}</HelpTarget>
       </span>
       {canEdit && (
@@ -315,7 +316,7 @@ function HoldDialog({
             <ul className="list-disc pl-5 text-muted-foreground">
               {p.booked > 0 && (
                 <li>
-                  {plural(p.booked, 'booked session', 'booked sessions')} that haven’t happened yet
+                  {plural(p.booked, 'booked session that hasn’t', 'booked sessions that haven’t')} happened yet
                   {p.bookedLate > 0 && ` (${p.bookedLate} within ${p.noticeHours} hours)`}
                 </li>
               )}
