@@ -1349,14 +1349,14 @@ export const GUIDES: Guide[] = [
     area: 'Calendar and sessions',
     title: 'See your own sessions on My calendar',
     summary:
-      'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to filter or look up first.',
+      'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to look up first.',
     who: 'Therapists (accounts that see only their own sessions)',
     needs: ['appointments.read_own', 'users.manage'],
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
         text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the time, the client, the service and the room. Each day says how many sessions you have and for how long.',
-        shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week. On Monday three clients share the same time.' },
+        shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week.' },
       },
       {
         text: 'Look at the line above the calendar for the session you are in now and the next one. Click a name to open it.',
@@ -1381,7 +1381,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session has a red outline', shows: 'It is in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and tell the scheduling team.' },
       { when: 'A session is cancelled', shows: 'It stays on the calendar, crossed out and marked Cancelled. It is never shown as the next one.' },
       { when: 'Nothing is left this week', shows: '“No more sessions this week”, with a link to the next one.' },
-      { when: 'You have sessions in more than one discipline or location', shows: 'A Filter button for them.' },
+      { when: 'You only want to see some of your sessions', shows: 'Click Filter: by client, status, location and more. Only what your own sessions differ in is listed.' },
       { when: 'The page says your account isn’t linked to Clockify yet', shows: 'No sessions. Ask an owner or admin to link it.' },
     ],
   },
@@ -2486,6 +2486,43 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'filter-calendar',
+    area: 'Calendar and sessions',
+    title: 'Show only some sessions on the calendar',
+    summary:
+      'Filter narrows any calendar to the sessions you want to see: one location, only recurring sessions, only cancelled ones, and so on. It is in the same place on the Schedule, Staff view, Client view and the Schedule tab of a profile.',
+    who: 'Anyone who can see the calendar',
+    needs: ['appointments.read', 'appointments.read_own'],
+    steps: [
+      {
+        text: 'Open Calendar and click Filter, next to the search box (or press F). Pick what to filter by: location, session type, status, setting, discipline, service, staff, client or room.',
+        shot: { src: 'calendar-filter-fields.png', caption: 'What you can filter by.' },
+      },
+      {
+        text: 'Tick one or more values. The number beside each is how many sessions have it in the dates shown. Tick two locations to see both; add another field to narrow it further.',
+        shot: { src: 'calendar-filter-values.png', caption: 'One location ticked.' },
+      },
+      {
+        text: 'Each filter shows as a chip under the toolbar. Click the chip to change it, its × to remove it, or Clear all to see everything again. In Staff view and Client view, only the people with a matching session stay listed.',
+        shot: { src: 'calendar-filter-chips.png', caption: 'Staff view, filtered to one location.' },
+      },
+      {
+        text: 'On a phone, Filter opens from the bottom of the screen. Tick what you want, then tap the blue Show button. The other switches are under Options.',
+        shot: { src: 'calendar-filter-phone.png', caption: 'Filtering on a phone.' },
+      },
+      { text: 'Click Key, on the right above the calendar, to see what the outlines, symbols and shading mean.' },
+    ],
+    situations: [
+      { when: 'A field isn’t in the list', shows: 'All the sessions shown are the same in it, so there is nothing to choose. Look at a longer range, or clear another filter.' },
+      { when: 'Not set', shows: 'The sessions with nothing in that field, for example no room.' },
+      { when: 'You filter by status Cancelled', shows: 'Only the cancelled sessions. The totals say 0 sessions and how many are cancelled, because cancelled sessions add no hours.' },
+      { when: 'You filter Staff view or Client view by a person’s name', shows: 'They stay listed even with no sessions that week.' },
+      { when: 'You want the clients whose weekly goal isn’t met', shows: 'Client view: Filter, then Weekly goal. Only for those who plan the schedule.' },
+      { when: 'A filter is on', shows: 'The totals say (filtered) and count only what is shown. Weekly goals and hours goals still count every session.' },
+      { when: 'You leave the page', shows: 'The filters are cleared: they aren’t kept.' },
+    ],
+  },
+  {
     id: 'move-sessions',
     area: 'Calendar and sessions',
     title: 'Move, stretch or duplicate a session on the calendar',
@@ -3087,7 +3124,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
       },
       {
-        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Options holds the other filters, and Key explains the colours.',
+        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Filter opens from the bottom of the screen, Options holds the other switches, and Key explains the colours.',
         shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
       },
       {

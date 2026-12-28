@@ -78,9 +78,9 @@ export function ClientDayOverlay({ client, day, startHour, endHour, hourHeight }
 }
 
 /** Key for the marks above. */
-export function ClientDaysLegend() {
+export function ClientDaysLegend({ className }: { className?: string }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Client days key">
+    <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Client days key">
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm border border-destructive/30 bg-unavailable" aria-hidden="true" />
         <HelpTarget help={CALENDAR_HELP.clientLeft}>Left</HelpTarget>
