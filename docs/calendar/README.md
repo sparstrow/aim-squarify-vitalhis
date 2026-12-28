@@ -5,6 +5,8 @@ Three screens of sessions from Clockify, under **Calendar** in the sidebar. A li
 
 Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
 
+**Session cards** (every calendar, and the recurring-sessions calendars) show the start and end time and how long the session lasts; Agenda rows show both too. A running timer has no end, so it shows its start only. On a narrow card the length drops under the times; on a narrow card placed by time it goes to the bottom, so a short block keeps the client's name. One-line cards (Month, very short blocks) show the start only when narrow, with the length last, so it is the first thing cut off.
+
 - **Schedule** (`/calendar`): Day / Week / Month / Agenda. The chosen view is kept in the browser (`localStorage`, the view name only).
   - **Week:** one column per day, with sessions placed by time. If a day needs more than 3 side-by-side lanes, it shows hourly blocks instead ("14 sessions", with a bar coloured by discipline). Clicking a block opens that day, scrolled to that hour. At this clinic's volume (about 80 sessions a day), side-by-side cards would be too thin to read.
   - **Day:** one column per staff member who has sessions that day, sorted by name, with "Unknown staff" last. A day with no sessions shows a single empty column.
