@@ -280,7 +280,7 @@ describe('ending a service checks what is still planned', () => {
     expect(res.json()).toMatchObject({ standing: 1, drafts: 1, booked: 1, bookedIds: [x.booked], canPlan: true, canDeleteBooked: true });
     // Ending after all of it: nothing left to clear.
     expect(await preview(x.c, x.svcId, day(60)).then((r) => r.json())).toMatchObject({ standing: 1, drafts: 0, booked: 0, bookedIds: [] });
-    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.service_plans_previewed' AND entity_id = $1`, [x.c]);
+    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.service_plans_previewed' AND entity_id = $1 ORDER BY occurred_at`, [x.c]);
     expect(audit.rows[0].metadata).toMatchObject({ standing: 1, drafts: 1, booked: 1 });
   });
 
