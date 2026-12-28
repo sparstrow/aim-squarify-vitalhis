@@ -97,11 +97,13 @@ function PagerButtons({ ids, id, noun, compact, onGo }: { ids: string[] | undefi
   const previous = at > 0 ? ids?.[at - 1] : undefined;
   const next = at >= 0 ? ids?.[at + 1] : undefined;
   const size = compact ? 'icon' : 'sm';
+  // A staff profile's top bar also holds their name, so the words wait for a wider window.
+  const words = noun === 'client' ? 'hidden lg:inline' : 'hidden xl:inline';
   return (
     <div role="group" aria-label={`Previous and next ${noun}`} className="flex shrink-0 items-center gap-1.5">
       <Button type="button" variant="outline" size={size} disabled={!previous} onClick={() => previous && onGo(previous)} aria-label={`Previous ${noun}`} title={`Previous ${noun}`}>
         <ChevronLeft aria-hidden="true" />
-        {!compact && <span className="hidden lg:inline">Prev</span>}
+        {!compact && <span className={words}>Prev</span>}
       </Button>
       {!compact && ids && at >= 0 && (
         <HelpTarget help={noun === 'client' ? PAGER_HELP.clients : PAGER_HELP.staff} className="hidden xl:inline-flex">
@@ -111,7 +113,7 @@ function PagerButtons({ ids, id, noun, compact, onGo }: { ids: string[] | undefi
         </HelpTarget>
       )}
       <Button type="button" variant="outline" size={size} disabled={!next} onClick={() => next && onGo(next)} aria-label={`Next ${noun}`} title={`Next ${noun}`}>
-        {!compact && <span className="hidden lg:inline">Next</span>}
+        {!compact && <span className={words}>Next</span>}
         <ChevronRight aria-hidden="true" />
       </Button>
     </div>

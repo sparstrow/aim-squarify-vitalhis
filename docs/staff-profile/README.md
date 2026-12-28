@@ -3,6 +3,8 @@
 ## Overview
 **Prev** / **Next** in the top bar go through the Staff list on the same tab: see [Previous and next](../clients/README.md#previous-and-next-on-a-profile).
 
+The last breadcrumb is the person's name. Clicking it lists all staff with a search (by full or Clockify name; people who aren't active are grouped at the end). Picking one opens their profile in place on the same tab; the icon on a row opens it in a new browser tab. On phones the same list opens from the button beside the name in the header. It reads `GET /api/staff` (`staff.read`); there is nothing new on the server.
+
 One page per staff member at `/staff/:id`. Open it by **double-clicking a row** on the Staff page, or with **View profile** in the Staff side pane. It needs `staff.read`; the back arrow returns to the list. Navigation is in place, not a new tab.
 
 **Header** (always visible), laid out like the client profile's:
