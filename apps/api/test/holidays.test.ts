@@ -941,7 +941,7 @@ describe('clinic holidays API and scheduling rules', () => {
       const s = cov.sessions.find((x) => x.start === '11:00')!;
       expect(s.closed).toBe('Clinic Day Off');
       expect(s.candidates).toEqual([]);
-      expect(s.cantCount).toBe(0);
+      expect(s.others).toEqual([]);
       expect(s.dyads).toEqual([]);
     });
 

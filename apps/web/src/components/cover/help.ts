@@ -30,7 +30,11 @@ export const COVER_HELP = {
   },
   almost: {
     title: 'Almost fits',
-    body: 'One thing is in the way, said in words (for example already booked, or hours at another location). Worth a look when nobody can take it.',
+    body: 'One thing is in the way, said in words (for example already booked, or hours at another location). Worth a look when nobody can take it. “Client keeps their therapist” means they’re free, but the family has to agree to someone else first.',
+  },
+  notMatch: {
+    title: 'Not a good match',
+    body: 'More than one thing is in the way, or they don’t offer the service, aren’t bookable or are on the client’s avoid list. Each reason is beside the name.',
   },
   notice: {
     title: 'Give notice before a change',
@@ -38,7 +42,7 @@ export const COVER_HELP = {
   },
   keep: {
     title: 'Only them',
-    body: 'Set on this client’s service. Only the therapists listed for it may see them, so nobody else is suggested. If none of them can, cancel the session and tell the family.',
+    body: 'Set on this client’s service. Only the therapists listed for it should see them, so nobody else is under Can take it. If none of them can, ask the family about someone under Almost fits, or cancel the session and tell them.',
     note: 'The session is still cancelled by you: cover changes nothing.',
   },
   siblings: {

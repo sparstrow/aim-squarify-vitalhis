@@ -147,7 +147,11 @@ describe('sick-day cover', () => {
     expect(all).not.toContain('Eli');
     expect(all).not.toContain('Sam');
     expect(all).not.toContain('Joy');
-    expect(one.cantCount).toBe(2);
+    // They're listed apart, with why.
+    expect(one.others.map((c) => [c.name, c.group, c.problems.map((p) => p.kind)])).toEqual([
+      ['Eli', 'cant', ['excluded']],
+      ['Joy', 'cant', ['no_service']],
+    ]);
   });
 
   it('puts a preferred assistant first for an assistant session', async () => {

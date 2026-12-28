@@ -18,7 +18,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `add_sessions` | appointments.create | 1 to 20 sessions, with their type, who is covered and an optional status (the holiday status is the only way to book on a closed day: not billed); one warning holds back all of them. Can save anyway |
 | `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered. Can save anyway |
 | `find_therapists` | schedule.plan | Every therapist for a time on one or more days, best first, with what is in the way, the sessions they have then and possible dyads ([therapist picker](../therapist-picker/README.md)); books nothing |
-| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each, and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
+| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each (for a client who keeps their therapist, who else is free if the family agrees), and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
 | `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md) or cancelled by its therapist: another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided. Can save anyway |
 | `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |

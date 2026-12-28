@@ -270,7 +270,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       const startMin = toMin(s.start);
       const endMin = toMin(s.end);
       let candidates: CoverSession['candidates'] = [];
-      let cantCount = 0;
+      let others: CoverSession['others'] = [];
       let dyads: CoverDyad[] = [];
       const clientAway = !!clientAwayAt(away.get(s.client_id) ?? [], date, startMin, endMin);
       const closed = closedAt(closedDays, { date, startMin, endMin }, s.location)?.name ?? null;
@@ -284,10 +284,8 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
           client: { id: s.client_id, workspace_id: s.workspace_id, clockify_project_id: s.project_id },
           cover: true,
         });
-        const others = result.candidates.filter((c) => c.staffId !== therapist.id);
-        // "Keep this therapist": nobody else covers, so others aren't listed.
-        candidates = others
-          .filter((c) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist'))
+        const everyone = result.candidates.filter((c) => c.staffId !== therapist.id);
+        const marked = everyone
           .map((c) => {
             const had = before.find((b) => b.clientId === s.client_id && b.staffId === c.staffId);
             const cancelledThis = backedOut.some((b) => b.client_id === s.client_id && b.staff_id === c.staffId && b.from < endMin && startMin < b.to);
@@ -295,8 +293,11 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
           })
           // Last of their group: the others haven't been asked yet.
           .sort((a, b) => Number(!!a.cancelledThis) - Number(!!b.cancelledThis));
-        cantCount = others.length - candidates.length;
-        if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, others, s);
+        // "Keep this therapist": nobody else is suggested, but they're listed apart, for when the family agrees to someone else.
+        const suggested = (c: SlotCandidate) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist');
+        candidates = marked.filter(suggested);
+        others = marked.filter((c) => !suggested(c));
+        if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, everyone, s);
       }
       sessions.push({
         id: s.id,
@@ -316,7 +317,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         undecided: s.off_state === 'undecided',
         outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
         candidates,
-        cantCount,
+        others,
         siblingsThen: (grouping.get(s.client_id)?.siblings ?? [])
           .filter((sib) => kin.some((k) => k.client_id === sib.id))
           .map((sib) => {

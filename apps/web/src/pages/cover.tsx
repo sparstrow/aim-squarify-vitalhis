@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Combobox } from '@/components/appointment-panel';
 import { COVER_HELP } from '@/components/cover/help';
 import { HelpTarget } from '@/components/help/help-target';
+import type { HelpEntry } from '@/components/help/types';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { hours, problemText } from '@/components/slot-finder/problem-text';
 import { TimeOffDecisionDialog } from '@/components/time-off-sessions/decision-dialog';
@@ -110,19 +111,24 @@ function FlagNotes({ s }: { s: CoverSession }) {
       )}
       {s.keptOnly !== null && (
         <p>
-          <HelpTarget help={COVER_HELP.keep}>{s.keptOnly.length ? `Keeps their therapist: only ${s.keptOnly.join(', ')} can cover` : 'Keeps their therapist: nobody else covers'}</HelpTarget>
+          <HelpTarget help={COVER_HELP.keep}>{s.keptOnly.length ? `Keeps their therapist: only ${s.keptOnly.join(', ')} can cover, unless the family agrees to someone else` : 'Keeps their therapist: someone else only if the family agrees'}</HelpTarget>
         </p>
       )}
     </div>
   );
 }
 
-/** What to say when nobody is free, and why a dyad isn't suggested if it isn't. */
-function nobodyText(s: CoverSession, almost: number) {
+/**
+ * What to say when nobody is free, and why a dyad isn't suggested if it isn't.
+ * `almost`: how many have one thing in the way; `ifAgreed`: how many of them only need the family to agree.
+ */
+function nobodyText(s: CoverSession, almost: number, ifAgreed: number) {
   if (s.keptOnly !== null) {
-    if (s.dyads.length) return 'Nobody is free. A dyad with their therapist could cover it.';
-    if (almost) return 'Nobody is free. See who almost fits, or cancel it and tell the family.';
-    return 'Cancel this session and tell the family.';
+    const ask = ifAgreed ? ` ${plural(ifAgreed, 'other therapist is', 'other therapists are')} free if the family agrees to someone else: ask them first.` : '';
+    if (s.dyads.length) return `Nobody they keep is free. A dyad with their therapist could cover it.${ask}`;
+    if (ask) return `Nobody they keep is free.${ask} If they’d rather not, move it or cancel it.`;
+    if (almost) return 'Nobody is free. See who almost fits, or move or cancel it, and tell the family.';
+    return 'Nobody is free. Move this session or cancel it, and tell the family.';
   }
   if (s.dyads.length) return 'Nobody is free. A dyad could cover it, or take it yourself.';
   const next = almost ? 'See who almost fits, or take it yourself.' : 'Take it yourself, or ask the family about another time.';
@@ -132,12 +138,40 @@ function nobodyText(s: CoverSession, almost: number) {
   return `Nobody is free. ${next}`;
 }
 
+/** People with something in the way, closed until opened. */
+function MoreList({ title, help, list, startOpen = false }: { title: string; help: HelpEntry; list: SlotCandidate[]; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  if (!list.length) return null;
+  return (
+    <div className="border-t">
+      <div className="flex items-center gap-1 px-2 py-1.5">
+        <Button variant="ghost" size="sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+          {title} ({list.length})
+        </Button>
+        <HelpTarget help={help}>
+          <span className="sr-only">{title}</span>
+        </HelpTarget>
+      </div>
+      {open && (
+        <ul className="divide-y border-t">
+          {list.map((c) => (
+            <Candidate key={c.staffId} c={c} showProblems />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function SessionCard({ s }: { s: CoverSession }) {
-  const [showAlmost, setShowAlmost] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const canEdit = useCan('appointments.edit');
   const fits = s.candidates.filter((c) => c.group === 'fits');
-  const almost = s.candidates.filter((c) => c.group === 'almost');
+  // The client keeps their therapist, and nothing else is in these people's way.
+  const ifAgreed = s.others.filter((c) => c.group === 'almost');
+  const almost = [...s.candidates.filter((c) => c.group === 'almost'), ...ifAgreed];
+  const notMatch = s.others.filter((c) => c.group === 'cant');
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
@@ -206,7 +240,7 @@ function SessionCard({ s }: { s: CoverSession }) {
                 ))}
               </ul>
             ) : (
-              <p className="px-4 pt-1 pb-3 text-sm">{s.closed ? `The clinic is closed then (${s.closed}).` : s.clientAway ? 'Nobody is free.' : nobodyText(s, almost.length)}</p>
+              <p className="px-4 pt-1 pb-3 text-sm">{s.closed ? `The clinic is closed then (${s.closed}).` : s.clientAway ? 'Nobody is free.' : nobodyText(s, almost.length, ifAgreed.length)}</p>
             )}
             {s.dyads.length > 0 && (
               <div className="border-t">
@@ -220,31 +254,8 @@ function SessionCard({ s }: { s: CoverSession }) {
                 </ul>
               </div>
             )}
-            {almost.length > 0 && (
-              <div className="border-t">
-                <div className="flex items-center gap-1 px-2 py-1.5">
-                  <Button variant="ghost" size="sm" onClick={() => setShowAlmost((v) => !v)} aria-expanded={showAlmost}>
-                    {showAlmost ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                    Almost fits ({almost.length})
-                  </Button>
-                  <HelpTarget help={COVER_HELP.almost}>
-                    <span className="sr-only">Almost fits</span>
-                  </HelpTarget>
-                </div>
-                {showAlmost && (
-                  <ul className="divide-y border-t">
-                    {almost.map((c) => (
-                      <Candidate key={c.staffId} c={c} showProblems />
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            {s.cantCount > 0 && (
-              <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-                {plural(s.cantCount, 'other')} can’t: they don’t offer the service, aren’t bookable, are on the avoid list,{s.keptOnly !== null && ' aren’t the therapist this client keeps,'} or have more than one thing in the way.
-              </p>
-            )}
+            <MoreList title="Almost fits" help={COVER_HELP.almost} list={almost} startOpen={!fits.length && !s.clientAway} />
+            <MoreList title="Not a good match" help={COVER_HELP.notMatch} list={notMatch} />
           </>
         )}
       </CardContent>
