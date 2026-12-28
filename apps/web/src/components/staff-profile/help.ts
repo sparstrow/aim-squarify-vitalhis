@@ -29,6 +29,11 @@ export const STAFF_HELP = {
     body: 'Everything about one team member: their details, the sessions they’re booked for, the hours they can work, the services they offer, time off and app access.',
     note: 'Anyone who can see staff can open it; changing it needs permission to edit staff.',
   },
+  switcher: {
+    title: 'Switch staff member',
+    body: 'The name of the person you are looking at. Click it to search for someone else and open their profile here, on the same tab.',
+    note: 'The icon beside a name in the list opens that profile in a new browser tab.',
+  },
   hoursBadge: {
     title: 'Hours badge',
     body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. How soon it shows is in Settings → Scheduling rules. Add another schedule to clear it.',

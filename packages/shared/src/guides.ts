@@ -367,6 +367,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'staff-profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
+        text: 'To go to someone else, click their name in the bar at the top and search. Picking a person opens their profile here, on the tab you are on. The icon beside a name opens that profile in a new browser tab instead. On a phone, use the arrows button beside the name.',
+        shot: { src: 'staff-profile-switcher.png', caption: 'Switching to another staff member.' },
+      },
+      {
         text: 'Overview starts with the Summary, their profile in a few sentences, and their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
         shot: { src: 'staff-profile-overview.png', caption: 'The Overview tab.' },
       },

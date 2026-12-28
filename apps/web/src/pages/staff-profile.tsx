@@ -60,6 +60,7 @@ import { useCan, useCanAny } from '@/lib/session';
 import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
 import { ProfilePager } from '@/components/profile-pager';
+import { StaffSwitcher } from '@/components/staff-switcher';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 import { HelpTarget } from '@/components/help/help-target';
@@ -320,6 +321,7 @@ function PhoneHeader({ member, canEdit }: { member: StaffMember; canEdit: boolea
           <HelpTarget help={STAFF_HELP.profile}>
             <h1 className="text-lg leading-tight font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
           </HelpTarget>
+          <StaffSwitcher staffId={member.id} compact />
           <StaffStatusMenu member={member} canEdit={canEdit} />
           {hoursBadgeText(member, endsSoon) ? (
             <HelpTarget help={STAFF_HELP.hoursBadge}>
