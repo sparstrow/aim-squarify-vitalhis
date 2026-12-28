@@ -589,10 +589,10 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Agreed schedule**, **Services**: click **Pause** under the service. Pick the day they expect to restart, or leave it empty.',
+              '**Agreed schedule**, **Services**: click **Pause** under the service. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
             ],
             schedule: [
-              'The pop-up lists the sessions planned until then. Choose cancel for the client, delete, or keep.',
+              'Sessions before the first day on hold stay. The pop-up lists the ones planned from then until they’re back. Choose cancel for the client, delete, or keep.',
               'Late ones are only cancelled if you tick **Cancel the late ones too**.',
             ],
             app: 'Other services carry on. A reminder comes about a week before the restart day.',
@@ -611,19 +611,19 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'They’re ready to come back',
             client: [
-              'Confirm with the family, then click **Resume** on the service.',
+              'Confirm with the family, then click **Resume** on the service (**Set first day back** if the pause hasn’t started) and pick their first day back.',
               'If the whole client was on hold, set **Status** back to **Active**.',
             ],
             schedule: [
               'Check that the recurring sessions still suit them and the therapist.',
             ],
-            app: 'The app never resumes a service by itself.',
+            app: 'The app never resumes a service by itself. The pause stays in the service’s history. If they stop again, click **Pause** again.',
             next: 'regular',
           },
           {
             when: 'The restart date moved',
             client: [
-              'Click **Change date** on the reminder.',
+              '**Agreed schedule**, **Services**: click **Change dates** under the service.',
             ],
             app: 'The reminder is set again for the new date.',
           },

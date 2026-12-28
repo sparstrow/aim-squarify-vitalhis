@@ -72,7 +72,11 @@ import {
   type LocationsResponse,
   type Permission,
   type ServiceOptions,
+  type LinkedService,
   type ServicePlans,
+  pauseOn,
+  pausesAhead,
+  pausesForReader,
   type ServicesResponse,
   type ServicesPreview,
   type StaffListResponse,
@@ -270,6 +274,9 @@ function conflictReason(c: NonNullable<Conflict>): string {
       return 'It’s outside the therapist’s hours';
   }
 }
+
+/** A client's service, with every time it was or will be paused. */
+const serviceForReader = (s: LinkedService, today: string) => ({ serviceId: s.id, name: s.name, onHold: !!pauseOn(s.pauses, today), pauses: pausesForReader(s.pauses), endedOn: s.endedOn });
 
 /** The warnings about one time; both checks (a new session and a changed one) share these. */
 function timeReasons(r: Pick<AvailabilityCheck, 'conflict' | 'booked' | 'dyad' | 'clientAway' | 'serviceHold' | 'notOffered' | 'closed' | 'outsideAvailability' | 'travel'> & { onHold?: boolean }): string[] {
@@ -620,7 +627,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         startDate: c.startDate,
         lastDay: c.lastDay,
         noticeBeforeChange: c.flags.noticeBeforeChange,
-        services: c.services.map((s) => ({ serviceId: s.id, name: s.name, onHold: !!s.hold, endedOn: s.endedOn })),
+        services: c.services.map((s) => serviceForReader(s, clinicToday(ctx.config.timeZone))),
         contacts: contacts.map(({ id: contactId, ...rest }) => ({ contactId, ...rest })),
       };
     },
@@ -1350,16 +1357,17 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_client_service',
     title: 'Change the services a client takes',
     description:
-      'One service at a time. add: they start taking it. pause: until a day, or with no date until someone resumes it. resume: it’s back. end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. Show the person the change and get their yes first. If sessions are still planned that a pause, end or removal affects, nothing is saved.',
+      'One service at a time. add: they start taking it. pause: from a day (today if left out; sessions before it stay) until a day, or with no return date until someone resumes it. For a service with an open pause it changes that pause’s dates. resume: the first day back of the pause that’s open or ahead; the day the pause starts takes a pause off that never happened. Earlier pauses stay as history (get_client). end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. Show the person the change and get their yes first. If sessions are still planned that a pause, end or removal affects, nothing is saved.',
     needs: ['clients.read', 'clients.edit', 'schedule.plan'],
     readOnly: false,
     input: z.object({
       clientId: id,
       serviceId: id.describe('From get_client, or service_list in view to add one (not the one from get_booking_options)'),
       action: z.enum(['add', 'pause', 'resume', 'end', 'restart', 'remove']),
-      date: day.optional().describe('pause: the day it’s back. end: the last day.'),
+      from: day.optional().describe('pause: its first day. Left out: today, or the day the open pause already starts.'),
+      date: day.optional().describe('pause: the day they expect to be back, left out when not known. resume: the first day back, today if left out. end: the last day.'),
     }),
-    run: async (ctx, { clientId, serviceId, action, date }) => {
+    run: async (ctx, { clientId, serviceId, action, from, date }) => {
       const now = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
       const mine = now.services.find((s) => s.id === serviceId);
       const ids = now.services.map((s) => s.id);
@@ -1384,11 +1392,17 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         if (!mine) throw new ToolError('This client doesn’t take this service.');
         if (action === 'end' && !date) throw new ToolError('Send the last day.');
         if (action === 'pause' && mine.endedOn) throw new ToolError('This service has ended. Restart it first.');
-        if (action === 'resume' && !mine.hold) throw new ToolError('This service isn’t paused.');
+        // The open pause, else the next one with a first day back.
+        const ahead = pausesAhead(mine.pauses, today);
+        const open = ahead.find((p) => p.resumedOn === null);
+        const pause = open ?? ahead[0];
+        if (action === 'resume' && !pause) throw new ToolError('This service isn’t paused.');
+        if (action === 'resume' && !date && pause!.from > today) throw new ToolError(`This pause starts on ${pause!.from}. Send the first day back, or ${pause!.from} to take the pause off.`);
+        const dates = { from: from ?? open?.from ?? today, until: date ?? null };
         if (action === 'restart' && !mine.endedOn) throw new ToolError('This service hasn’t ended.');
         const warnings =
           action === 'pause'
-            ? await planned('hold-preview', { until: date ?? null })
+            ? await planned('hold-preview', dates)
             : action === 'end'
               ? await planned('end-preview', { endedOn: date })
               : action === 'remove'
@@ -1399,13 +1413,13 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           if (goals.some((g) => g.serviceId === serviceId && (!g.endsOn || g.endsOn >= today))) warnings.push('A weekly goal for this service is still running');
         }
         if (warnings.length) return heldBack(warnings);
-        if (action === 'pause') await call(ctx, 'PUT', `${one}/hold`, { until: date ?? null });
-        else if (action === 'resume') await call(ctx, 'DELETE', `${one}/hold`);
+        if (action === 'pause') await (open ? call(ctx, 'PUT', `${one}/pauses/${open.id}`, dates) : call(ctx, 'POST', `${one}/pauses`, dates));
+        else if (action === 'resume') await call(ctx, 'POST', `${one}/pauses/${pause!.id}/resume`, { on: date ?? today });
         else if (action === 'remove') await call(ctx, 'PUT', url, { serviceIds: ids.filter((x) => x !== serviceId) });
         else await call(ctx, 'PUT', `${one}/end`, { endedOn: action === 'end' ? date : null });
       }
       const after = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
-      return { saved: true, services: after.services.map((s) => ({ serviceId: s.id, name: s.name, onHold: !!s.hold, endedOn: s.endedOn })) };
+      return { saved: true, services: after.services.map((s) => serviceForReader(s, today)) };
     },
   }),
   tool({

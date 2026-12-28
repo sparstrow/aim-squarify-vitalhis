@@ -503,7 +503,8 @@ describe('services a client takes', () => {
   beforeEach(async () => {
     service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
     for (const table of ['standing_sessions', 'client_goals', 'client_availability', 'draft_sessions']) await t.db.query(`UPDATE ${table} SET deleted_at = now() WHERE deleted_at IS NULL`);
-    await t.db.query(`UPDATE client_services SET deleted_at = NULL, ended_on = NULL, on_hold = false, hold_until = NULL WHERE client_id = $1 AND service_id = $2`, [clientId, service]);
+    await t.db.query(`UPDATE client_services SET deleted_at = NULL, ended_on = NULL WHERE client_id = $1 AND service_id = $2`, [clientId, service]);
+    await t.db.query(`DELETE FROM client_service_pauses`);
   });
 
   it('holds back a pause, an end or a removal while sessions are booked', async () => {
@@ -516,6 +517,17 @@ describe('services a client takes', () => {
     expect(await change('resume')).toMatchObject({ saved: true, services: [{ onHold: false }] });
     expect(await change('end', { date: dayAt(20) })).toMatchObject({ saved: true, services: [{ endedOn: dayAt(20) }] });
     expect(await change('restart')).toMatchObject({ saved: true, services: [{ endedOn: null }] });
+  });
+
+  it('pauses from a day ahead, keeps the pauses before, and takes off one that never happened', async () => {
+    // The booked session is before the pause, so it stays and nothing is held back.
+    expect(await change('pause', { from: dayAt(30) })).toMatchObject({ saved: true, services: [{ onHold: false, pauses: [{ from: dayAt(30), expectedBack: null, firstDayBack: null }] }] });
+    expect(await change('pause', { date: dayAt(40) })).toMatchObject({ saved: true, services: [{ pauses: [{ from: dayAt(30), expectedBack: dayAt(40) }] }] });
+    expect((await change('resume')).error).toMatch(/starts on/);
+    expect(await change('resume', { date: dayAt(42) })).toMatchObject({ saved: true, services: [{ pauses: [{ from: dayAt(30), firstDayBack: dayAt(42) }] }] });
+    expect(await change('pause', { from: dayAt(60) })).toMatchObject({ saved: true, services: [{ pauses: [{ from: dayAt(30) }, { from: dayAt(60) }] }] });
+    expect(await change('resume', { date: dayAt(60) })).toMatchObject({ saved: true, services: [{ pauses: [{ from: dayAt(30) }] }] });
+    expect((await use('get_client', { clientId })).services).toMatchObject([{ serviceId: service, onHold: false, pauses: [{ from: dayAt(30), firstDayBack: dayAt(42) }] }]);
   });
 
   it('removes one added by mistake and adds it again', async () => {

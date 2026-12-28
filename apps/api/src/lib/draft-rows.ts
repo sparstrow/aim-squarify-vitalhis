@@ -3,6 +3,7 @@ import type { DbClient } from '../db/pool.ts';
 import { workSettingsSql } from './clinic-settings.ts';
 import type { DraftToCheck } from './draft-checks.ts';
 import { excludedSql } from './exclusions.ts';
+import { serviceOffSql } from './service-hold.ts';
 
 /** A draft session with the names for the calendars and what the checks need. */
 export interface DraftSessionRow {
@@ -84,7 +85,7 @@ export async function loadAgreedRows(q: DbClient, timeZone: string, week: { id: 
       JOIN clients c ON c.id = ss.client_id AND c.deleted_at IS NULL AND c.care_status NOT IN ('on_hold', 'discharged')
        AND (c.start_date IS NULL OR c.start_date <= x.d) AND (c.last_day IS NULL OR c.last_day >= x.d)
      WHERE ss.deleted_at IS NULL AND ss.starts_on <= x.d AND (ss.ends_on IS NULL OR ss.ends_on >= x.d) AND c.workspace_id = ANY($4::text[])
-       AND NOT EXISTS (SELECT 1 FROM client_services h WHERE h.client_id = ss.client_id AND h.service_id = ss.service_id AND h.deleted_at IS NULL AND (h.on_hold OR x.d > h.ended_on))
+       AND NOT ${serviceOffSql('ss.client_id', 'ss.service_id', 'x.d')}
   )`;
   const { rows } = await q.query<AgreedRow>(`${rowsSql(agreed).replace(' AS excluded', ' AS excluded, d.known')} ${ORDER}`, [week.weekStart, timeZone, week.id, ws]);
   return rows;

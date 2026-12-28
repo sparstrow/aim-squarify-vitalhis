@@ -129,8 +129,16 @@ export const CLIENTS_HELP = {
   },
   serviceHold: {
     title: 'Service on hold',
-    body: 'This one service is paused, for example while the family is away or between programs. Their other services carry on. New drafts leave it out until someone confirms with the family and presses Resume. A reminder is raised a week before the return date.',
-    note: 'Needs the “Edit clients” permission to change.',
+    body: 'This one service is paused from that day, for example while the family is away or between programs. Sessions before it stay, and their other services carry on. New drafts leave it out until someone confirms the first day back with the family. A reminder is raised before the return date.',
+    note: 'Every pause is kept: open “earlier pauses” under the service to see when they stopped and came back. Needs the “Edit clients” permission to change.',
+  },
+  pauseFrom: {
+    title: 'On hold from',
+    body: 'The first day without sessions. It can be ahead: sessions before it stay on the schedule. It can also be a day that has passed, if you’re entering it late.',
+  },
+  pauseUntil: {
+    title: 'Expected back on',
+    body: 'The day the family thinks they’ll restart. Leave it empty if they don’t know yet. The pause doesn’t end by itself: you’re reminded before this day to confirm with them and set the first day back.',
   },
   serviceEnded: {
     title: 'Service ended',

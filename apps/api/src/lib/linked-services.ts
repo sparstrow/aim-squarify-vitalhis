@@ -3,6 +3,7 @@ import type { ServiceReviewAction } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { HttpError } from './errors.ts';
+import { pausesJson } from './service-hold.ts';
 
 /** A profile's service links: clients take services, staff offer them. */
 export const LINKS = {
@@ -19,9 +20,9 @@ export function linkedServicesJson(kind: LinkKind, ownerExpr: string): string {
   const { table, owner } = LINKS[kind];
   const extra =
     kind === 'client'
-      ? `'hold', CASE WHEN lsl_.on_hold THEN json_build_object('until', to_char(lsl_.hold_until, 'YYYY-MM-DD')) END,
+      ? `'pauses', ${pausesJson('lsl_.client_id', 'lsl_.service_id')},
              'startsOn', NULL, 'endedOn', to_char(lsl_.ended_on, 'YYYY-MM-DD')`
-      : `'hold', NULL, 'startsOn', to_char(lsl_.starts_on, 'YYYY-MM-DD'), 'endedOn', to_char(lsl_.ends_on, 'YYYY-MM-DD')`;
+      : `'pauses', '[]'::json, 'startsOn', to_char(lsl_.starts_on, 'YYYY-MM-DD'), 'endedOn', to_char(lsl_.ends_on, 'YYYY-MM-DD')`;
   // Aliases are prefixed (lsv_, lsl_, lsu_) so they can't shadow the caller's (e.g. staff s).
   return `coalesce((
     SELECT json_agg(json_build_object(

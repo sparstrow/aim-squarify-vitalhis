@@ -1998,20 +1998,20 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile, go to the Agreed schedule tab and find the Services list. Under the service, click Pause. Pick the day they expect to restart (you can leave it empty if nobody knows yet). If sessions are still booked or drafted until then, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
-        shot: { src: 'service-hold-pause.png', caption: 'Pausing ABA until Jan 5: booked and draft sessions are listed, with the late one called out.' },
+        text: 'Open the client’s profile, go to the Agreed schedule tab and find the Services list. Under the service, click Pause. Pick the first day on hold: today, or a day ahead if they still come until then. Pick the day they expect to restart (you can leave it empty if nobody knows yet). Sessions before the first day stay. If sessions are booked or drafted during the pause, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
+        shot: { src: 'service-hold-pause.png', caption: 'Pausing ABA from Dec 29 until Jan 18: the sessions planned between those days are listed.' },
       },
       {
         text: 'For a service that is finished, click End instead and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it. If sessions are still planned after that day (booked, in a draft, or standing), the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them.',
         shot: { src: 'service-hold-end.png', caption: 'Ending Speech Therapy: a booked session inside 24 hours is a late cancellation, only cancelled if you tick the box.' },
       },
       {
-        text: 'A week before the return date (Paused service reminder in Settings) a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
+        text: 'A week before the return date (Paused service reminder in Settings) a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service) and pick their first day back. If the date changed, click Change dates on the client’s service: the reminder is replaced for the new date.',
         shot: { src: 'service-hold-reminder.png', caption: 'The reminder a week before the return date, with Resume service.' },
       },
       {
         text: 'The app never resumes a service by itself. Until you press Resume, its sessions stay out of new drafts, even after the return date; the service reads “confirm and resume” in amber.',
-        shot: { src: 'service-hold-paused.png', caption: 'ABA on hold until Jan 5, Speech Therapy ended: the other services are untouched.' },
+        shot: { src: 'service-hold-paused.png', caption: 'ABA is on hold twice, with an earlier pause in its history. Speech Therapy has ended.' },
       },
       {
         text: 'Owners and admins can change the notice hours and the two cancellation statuses under Settings, Cancellations, Client cancellations.',
@@ -2021,7 +2021,10 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'All their services are paused', shows: 'Set the client’s Status to On hold as well. Drafts made before then get the warning “The client is on hold” and aren’t published. Their recurring sessions stay on the profile.' },
       { when: 'One service is paused and the client has others', shows: 'Only that service reads “On hold until …”. Their other services and sessions are untouched.' },
-      { when: 'You pause with no return date', shows: 'It reads “On hold”. No reminder is raised until you give a date.' },
+      { when: 'You pause with no return date', shows: 'It reads “On hold from …”. No reminder is raised until you give a date.' },
+      { when: 'The pause starts on a day ahead', shows: 'Sessions before that day stay and new ones are still made. Sessions from that day on get the warning “Service on hold”. Remove pause takes it off if it isn’t happening after all.' },
+      { when: 'A family pauses and comes back several times', shows: 'Each pause is kept with the day it started and the first day back, under “earlier pauses” below the service. Once a pause has a first day back, Pause again adds the next one.' },
+      { when: 'The new pause overlaps another one', shows: 'It isn’t saved. Set the first day back on the earlier pause first, or change the dates.' },
       { when: 'The return date is already within a week when you save', shows: 'The reminder is raised straight away.' },
       { when: 'You pause or end a service that still has recurring sessions', shows: 'New drafts and Make sessions ahead leave those sessions out. Sessions already made stay as they are: remove them from the calendar if they shouldn’t happen.' },
       { when: 'You pause or end a service and sessions are still planned in that time', shows: 'A warning in the pop-up with how many booked sessions, draft sessions and recurring sessions (recurring ones only when ending), and what should happen to them. Cancel for the client saves the cancellation status; delete removes them; keep leaves them for you.' },
@@ -2029,7 +2032,7 @@ export const GUIDES: Guide[] = [
       { when: 'A booked session starts within the notice hours (24 by default)', shows: 'It’s a late cancellation. The pop-up says how many, and (with the cancellation policy on) how many would be billed a fee or covered as free. They’re only cancelled if you tick “Cancel the late ones too”; otherwise they stay booked.' },
       { when: 'The notice hours or the cancellation statuses need changing', shows: 'Owners and admins change them under Settings, Cancellations, Client cancellations.' },
       { when: 'You can’t edit or delete booked sessions, or don’t have schedule access', shows: 'The warning says what you can’t clear. Ask someone who can, or do it from the calendar.' },
-      { when: 'You end a service that was paused', shows: 'The pause is cleared, the reminder closes, and it reads “Ended on …”.' },
+      { when: 'You end a service that was paused', shows: 'The pause stops today and stays in the history, one that hasn’t started is taken off, the reminder closes, and it reads “Ended on …”.' },
       { when: 'You don’t have Edit clients', shows: 'You can see what is paused or ended, but not change it.' },
     ],
   },

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { AlertTriangle, BellOff, Check, CheckCircle2, History, Loader2, Plus, Stethoscope, Trash2, UserCog, UserMinus, UserRound, X } from 'lucide-react';
 import type { Notification, NotificationStatus } from '@vitalhis/shared';
@@ -23,7 +24,7 @@ import {
 import { MY_NOTIFICATIONS_HELP } from '@/components/my-notifications/help';
 import { MyNotificationList, MySettingsLink } from '@/components/my-notifications/list';
 import { useMyNotificationSettings, useMyUnread } from '@/lib/my-notifications';
-import { useResumeService } from '@/components/service-hold';
+import { ResumeDialog } from '@/components/service-hold';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -68,8 +69,8 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
   const busy = dismiss.isPending || review.isPending || offer.isPending;
   const open = status === 'open';
   // A closed-by-me notification can still be acted on while the service needs review.
-  const resume = useResumeService(n.subject.id);
-  const resumable = canEditClients && n.kind === 'service_resume' && !n.resolved;
+  const [resuming, setResuming] = useState(false);
+  const resumable = canEditClients && n.kind === 'service_resume' && !n.resolved && !!n.pause;
   const actionable = canEdit && n.kind === 'service_review' && !n.resolved && n.link?.source === 'sessions';
   const unoffered = n.kind === 'service_not_offered';
   const left = n.kind === 'staff_left' || n.kind === 'client_left';
@@ -241,11 +242,12 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                 </Button>
               )}
               {resumable && (
-                <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy || resume.isPending} onClick={() => resume.mutate(n.service!.id)}>
-                  {resume.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy} onClick={() => setResuming(true)}>
+                  <Check aria-hidden="true" />
                   Resume service
                 </Button>
               )}
+              {resuming && n.pause && <ResumeDialog clientId={n.subject.id} service={n.service!} pause={n.pause} onClose={() => setResuming(false)} />}
               {(left || n.kind === 'service_resume') && (
                 <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
                   <Link to={n.subject.type === 'client' ? '/clients' : '/staff'}>Open {n.subject.type === 'client' ? 'Clients' : 'Staff'}</Link>

@@ -11,7 +11,7 @@ import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadClientsNotReceiving } from './client-left.ts';
 import { loadClosedDays } from './holidays.ts';
-import { loadServiceHolds } from './service-hold.ts';
+import { loadServiceHolds, serviceOffAt } from './service-hold.ts';
 import { loadOffers } from './staff-offers.ts';
 import { loadGenderBlocked } from './gender-rule.ts';
 
@@ -376,9 +376,8 @@ export async function prepareDraftChecks(
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
-    const hold = d.serviceId ? holds.get(`${d.clientId}|${d.serviceId}`) : undefined;
-    if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
-    else if (hold?.endedOn && d.date > hold.endedOn) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
+    const serviceOff = d.serviceId ? serviceOffAt(holds.get(`${d.clientId}|${d.serviceId}`), d.date) : null;
+    if (serviceOff) warnings.push(serviceOff);
     const closed = closedAt(closedDays, span, d.location);
     if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
     if (settings.checkClientAvailability && clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });

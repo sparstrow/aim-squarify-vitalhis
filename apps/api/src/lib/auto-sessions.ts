@@ -25,6 +25,7 @@ import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { fetchStatusOptions, pickStatus } from './session-status.ts';
 import type { StatusUndo } from './status-billing.ts';
 import { sessionWarnings } from './session-warnings.ts';
+import { serviceOffSql } from './service-hold.ts';
 import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 
@@ -230,11 +231,7 @@ export async function fillWeek(
                  AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
                       AND cand.start_time::interval < t.end_time::interval))
             ) AS client_off,
-            EXISTS (
-              SELECT 1 FROM client_services h
-               WHERE h.client_id = cand.client_id AND h.service_id = cand.service_id AND h.deleted_at IS NULL
-                 AND (h.on_hold OR cand.on_date > h.ended_on)
-            ) AS held
+            ${serviceOffSql('cand.client_id', 'cand.service_id', 'cand.on_date')} AS held
        FROM cand WHERE ${only.join(' AND ')}`,
     params,
   );

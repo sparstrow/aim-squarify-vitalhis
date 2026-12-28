@@ -19,7 +19,7 @@ import {
 
 const TODAY = '2026-12-24'; // A Thursday.
 const TZ = 'America/Toronto';
-const service = (id: string, name: string, x: Partial<LinkedService> = {}): LinkedService => ({ id, name, active: true, kind: 'client', source: 'user', sessions: 1, lastSessionAt: null, needsReview: false, addedBy: null, hold: null, startsOn: null, endedOn: null, ...x });
+const service = (id: string, name: string, x: Partial<LinkedService> = {}): LinkedService => ({ id, name, active: true, kind: 'client', source: 'user', sessions: 1, lastSessionAt: null, needsReview: false, addedBy: null, pauses: [], startsOn: null, endedOn: null, ...x });
 const note = (id: string, body: string, createdAt: string, status: Note['status'] = 'valid'): Note => ({ id, entityType: 'client', entityId: 'c', body, author: { id: 'u', name: 'Dana' }, createdAt, status, invalid: null, canInvalidate: false });
 const text = (lines: { key: string; text: string }[]) => Object.fromEntries(lines.map((l) => [l.key, l.text]));
 
@@ -67,9 +67,20 @@ describe('client summary', () => {
     expect(text(lines).plan).toBe('ABA Direct - Clinic with Alex Rivera on Monday to Thursday, 9 AM to 12 PM, at Main Clinic. ABA Direct - Clinic with Alex Rivera on Friday, 1:30 PM to 2:30 PM, from Fri, Jan 8, 2027.');
   });
 
+  it('says which services are paused now or later, and until when', () => {
+    const about = (...pauses: [from: string, until: string | null, resumedOn: string | null][]) =>
+      text(run({ client: { ...client, services: [service('aba', 'ABA', { pauses: pauses.map(([from, until, resumedOn], i) => ({ id: `p${i}`, from, until, resumedOn, serviceEnded: false })) }), service('ot', 'OT')] } })).about;
+    expect(about(['2026-12-01', null, null])).toMatch(/They take OT\. ABA is paused, with no date to restart\.$/);
+    expect(about(['2026-10-01', null, '2026-11-02'])).toMatch(/They take ABA and OT\.$/); // over
+    expect(about(['2026-12-01', '2027-01-04', '2027-01-11'], ['2027-02-01', null, null])).toMatch(
+      /They take OT\. ABA is paused until Mon, Jan 11, 2027\. ABA will be paused from Mon, Feb 1, 2027, with no date to restart\.$/,
+    );
+    expect(about(['2027-01-04', null, null])).toMatch(/They take ABA and OT\. ABA will be paused from Mon, Jan 4, 2027, with no date to restart\.$/);
+  });
+
   it('lists what is coming up', () => {
     const lines = run({
-      client: { ...client, lastDay: '2027-02-26', services: [service('aba', 'ABA Direct - Clinic', { hold: { until: '2027-01-11' } }), service('ot', 'OT - Clinic')] },
+      client: { ...client, lastDay: '2027-02-26', services: [service('aba', 'ABA Direct - Clinic', { pauses: [{ id: 'p', from: '2026-12-01', until: '2027-01-11', resumedOn: null, serviceEnded: false }] }), service('ot', 'OT - Clinic')] },
       agreed: {
         ...agreed,
         timeOff: [

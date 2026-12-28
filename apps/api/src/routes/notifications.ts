@@ -12,12 +12,14 @@ import {
   type NotificationResolution,
   type NotificationsResponse,
   type NotificationsSummary,
+  type ServicePause,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requireAllPermissions, requirePermission, requireSettingsView } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { pausesJson } from '../lib/service-hold.ts';
 
 /**
  * Notifications (see packages/shared/src/notifications.ts). Each user sees the ones about profiles
@@ -55,6 +57,7 @@ interface Row {
   resolution: NotificationResolution;
   resolved_by_name: string | null;
   dismissed_at: Date | null;
+  pauses: ServicePause[] | null;
 }
 
 async function loadSettings(q: DbClient): Promise<NotificationSettings> {
@@ -86,6 +89,7 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
               n.service_id, sv.name AS service_name,
               l.source AS link_source, l.session_count AS link_sessions, l.last_session_at AS link_last_session_at,
               l.created_at AS link_added_at,
+              CASE WHEN n.kind = 'service_resume' AND n.resolved_at IS NULL THEN ${pausesJson('n.subject_id', 'n.service_id')} END AS pauses,
               n.resolved_at, n.resolution, ru.name AS resolved_by_name, d.dismissed_at
          FROM notifications n
          LEFT JOIN services sv ON sv.id = n.service_id
@@ -127,6 +131,7 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
             ? { lastDay: r.details.lastDay, account: r.details.account ?? (r.details.accountTurnedOff ? 'turned_off' : 'none') }
             : null,
         resumeOn: r.kind === 'service_resume' ? (r.details?.resumeOn ?? null) : null,
+        pause: r.pauses?.find((p) => p.resumedOn === null) ?? null,
         notOffered: r.kind === 'service_not_offered' && r.details ? { sessions: r.details.sessions!, firstOn: r.details.firstOn!, lastOn: r.details.lastOn! } : null,
         link: r.kind === 'service_review' && r.link_source
           ? {
