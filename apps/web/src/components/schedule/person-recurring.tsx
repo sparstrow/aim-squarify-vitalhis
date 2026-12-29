@@ -87,10 +87,13 @@ function Totals({ rows }: { rows: readonly StandingListRow[] }) {
 function RecurringFrame({
   person,
   head,
+  tools,
   children,
 }: {
   person: RecurringPerson;
   head?: ReactNode;
+  /** Beside the totals, once there are sessions. */
+  tools?: (rows: StandingListRow[], disciplines: CalendarResponse['disciplines']) => ReactNode;
   children: (rows: StandingListRow[], openId: string | null, open: (id: string) => void, disciplines: CalendarResponse['disciplines']) => ReactNode;
 }) {
   const own = 'own' in person;
@@ -106,8 +109,9 @@ function RecurringFrame({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {query.data ? <Totals rows={rows} /> : <Skeleton className="h-4 w-48" />}
+        {query.data && current.length > 0 && tools?.(current, query.data.disciplines)}
         {head}
       </div>
       {query.isError ? (
@@ -245,7 +249,18 @@ function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; di
 export function RecurringWeek({ person, head }: { person: RecurringPerson; head?: ReactNode }) {
   const fields: ChipField[] = ['time', 'clientId' in person ? 'staff' : 'client', 'service', 'room'];
   return (
-    <RecurringFrame person={person} head={head}>
+    <RecurringFrame
+      person={person}
+      head={head}
+      tools={(rows, disciplines) => (
+        <>
+          <ColourKey rows={rows} disciplines={disciplines} />
+          <div className="ml-auto flex">
+            <FullDayButton />
+          </div>
+        </>
+      )}
+    >
       {(rows, openId, open, disciplines) => {
         const sessions = rows.map(toCalendar);
         // Monday to Friday, and the weekend only when something is on it.
@@ -257,13 +272,7 @@ export function RecurringWeek({ person, head }: { person: RecurringPerson; head?
           day: new Date(2024, 0, d),
         }));
         return (
-          <div className="flex min-h-104 flex-1 flex-col gap-2 md:[contain:size]">
-            <div className="flex items-center justify-between gap-3">
-              <ColourKey rows={rows} disciplines={disciplines} />
-              <div className="ml-auto flex">
-                <FullDayButton />
-              </div>
-            </div>
+          <div className="flex min-h-90 flex-1 flex-col md:[contain:size]">
             <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
           </div>
         );

@@ -193,6 +193,14 @@ export function ProgramDetailPage() {
     </Link>
   );
 
+  const backButton = (
+    <Button asChild variant="outline" size="icon" className="shrink-0" aria-label="Back to Programs &amp; events" title="Back to Programs &amp; events">
+      <Link to="/programs">
+        <ArrowLeft aria-hidden="true" />
+      </Link>
+    </Button>
+  );
+
   if (detailQuery.isError) {
     const err = detailQuery.error;
     const isNotFound = err instanceof ApiRequestError && err.status === 404;
@@ -244,8 +252,7 @@ export function ProgramDetailPage() {
   if (!canEdit) {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-4">
-        {backLink}
-        <PageHeader title={detail.name} help={PROGRAMS_HELP.readOnlySchedule} />
+        <PageHeader back={backButton} title={detail.name} help={PROGRAMS_HELP.readOnlySchedule} />
         <ProgramReadOnlyView detail={detail} isOwnOnly={isOwnOnly} />
       </div>
     );
@@ -310,48 +317,44 @@ export function ProgramDetailPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 pb-16">
-      {backLink}
-
+    <div className="mx-auto w-full max-w-5xl space-y-4 pb-16">
       <PageHeader
+        back={backButton}
         title={currentDraft.details.name.trim() || currentBase.name}
         help={PROGRAMS_HELP.detailPage}
+        description={showBook ? (bookBlocker ?? 'Ready to review and book unbooked rows to Clockify.') : undefined}
         actions={
-          // A weekly group that has been booked keeps its history: it ends with a last date (Change group).
-          currentBase.weekly?.bookWeekly ? undefined : (
-            <LockedHint locked={anyBooked} reason={LOCKED_BOOKED_DETAILS_REASON}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={anyBooked}
-                className="text-destructive hover:text-destructive"
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2 aria-hidden="true" />
-                Delete program
-              </Button>
-            </LockedHint>
-          )
+          <>
+            {/* A weekly group that has been booked keeps its history: it ends with a last date (Change group). */}
+            {!currentBase.weekly?.bookWeekly && (
+              <LockedHint locked={anyBooked} reason={LOCKED_BOOKED_DETAILS_REASON}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={anyBooked}
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Delete program
+                </Button>
+              </LockedHint>
+            )}
+            {showBook && (
+              <span className="flex items-center gap-1.5">
+                <Button type="button" size="sm" disabled={bookBlocker !== null} onClick={() => setBookOpen(true)}>
+                  <Send aria-hidden="true" />
+                  Book in Clockify
+                </Button>
+                <HelpTarget help={PROGRAMS_HELP.bookInClockify} label="Book in Clockify">
+                  {null}
+                </HelpTarget>
+              </span>
+            )}
+          </>
         }
       />
-
-      {showBook && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3">
-          <div className="flex items-center gap-1.5">
-            <Button type="button" size="sm" disabled={bookBlocker !== null} onClick={() => setBookOpen(true)}>
-              <Send aria-hidden="true" />
-              Book in Clockify
-            </Button>
-            <HelpTarget help={PROGRAMS_HELP.bookInClockify} label="Book in Clockify">
-              {null}
-            </HelpTarget>
-          </div>
-          <p className="min-w-0 text-xs text-muted-foreground">
-            {bookBlocker ?? 'Ready to review and book unbooked rows to Clockify.'}
-          </p>
-        </div>
-      )}
 
       {currentBase.weekly && <WeeklyCard detail={currentBase} weekly={currentBase.weekly} dirty={dirty} onEdit={() => setWeeklyOpen(true)} onSaved={showSaved} />}
 

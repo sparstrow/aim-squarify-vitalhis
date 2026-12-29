@@ -9,14 +9,14 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
-import { ClientContactsSection } from '@/components/client-contacts';
+import { ClientContactsSection, MainContact } from '@/components/client-contacts';
 import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection, notesQuery } from '@/components/notes/notes-section';
 import { SummaryCard } from '@/components/profile-summary';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { todayIso } from '@/components/staff-profile/time-off';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
-import { BirthDateValue } from '@/components/client-birth-date';
+import { ageToday, BirthDateValue } from '@/components/client-birth-date';
 import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, StartDateValue, SessionDate, clientDetailQuery } from '@/components/client-panel';
 import { ClientServicesSection } from '@/components/client-services';
 import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
@@ -33,6 +33,7 @@ import { ScheduleCalendar } from '@/pages/calendar';
 import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
+import { formatWhen } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { OverviewWithAppointment, UpcomingWarningsCard, upcomingWarningsQuery } from '@/components/upcoming-warnings';
 import { useClinicSettings } from '@/lib/clinic-settings';
@@ -40,12 +41,13 @@ import { useCan, useCanAny } from '@/lib/session';
 import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
 import { ProfilePager } from '@/components/profile-pager';
-import { DetailRows } from '@/components/profile-details';
+import { BarFact, ProfileBar } from '@/components/profile-bar';
+import { DetailRows, type ProfileFact } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 
 /**
- * Client profile (/clients/profile): a compact header (who they are, last and next session, and chips
- * for the flags that are on), then tabs: Overview, Schedule (their sessions by day, week, month or
+ * Client profile (/clients/profile): one row on top (who they are, chips for the flags that are on, next and
+ * last session, who to call; the rest under All details), then tabs: Overview, Schedule (their sessions by day, week, month or
  * agenda), Goals and Services, Recurring sessions (a calendar or a list), Availability, Preferences, Proposal and
  * Billing. Someone who can't plan schedules gets the services on a tab of their own. Opened from the Clients
  * page (double-click a row, or "View profile" in its pane). The client id is in history state, never
@@ -131,16 +133,11 @@ function BackLink() {
 function ProfileSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading client profile">
-      <Card>
-        <CardContent className="flex gap-4 max-md:px-4">
-          <Skeleton className="size-16 shrink-0 rounded-full max-md:hidden" />
-          <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-6 w-56 max-w-full" />
-            <Skeleton className="h-4 w-40 max-w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-9 shrink-0" />
+        <Skeleton className="size-8 shrink-0 rounded-full max-md:hidden" />
+        <Skeleton className="h-6 w-56 max-w-full" />
+      </div>
       <Skeleton className="h-9 w-full max-w-xl" />
       <Skeleton className="h-64 w-full" />
     </div>
@@ -159,6 +156,8 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
 
   const [layout, setLayout] = useRecurringLayout('calendar');
   const phone = usePhone();
+  /** All details, in the top row. */
+  const [details, setDetails] = useState(false);
   const tabs: { id: ClientProfileTab; label: string; count?: number; attention?: boolean }[] = [
     { id: 'overview', label: 'Overview' },
     ...(phone ? [{ id: 'details' as const, label: 'Details' }] : []),
@@ -178,7 +177,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
-  // Services are on Goals and Services for someone who can plan; phones have the header on Details.
+  // Services are on Goals and Services for someone who can plan; contacts, gender and start date are under All details, which phones have as the Details tab.
   const toFill = (key: ClientMissing) => {
     const header = phone ? 'details' : tab;
     const tabs: Record<ClientMissing, ClientProfileTab> = {
@@ -200,6 +199,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
     // Filled in on the list's rows.
     if (key === 'standingLocation' || key === 'standingRoom') setLayout('list');
     if (tabs[key] !== tab) onTab(tabs[key]);
+    if (tabs[key] === header && !phone && ['contact', 'gender', 'startDate'].includes(key)) setDetails(true);
     openFill(key);
   };
   const toFlags = () => {
@@ -209,8 +209,8 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
 
   return (
     <>
-      {phone ? <PhoneHeader c={c} onFlags={toFlags} /> : <ProfileHeader c={c} onFlags={toFlags} />}
-      <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1">
+      {phone ? <PhoneHeader c={c} onFlags={toFlags} /> : <ProfileHeader c={c} onFlags={toFlags} open={details} onOpenChange={setDetails} />}
+      <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1 md:-mt-3">
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
       </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
@@ -252,8 +252,6 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
 
 // ─── Header ───
 
-const SERVICE_CHIPS = 3;
-
 function Chip({ icon, children, onClick, title }: { icon?: ReactNode; children: ReactNode; onClick?: () => void; title?: string }) {
   const cls = 'inline-flex max-w-56 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs [&>svg]:size-3 [&>svg]:shrink-0';
   const body = (
@@ -274,7 +272,7 @@ function Chip({ icon, children, onClick, title }: { icon?: ReactNode; children: 
 }
 
 const keptNames = (c: ClientDetail) => (c.flags.keepTherapist ? c.flags.keptStaff.map((s) => s.name) : []);
-const hasFlags = (c: ClientDetail) => c.flags.noticeBeforeChange || keptNames(c).length > 0 || !!c.dyad || c.grouping.siblings.length > 0;
+const flagCount = (c: ClientDetail) => [c.flags.noticeBeforeChange, keptNames(c).length > 0, !!c.dyad, c.grouping.siblings.length > 0].filter(Boolean).length;
 
 /** A chip for each flag that is on; each goes to the Flags card. */
 function FlagChips({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
@@ -330,7 +328,36 @@ function PhoneHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
   );
 }
 
-/** Phones only: what the header holds on a wider screen. */
+const plural = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`;
+
+/** Everything about them that isn't on a tab: under All details, and on phones the Details tab. */
+const clientFacts = (c: ClientDetail): ProfileFact[] => [
+  { icon: <CalendarClock />, label: 'Next session', help: CLIENTS_HELP.nextSession, value: <SessionDate iso={c.nextSessionAt} empty="None booked" /> },
+  { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
+  { icon: <UserRound />, label: 'Gender', help: GENDER_HELP.gender, value: <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} /> },
+  { icon: <Cake />, label: 'Date of birth', help: CLIENTS_HELP.dateOfBirth, value: <BirthDateValue c={c} /> },
+  { icon: <CalendarDays />, label: 'Start date', help: CLIENTS_HELP.startDate, value: <StartDateValue c={c} /> },
+  { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
+  { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: plural(c.sessionsLastYear, 'session') },
+  {
+    icon: <Stethoscope />,
+    label: 'Services',
+    wide: true,
+    value: c.services.length ? (
+      <span className="flex flex-wrap gap-1.5 max-md:justify-end">
+        {c.services.map((s) => (
+          <Chip key={s.id} title={s.name}>
+            {s.name}
+          </Chip>
+        ))}
+      </span>
+    ) : (
+      <span className="text-muted-foreground">None yet</span>
+    ),
+  },
+];
+
+/** Phones only: what All details holds on a wider screen. */
 function DetailsTab({ c }: { c: ClientDetail }) {
   return (
     <div className="space-y-4">
@@ -341,118 +368,38 @@ function DetailsTab({ c }: { c: ClientDetail }) {
       </Card>
       <Card className="py-2">
         <CardContent className="px-4">
-          <DetailRows
-            facts={[
-              { icon: <CalendarClock />, label: 'Next session', help: CLIENTS_HELP.nextSession, value: <SessionDate iso={c.nextSessionAt} empty="None booked" /> },
-              { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
-              { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: `${c.sessionsLastYear.toLocaleString()} sessions` },
-              { icon: <UserRound />, label: 'Gender', help: GENDER_HELP.gender, value: <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} /> },
-              { icon: <Cake />, label: 'Date of birth', help: CLIENTS_HELP.dateOfBirth, value: <BirthDateValue c={c} /> },
-              { icon: <CalendarDays />, label: 'Start date', help: CLIENTS_HELP.startDate, value: <StartDateValue c={c} /> },
-              { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
-              {
-                icon: <Stethoscope />,
-                label: 'Services',
-                value: c.services.length ? (
-                  <span className="flex flex-wrap justify-end gap-1.5">
-                    {c.services.map((s) => (
-                      <Chip key={s.id} title={s.name}>
-                        {s.name}
-                      </Chip>
-                    ))}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">None yet</span>
-                ),
-              },
-            ]}
-          />
+          <DetailRows facts={clientFacts(c)} />
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
-  const more = c.services.length - SERVICE_CHIPS;
+/** One row: who they are, the flags that are on, the next and last session, and who to call. */
+function ProfileHeader({ c, onFlags, open, onOpenChange }: { c: ClientDetail; onFlags: () => void; open: boolean; onOpenChange: (open: boolean) => void }) {
+  // Flags are never left out, so the rest gets shorter.
+  const flags = flagCount(c);
   return (
-    <Card className="@container gap-0 overflow-hidden py-0">
-      {/* Who they are, who to write to, and what to know about them. */}
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
-        <div className="flex min-w-0 items-center gap-4">
-          <BackLink />
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary" aria-hidden="true">
-            {initials(c.name)}
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <div className="contents">
-                <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
-                <CareStatusMenu c={c} />
-              </div>
-              {c.archived && (
-                <HelpTarget help={CLIENTS_HELP.archived}>
-                  <Badge variant="outline">Archived in Clockify</Badge>
-                </HelpTarget>
-              )}
-            </div>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
-            </p>
-          </div>
-        </div>
-        <div className="min-w-0 @6xl:flex-1 @6xl:border-l @6xl:pl-6 @max-6xl:order-last @max-6xl:w-full">
-          <ClientContactsSection compact clientId={c.id} clientName={c.name} />
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end @6xl:max-w-1/4">
-          <FlagChips c={c} onFlags={onFlags} />
-          {c.services.slice(0, SERVICE_CHIPS).map((s) => (
-            <Chip key={s.id} title={s.name}>
-              {s.name}
-            </Chip>
-          ))}
-          {more > 0 && <Chip title={c.services.slice(SERVICE_CHIPS).map((s) => s.name).join(', ')}>{`+${more}`}</Chip>}
-          {!hasFlags(c) && !c.services.length && <span className="text-xs text-muted-foreground">No flags or services yet</span>}
-        </div>
-      </div>
-      {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-6">
-        <Fact icon={<UserRound />} label="Gender" help={GENDER_HELP.gender} className="@lg:col-span-2 @5xl:col-span-1">
-          <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} />
-        </Fact>
-        <Fact icon={<Cake />} label="Date of birth" help={CLIENTS_HELP.dateOfBirth} className="@lg:col-span-2 @5xl:col-span-1">
-          <BirthDateValue c={c} />
-        </Fact>
-        <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate}>
-          <StartDateValue c={c} />
-        </Fact>
-        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay}>
-          <LastDayValue c={c} />
-        </Fact>
-        <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
-          <SessionDate iso={c.lastSessionAt} empty="None yet" />
-        </Fact>
-        <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
-          <SessionDate iso={c.nextSessionAt} empty="None booked" />
-        </Fact>
-      </div>
-    </Card>
-  );
-}
-
-function Fact({ icon, label, help, className, children }: { icon: ReactNode; label: string; help?: HelpEntry; className?: string; children: ReactNode }) {
-  return (
-    <div className={cn('flex min-w-0 items-start gap-2.5 bg-card px-5 py-3', className)}>
-      <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-          {help ? <HelpTarget help={help}>{label}</HelpTarget> : label}
-        </p>
-        <div className="mt-0.5 text-sm">{children}</div>
-      </div>
-    </div>
+    <ProfileBar back={<BackLink />} initials={initials(c.name)} details={clientFacts(c)} extra={<ClientContactsSection compact clientId={c.id} clientName={c.name} />} open={open} onOpenChange={onOpenChange}>
+      <h1 className="min-w-0 text-lg leading-tight font-semibold tracking-tight">{c.name}</h1>
+      <CareStatusMenu c={c} />
+      {c.archived && (
+        <HelpTarget help={CLIENTS_HELP.archived}>
+          <Badge variant="outline">Archived in Clockify</Badge>
+        </HelpTarget>
+      )}
+      <FlagChips c={c} onFlags={onFlags} />
+      {flags < 2 && ageToday(c.dateOfBirth) && <span className="text-sm whitespace-nowrap text-muted-foreground @max-5xl:hidden">{ageToday(c.dateOfBirth)}</span>}
+      <BarFact label="Next" from="sm">
+        <span className="font-medium">{c.nextSessionAt ? formatWhen(c.nextSessionAt) : 'None booked'}</span>
+      </BarFact>
+      <BarFact label="Last" from={flags ? 'xl' : 'lg'}>
+        <span className="font-medium">{c.lastSessionAt ? formatWhen(c.lastSessionAt) : 'None yet'}</span>
+      </BarFact>
+      <BarFact from={flags > 1 ? 'lg' : 'md'}>
+        <MainContact short={flags > 1} clientId={c.id} onMore={() => onOpenChange(true)} />
+      </BarFact>
+    </ProfileBar>
   );
 }
 

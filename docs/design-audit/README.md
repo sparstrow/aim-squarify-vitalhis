@@ -1,6 +1,6 @@
 # Design audit: screen space and finding things
 
-Status: audit done, mockups drawn. Built so far: **calendars fitted to the hours with sessions** ([calendar](../calendar/README.md#hours-shown)). Each other step is built only once it is approved.
+Status: audit done, mockups drawn. Built so far: **calendars fitted to the hours with sessions** ([calendar](../calendar/README.md#hours-shown)) and the **one-row top of client, staff and program pages** ([clients](../clients/README.md#client-profile-clientsprofile)). Each other step is built only once it is approved.
 
 ## Overview
 Every page was opened in the demo clinic at three sizes: large screen (1918 × 889), small laptop (1366 × 625) and phone (390 × 780). 27 serious and 13 medium problems were found. Most come from six shared causes.
@@ -111,7 +111,7 @@ Where they live in the code:
 
 ## Suggested order of work
 
-1. **Profile header and fitted calendars** (the calendars are built, the header isn't: on a laptop a profile's calendar still starts low on the screen). Fixes your screenshot on client and therapist profiles, and the main Calendar.
+1. **Profile header and fitted calendars** (built). Fixes your screenshot on client and therapist profiles, and the main Calendar.
 2. **Lists that fit.** Appointments, Weekly recurring sessions, Clients, Staff, Invoices, with warning reasons in words.
 3. **The menu.** Grouped menu on computers, bottom bar on phones.
 4. **Phone pages.** Compact rows and the day-by-day calendar.
