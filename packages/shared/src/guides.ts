@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has one row on top and a row of tabs. The top row says who they are and, in chips, what is switched on for them; All details has the rest. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has one row on top and a row of tabs. The top row says who they are and, in chips, what is switched on for them; All details has the rest. Overview has a Summary in plain English, what needs fixing beside it, and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     needs: 'clients.read',
     steps: [
@@ -24,8 +24,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-all-details.png', caption: 'All details, open.' },
       },
       {
-        text: 'Overview starts with the Summary: the profile in a few sentences. Click a line to open the tab it comes from. Under it, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
-        shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
+        text: 'Overview starts with the Summary: the profile in a few sentences. What needs a look comes first. Click a line to open the tab it comes from. An amber button beside the title appears when there are recurring sessions to check or a service to review: click it to go there. Beside the Summary (under it on a phone or a narrow window) are Upcoming appointment warnings and Missing information, which says where each item is filled in; click one to go and add it. Notes and Conversations are under the Summary, a line each on small screens: click the line to open it. If a service’s only therapist has left, a red issue shows above it all.',
+        shot: { src: 'profile-overview.png', caption: 'The Overview tab: the Summary, and what to fix beside it.' },
       },
       {
         text: 'Goals and Services has a block per discipline: its weekly goal on the left, and on the right a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, and its hours each week from the recurring sessions. Add goal starts a discipline, and Add in its block adds a service of it. The pencils change the goal or the service. The … menu on a service has Pause, End and Remove.',
@@ -55,7 +55,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You can’t plan schedules', shows: 'No Goals and Services, Recurring sessions, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
-      { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and only the notes follow.' },
+      { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and there is no Missing information card.' },
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
       { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
       { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
@@ -85,7 +85,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'missing-filter.png', caption: 'Only the clients with no weekly goal.' },
       },
       {
-        text: 'Double-click a client. On Overview, Missing information lists each thing and why it matters.',
+        text: 'Double-click a client. On Overview, Missing information lists each thing and the tab where it’s filled in. Point at one to read why it matters; on a phone that’s written under it.',
         shot: { src: 'missing-overview.png', caption: 'Missing information on the Overview tab.' },
       },
       {
@@ -159,7 +159,7 @@ export const GUIDES: Guide[] = [
     needs: ['clients.read', 'staff.read', 'locations.read', 'services.read', 'appointments.read'],
     steps: [
       {
-        text: 'Open Clients and click a row. Find Notes in the pane (or on the profile’s Overview tab), type your note and click Add note (or press Ctrl+Enter).',
+        text: 'Open Clients and click a row. Find Notes in the pane (or on the profile’s Overview tab, where you may need to click the Notes line to open it), type your note and click Add note (or press Ctrl+Enter).',
         shot: { src: 'notes-add.png', caption: 'The Notes section in the client pane, ready to add a note.' },
       },
       {
