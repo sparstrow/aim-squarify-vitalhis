@@ -381,16 +381,26 @@ function staffWeek(m: StaffMember, week: NonNullable<StaffSummaryInput['week']>,
   );
 }
 
+/** What needs a look on a therapist, counted once for the Summary's sentence and the buttons beside its title. */
+export function staffToCheck({ member: m, availability, timeOff, recurring, caseload, today }: Pick<StaffSummaryInput, 'member' | 'availability' | 'timeOff' | 'recurring' | 'caseload' | 'today'>) {
+  return {
+    /** Clients with nobody to take over from someone who is leaving. */
+    orphans: caseload && m.lastDay ? new Set(caseload.rows.filter(needsSwitch).map((r) => r.clientId)).size : 0,
+    recurring: recurring ? standingToCheckCount(recurringWeek(recurring, today).current) : 0,
+    /** Sessions during time off, still to be decided. */
+    undecided: (timeOff ?? []).filter((t) => t.endsOn >= today && t.status !== 'declined').reduce((n, t) => n + t.bookedSessions, 0),
+    /** New working hours waiting for approval. */
+    requests: availability?.requests.length ?? 0,
+    review: m.services.filter((s) => s.needsReview).length,
+  };
+}
+
 export function staffSummary({ member: m, availability, timeOff, week, recurring, caseload, warnings, avoid, notes, missing, today, timeZone, warningWords }: StaffSummaryInput): SummaryLine<StaffSummaryTab>[] {
   const names = (rows: Caseload['rows']) => [...new Map(rows.map((r) => [r.clientId, r.clientName])).values()];
   const regular = caseload ? names(caseload.rows.filter((r) => r.group === 'regular' && !r.endsOn)) : [];
   const leaving = caseload ? names(caseload.rows.filter((r) => r.endsOn)) : [];
-  const orphans = caseload && m.lastDay ? names(caseload.rows.filter(needsSwitch)).length : 0;
+  const { orphans, recurring: toCheck, undecided, requests, review } = staffToCheck({ member: m, availability, timeOff, recurring, caseload, today });
   const ahead = (timeOff ?? []).filter((t) => t.endsOn >= today && t.status !== 'declined').sort((a, b) => a.startsOn.localeCompare(b.startsOn));
-  const undecided = ahead.reduce((n, t) => n + t.bookedSessions, 0);
-  const review = m.services.filter((s) => s.needsReview).length;
-  const requests = availability?.requests.length ?? 0;
-  const toCheck = recurring ? standingToCheckCount(recurringWeek(recurring, today).current) : 0;
   const look = say(
     orphans > 0 && `${plural(orphans, 'client still needs', 'clients still need')} someone else${m.lastDay! >= today ? ' before they leave' : ''}.`,
     warningsText(warnings, today, timeZone, warningWords),

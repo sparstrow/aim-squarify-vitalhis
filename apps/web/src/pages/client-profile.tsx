@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Bell, Cake, CalendarClock, CalendarDays, CalendarX2, ChevronDown, History, Link2, Lock, MessageCircle, NotebookPen, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
+import { ArrowLeft, Bell, Cake, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, clientSummary, DYAD_LABELS, type ClientDetail, type ClientMissing } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,10 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection, MainContact } from '@/components/client-contacts';
-import { RecordChats, useRecordChats } from '@/components/chat/record-chats';
-import { CHAT_HELP } from '@/components/chat/help';
-import { NotesSection, notesQuery } from '@/components/notes/notes-section';
-import { NOTES_HELP } from '@/components/notes/help';
+import { notesQuery } from '@/components/notes/notes-section';
+import { NotesAndChats, OverviewColumns, ToCheckButtons } from '@/components/profile-overview';
 import { SummaryCard } from '@/components/profile-summary';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { todayIso } from '@/components/staff-profile/time-off';
@@ -32,7 +30,6 @@ import { ClientMissingCard, openFill } from '@/components/missing-info';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
 import { ScheduleCalendar } from '@/pages/calendar';
-import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { formatWhen } from '@/lib/format';
@@ -41,7 +38,7 @@ import { OverviewWithAppointment, UpcomingWarningsCard, upcomingWarningsQuery } 
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
-import { useMedia, usePhone } from '@/lib/use-media';
+import { usePhone } from '@/lib/use-media';
 import { ProfilePager } from '@/components/profile-pager';
 import { BarFact, ProfileBar } from '@/components/profile-bar';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
@@ -409,24 +406,6 @@ function ProfileHeader({ c, onFlags, open, onOpenChange }: { c: ClientDetail; on
 
 // ─── Tabs ───
 
-/** Beside the Summary's title: what to go and check, each opening its tab. Nothing when all is well. */
-function ToCheck({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
-  const review = c.services.filter((s) => s.needsReview).length;
-  const chip = (text: string, tab: ClientProfileTab) => (
-    <Button variant="outline" size="sm" className="h-7 border-warning/40 bg-warning/10 px-2.5 text-xs text-warning hover:bg-warning/20 hover:text-warning" onClick={() => onTab(tab)}>
-      <AlertTriangle className="size-3.5" aria-hidden="true" />
-      {text}
-    </Button>
-  );
-  if (!toCheck && !review) return null;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {toCheck > 0 && chip(`${toCheck} recurring ${toCheck === 1 ? 'session' : 'sessions'} to check`, 'recurring')}
-      {review > 0 && chip(`${review} ${review === 1 ? 'service needs' : 'services need'} review`, canPlan ? 'agreed' : 'services')}
-    </div>
-  );
-}
-
 /** What to act on, then what never to forget, then their week, then who they are. */
 const SUMMARY_ORDER = ['look', 'mind', 'week', 'ahead', 'plan', 'about', 'note'];
 
@@ -436,10 +415,19 @@ function ClientSummaryCard({ c, toCheck, canPlan, tabs, onTab }: { c: ClientDeta
   const warnings = useQuery({ ...upcomingWarningsQuery({ kind: 'client', id: c.id }), enabled: canPlan });
   const notes = useQuery(notesQuery('client', c.id));
   const settings = useClinicSettings();
+  const review = c.services.filter((s) => s.needsReview).length;
   return (
     <SummaryCard
       first={SUMMARY_ORDER}
-      action={<ToCheck c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />}
+      action={
+        <ToCheckButtons
+          onTab={onTab}
+          items={[
+            { count: toCheck, one: 'recurring session to check', many: 'recurring sessions to check', tab: 'recurring' },
+            { count: review, one: 'service needs review', many: 'services need review', tab: canPlan ? 'agreed' : 'services' },
+          ]}
+        />
+      }
       reads={[agreed, warnings, notes, settings]}
       tabs={tabs}
       onTab={onTab}
@@ -448,83 +436,27 @@ function ClientSummaryCard({ c, toCheck, canPlan, tabs, onTab }: { c: ClientDeta
   );
 }
 
-/** One line until it's opened, so what comes after stays in sight. It isn't closed again: a note being typed would be lost. */
-function FoldedSection({ icon, title, count, text, help, open: startOpen, children }: { icon: ReactNode; title: string; count?: number; text: string; help: HelpEntry; open: boolean; children: ReactNode }) {
-  const [opened, setOpened] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (opened) box.current?.focus({ preventScroll: true });
-  }, [opened]);
-  if (startOpen || opened)
-    return (
-      <div ref={box} tabIndex={-1} className="p-4 outline-none">
-        {children}
-      </div>
-    );
-  return (
-    <div className="flex items-center pr-3">
-      <button
-        type="button"
-        aria-expanded={false}
-        onClick={() => setOpened(true)}
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-4 text-left text-sm transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset [&>svg]:size-4 [&>svg]:shrink-0"
-      >
-        {icon}
-        <span className="font-medium">{title}</span>
-        {!!count && <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">{count}</span>}
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{text}</span>
-        <ChevronDown className="text-muted-foreground" aria-hidden="true" />
-      </button>
-      <HelpTarget help={help} label={title}>
-        {null}
-      </HelpTarget>
-    </div>
-  );
-}
-
-/** Notes and conversations: open where the screen is tall enough, else a line each. */
-function NotesAndChats({ c }: { c: ClientDetail }) {
-  const tall = useMedia('(min-width: 768px) and (min-height: 800px)');
-  const [open] = useState(tall);
-  const notes = useQuery(notesQuery('client', c.id));
-  const chats = useRecordChats('client', c.id);
-  const valid = (notes.data?.notes ?? []).filter((n) => n.status === 'valid').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const shares = chats.query.data?.shares.length ?? 0;
-  return (
-    <Card className="gap-0 divide-y overflow-hidden py-0">
-      <FoldedSection open={open} icon={<NotebookPen className="text-primary" aria-hidden="true" />} title="Notes" count={valid.length} text={valid[0] ? valid[0].body.trim() : notes.data ? 'None yet. Click to add one.' : ''} help={NOTES_HELP.notesSection}>
-        <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
-      </FoldedSection>
-      {chats.allowed && (
-        <FoldedSection open={open} icon={<MessageCircle className="text-primary" aria-hidden="true" />} title="Conversations" count={shares} text={shares ? 'Chats where they were shared' : chats.query.data ? 'Not shared in any of your chats yet' : ''} help={CHAT_HELP.conversations}>
-          <RecordChats type="client" id={c.id} label={c.name} />
-        </FoldedSection>
-      )}
-    </Card>
-  );
-}
-
 /** The Summary with what to act on beside it, so both are in sight; one under the other where it's narrow. */
 function OverviewTab({ c, toCheck, canPlan, tabs, onTab, onFill, fillPlace }: { c: ClientDetail; toCheck: number; canPlan: boolean; tabs: readonly ClientProfileTab[]; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void; fillPlace: (key: ClientMissing) => string }) {
   // Has a card of its own, naming who left.
   const missing = c.missing.filter((k) => k !== 'therapistLeft');
   const [openId, setOpenId] = useState<string | null>(null);
-  const beside = canPlan || missing.length > 0;
   return (
     <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
       <TherapistLeftCard c={c} />
-      <div className="@container">
-        <div className={cn('grid grid-cols-1 items-start gap-4 *:min-w-0', beside && '@5xl:grid-cols-[minmax(0,1.75fr)_minmax(20rem,1fr)] @5xl:grid-rows-[auto_1fr]')}>
-          <ClientSummaryCard c={c} toCheck={toCheck} canPlan={canPlan} tabs={tabs} onTab={onTab} />
-          {beside && (
-            <div className="space-y-4 @5xl:row-span-2">
-              {canPlan && <UpcomingWarningsCard dense person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}
+      <OverviewColumns
+        summary={<ClientSummaryCard c={c} toCheck={toCheck} canPlan={canPlan} tabs={tabs} onTab={onTab} />}
+        beside={
+          (canPlan || missing.length > 0) && (
+            <>
+              {canPlan && <UpcomingWarningsCard person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}
               {missing.length > 0 && <ClientMissingCard missing={missing} onFill={onFill} where={fillPlace} />}
-            </div>
-          )}
-          <NotesAndChats c={c} />
-        </div>
-      </div>
+            </>
+          )
+        }
+      >
+        <NotesAndChats type="client" id={c.id} name={c.name} chats />
+      </OverviewColumns>
     </OverviewWithAppointment>
   );
 }

@@ -1,6 +1,6 @@
 # Design audit: screen space and finding things
 
-Status: audit done, mockups drawn. Built so far: **calendars fitted to the hours with sessions** ([calendar](../calendar/README.md#hours-shown)), the **one-row top of client, staff and program pages** and the **client Overview** ([clients](../clients/README.md#client-profile-clientsprofile)). Each other step is built only once it is approved.
+Status: audit done, mockups drawn. Built so far: **calendars fitted to the hours with sessions** ([calendar](../calendar/README.md#hours-shown)), the **one-row top of client, staff and program pages** and the **client and therapist Overview** ([clients](../clients/README.md#client-profile-clientsprofile)). Each other step is built only once it is approved.
 
 ## Overview
 Every page was opened in the demo clinic at three sizes: large screen (1918 × 889), small laptop (1366 × 625) and phone (390 × 780). 27 serious and 13 medium problems were found. Most come from six shared causes.

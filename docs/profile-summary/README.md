@@ -17,7 +17,8 @@ It is written by fixed rules, never by AI: every sentence is a fact on the profi
 | Keep in mind | notice before a change, only these therapists, therapists to avoid, siblings, session days, dyad | clients to avoid (`clients.read`), one location a day |
 | Latest note | the newest valid note, as written | the same |
 
-- On a client, the lines are read in this order: Needs a look, Keep in mind, This week, Coming up, Usual week, Who they are, Latest note (`SUMMARY_ORDER` in `client-profile.tsx`). Therapists keep the order of the table.
+- The lines are read in this order: Needs a look, Keep in mind, This week, Coming up, Usual week, Working hours and Clients (therapists), Who they are, Latest note (`SUMMARY_ORDER` in `client-profile.tsx` and `staff-profile.tsx`).
+- Beside the title are buttons for what is waiting on another tab. On a therapist they use the same counts as the sentence (`staffToCheck`).
 - A line with nothing to say is left out. So is a line the reader has no access to: it never reads as "none".
 - "Nothing right now." under *Needs a look* shows only when the warnings were read.
 - A pair kept apart is named, never the reason.

@@ -24,8 +24,8 @@ export function WhereTheyWorkCard({ member, canEdit, locations, onHours }: { mem
   const set = member.workSettings;
 
   return (
-    <Card className="gap-3">
-      <CardHeader className="flex flex-row items-center justify-between">
+    <Card className="gap-2 py-3">
+      <CardHeader className="flex flex-row items-center justify-between px-4">
         <CardTitle className="text-sm">
           <HelpTarget help={STAFF_HELP.whereTheyWork}>Where they work</HelpTarget>
         </CardTitle>
@@ -42,7 +42,7 @@ export function WhereTheyWorkCard({ member, canEdit, locations, onHours }: { mem
           </Button>
         )}
       </CardHeader>
-      <CardContent className="space-y-3 text-sm">
+      <CardContent className="space-y-3 px-4 text-sm">
         <div className="space-y-1">
           <HelpTarget help={STAFF_HELP.workSettings}>
             <span className="text-xs text-muted-foreground">Settings</span>
