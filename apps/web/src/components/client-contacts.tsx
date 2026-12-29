@@ -28,7 +28,7 @@ import { useCan } from '@/lib/session';
 
 /**
  * Parents and contacts of a client: who the clinic writes to (name, relationship, email, phone). Shown in the
- * client pane and, `compact`, side by side in the profile's header card. Seeing them needs clients.read; changing them, clients.edit.
+ * client pane and, `compact`, in the profile's header beside the client's name (on phones, its Details tab). Seeing them needs clients.read; changing them, clients.edit.
  * The Clients search matches their names and emails.
  */
 
@@ -49,7 +49,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
 
   return (
     <section aria-labelledby={`contacts-${clientId}`} className={compact ? 'space-y-1' : 'space-y-2'}>
-      <div className="flex items-center justify-between gap-2">
+      <div className={cn('flex items-center justify-between gap-2', compact && 'md:justify-start md:gap-3')}>
         <h3 id={`contacts-${clientId}`} className={compact ? 'text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase' : 'text-sm font-medium'}>
           <HelpTarget help={CLIENTS_HELP.contacts}>Parents and contacts</HelpTarget>
         </h3>
@@ -69,9 +69,9 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
           None yet.{canEdit && !compact ? ' Add the parents or guardians the clinic writes to, so an email from them finds this client.' : ''}
         </p>
       ) : (
-        <ul className={compact ? 'grid gap-x-6 gap-y-2 text-sm max-md:gap-y-1.5 @lg:grid-cols-2' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
+        <ul className={compact ? 'flex flex-wrap gap-x-6 gap-y-2 text-sm max-md:flex-col max-md:gap-y-1.5' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
           {list.data.contacts.map((c) => (
-            <li key={c.id} className={cn('flex items-start', compact ? 'min-w-0 max-md:items-center md:gap-2' : 'gap-2 px-3 py-2')}>
+            <li key={c.id} className={cn('flex items-start', compact ? 'max-w-full min-w-0 max-md:items-center md:gap-2' : 'gap-2 px-3 py-2')}>
               {!compact && <UsersRound className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
               {/* In the header card the buttons sit beside the details, not at the far edge of the column. */}
               <div className={cn('min-w-0 flex-1', compact && 'md:flex-initial')}>

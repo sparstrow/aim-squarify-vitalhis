@@ -391,7 +391,7 @@ export async function recommend(
     if (!lengths.length) continue;
     const services = await goalServices(q, client.id, g, weekOf);
     if (!services.length) {
-      notes.push({ goalId: g.id, note: 'They don’t take a service of it. Add one on the Agreed schedule tab.' });
+      notes.push({ goalId: g.id, note: 'They don’t take a service of it. Add one on the Goals and Services tab.' });
       continue;
     }
     // As their recurring sessions are split now, the rest to the first service. What doesn't fit is tried with the others.

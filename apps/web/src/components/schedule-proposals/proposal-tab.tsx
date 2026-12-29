@@ -224,7 +224,7 @@ function ProposalBody({
           <HelpTarget help={PROPOSAL_HELP.goals}>Goals</HelpTarget>
         </h3>
         {proposal.goals.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No weekly goals that week. Add them on the Agreed schedule tab.</p>
+          <p className="text-sm text-muted-foreground">No weekly goals that week. Add them on the Goals and Services tab.</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {proposal.goals.map((g) => (
@@ -1081,7 +1081,7 @@ function AcceptedState({
       <div className="mr-auto min-w-0 text-sm">
         <p className="font-medium">Version {last.version} accepted</p>
         <p className="text-muted-foreground">
-          Its sessions are recurring sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Agreed schedule tab. Weekly drafts include them from then on.
+          Its sessions are recurring sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Recurring sessions tab. Weekly drafts include them from then on.
         </p>
       </div>
       <Button variant="outline" size="sm" onClick={onStart} disabled={starting}>

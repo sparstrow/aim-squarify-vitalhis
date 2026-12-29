@@ -120,10 +120,10 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
           <Detail label="Next date">{row.checkedOn ? shortDate(row.checkedOn) : 'Ended'}</Detail>
         </dl>
         {canClients && <div className="flex items-center gap-1.5">
-          <Button variant="outline" size="sm" className="min-w-0 flex-1" onClick={() => openProfile(row.clientId, 'agreed')}>
-            <ArrowUpRight aria-hidden="true" /> Open the client’s agreed schedule
+          <Button variant="outline" size="sm" className="min-w-0 flex-1" onClick={() => openProfile(row.clientId, 'recurring')}>
+            <ArrowUpRight aria-hidden="true" /> Open the client’s recurring sessions
           </Button>
-          <OpenClientProfile clientId={row.clientId} name={row.clientName} tab="agreed" className="size-8 border" />
+          <OpenClientProfile clientId={row.clientId} name={row.clientName} tab="recurring" className="size-8 border" />
         </div>}
       </div>
     </SidePane>

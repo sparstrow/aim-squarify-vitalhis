@@ -21,6 +21,7 @@ import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, St
 import { ClientServicesSection } from '@/components/client-services';
 import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { standingToCheck } from '@/components/schedule/standing-sessions';
+import { RecurringLayoutSwitch, RecurringWeek, useRecurringLayout } from '@/components/schedule/person-recurring';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
@@ -45,7 +46,7 @@ import { useTabTitle } from '@/lib/tab-title';
 /**
  * Client profile (/clients/profile): a compact header (who they are, last and next session, and chips
  * for the flags that are on), then tabs: Overview, Schedule (their sessions by day, week, month or
- * agenda), Agreed schedule (with the services table on top), Availability, Preferences, Proposal and
+ * agenda), Goals and Services, Recurring sessions (a calendar or a list), Availability, Preferences, Proposal and
  * Billing. Someone who can't plan schedules gets the services on a tab of their own. Opened from the Clients
  * page (double-click a row, or "View profile" in its pane). The client id is in history state, never
  * the URL; the tab is a search param.
@@ -156,6 +157,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
   const agreed = useAgreedScheduleQuery(canPlan ? c.id : null);
   const toCheck = agreed.data ? standingToCheck(agreed.data.standing) : 0;
 
+  const [layout, setLayout] = useRecurringLayout('calendar');
   const phone = usePhone();
   const tabs: { id: ClientProfileTab; label: string; count?: number; attention?: boolean }[] = [
     { id: 'overview', label: 'Overview' },
@@ -163,19 +165,20 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
     ...(seesSessions ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
     ...(canPlan
       ? [
-          { id: 'agreed' as const, label: 'Agreed schedule', count: toCheck || undefined, attention: true },
+          { id: 'agreed' as const, label: 'Goals and Services' },
+          { id: 'recurring' as const, label: 'Recurring sessions', count: toCheck || undefined, attention: true },
           { id: 'availability' as const, label: 'Availability' },
         ]
       : []),
     { id: 'preferences', label: 'Preferences' },
     ...(canPlan ? [{ id: 'proposal' as const, label: 'Proposal' }] : []),
-    // With schedule.plan the services are on top of the Agreed schedule.
+    // With schedule.plan the services are on Goals and Services.
     ...(canPlan ? [] : [{ id: 'services' as const, label: 'Services', count: c.services.length }]),
     ...(seesMoney ? [{ id: 'billing' as const, label: 'Billing' }] : []),
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
-  // Services are on the Agreed schedule for someone who can plan; phones have the header on Details.
+  // Services are on Goals and Services for someone who can plan; phones have the header on Details.
   const toFill = (key: ClientMissing) => {
     const header = phone ? 'details' : tab;
     const tabs: Record<ClientMissing, ClientProfileTab> = {
@@ -184,9 +187,9 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
       therapistLeft: 'overview',
       serviceLocation: 'agreed',
       goal: 'agreed',
-      standing: 'agreed',
-      standingLocation: 'agreed',
-      standingRoom: 'agreed',
+      standing: 'recurring',
+      standingLocation: 'recurring',
+      standingRoom: 'recurring',
       availability: 'availability',
       dyad: 'preferences',
       sessionDays: 'preferences',
@@ -194,6 +197,8 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
       gender: header,
       startDate: header,
     };
+    // Filled in on the list's rows.
+    if (key === 'standingLocation' || key === 'standingRoom') setLayout('list');
     if (tabs[key] !== tab) onTab(tabs[key]);
     openFill(key);
   };
@@ -213,6 +218,14 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         {tab === 'details' && <DetailsTab c={c} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" top={<ServicesCard c={c} />} />}
+        {tab === 'recurring' && (
+          <AgreedScheduleBody
+            clientId={c.id}
+            part="recurring"
+            tools={<RecurringLayoutSwitch value={layout} onChange={setLayout} />}
+            calendar={layout === 'calendar' ? <RecurringWeek person={{ clientId: c.id }} /> : undefined}
+          />
+        )}
         {tab === 'availability' && <AgreedScheduleBody clientId={c.id} part="availability" />}
         {tab === 'preferences' && <PreferencesTab c={c} />}
         {tab === 'proposal' && (
@@ -364,7 +377,7 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
   const more = c.services.length - SERVICE_CHIPS;
   return (
     <Card className="@container gap-0 overflow-hidden py-0">
-      {/* Who they are, and what to know about them. */}
+      {/* Who they are, who to write to, and what to know about them. */}
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
         <div className="flex min-w-0 items-center gap-4">
           <BackLink />
@@ -388,7 +401,10 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end">
+        <div className="min-w-0 @6xl:flex-1 @6xl:border-l @6xl:pl-6 @max-6xl:order-last @max-6xl:w-full">
+          <ClientContactsSection compact clientId={c.id} clientName={c.name} />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end @6xl:max-w-1/4">
           <FlagChips c={c} onFlags={onFlags} />
           {c.services.slice(0, SERVICE_CHIPS).map((s) => (
             <Chip key={s.id} title={s.name}>
@@ -401,9 +417,6 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
       </div>
       {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
       <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-6">
-        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-4 @5xl:col-span-6">
-          <ClientContactsSection compact clientId={c.id} clientName={c.name} />
-        </div>
         <Fact icon={<UserRound />} label="Gender" help={GENDER_HELP.gender} className="@lg:col-span-2 @5xl:col-span-1">
           <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} />
         </Fact>
@@ -454,8 +467,8 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
     <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
       <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
       {toCheck > 0 && (
-        <button type="button" className={link} onClick={() => onTab('agreed')}>
-          {toCheck} standing {toCheck === 1 ? 'session' : 'sessions'} to check
+        <button type="button" className={link} onClick={() => onTab('recurring')}>
+          {toCheck} recurring {toCheck === 1 ? 'session' : 'sessions'} to check
         </button>
       )}
       {review > 0 && (
@@ -522,7 +535,7 @@ function PreferencesTab({ c }: { c: ClientDetail }) {
   );
 }
 
-/** The services, in a card: on top of the Agreed schedule, or on their own tab for someone who can't plan. */
+/** The services, in a card: on Goals and Services, or on their own tab for someone who can't plan. */
 function ServicesCard({ c }: { c: ClientDetail }) {
   return (
     <Card>
