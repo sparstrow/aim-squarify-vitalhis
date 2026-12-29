@@ -190,8 +190,8 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
   return (
     <>
       {phone ? <PhoneHeader member={member} canEdit={canEdit} /> : <ProfileHeader member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} open={details} onOpenChange={setDetails} />}
-      <div className="sticky top-0 z-10 -mx-1 min-w-0 bg-background px-1 pt-1 md:-mt-3">
-        <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
+      <div className="sticky top-0 z-10 -mx-3 min-w-0 bg-background md:-mx-5 md:-mt-3.5">
+        <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" edge />
       </div>
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
         {tab === 'overview' && <OverviewTab member={member} tabs={tabs.map((t) => t.id)} seesClients={seesClients} availabilityRead={availability} timeOffRead={timeOff} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} onDetails={() => (phone ? onTab('details') : setDetails(true))} />}

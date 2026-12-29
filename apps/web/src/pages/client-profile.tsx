@@ -211,8 +211,8 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
   return (
     <>
       {phone ? <PhoneHeader c={c} onFlags={toFlags} /> : <ProfileHeader c={c} onFlags={toFlags} open={details} onOpenChange={setDetails} />}
-      <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1 md:-mt-3">
-        <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
+      <div className="sticky top-0 z-10 -mx-3 bg-background md:-mx-5 md:-mt-3.5">
+        <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" edge />
       </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
         {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} tabs={tabs.map((t) => t.id)} onTab={onTab} onFill={toFill} fillPlace={fillPlace} />}
