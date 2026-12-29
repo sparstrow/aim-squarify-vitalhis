@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { fittedHours, fullDayHours, type CalendarResponse, type CalendarSession, type ClosedDay, type MinuteSpan } from '@vitalhis/shared';
 import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
 import { UnavailableOverlay } from './availability';
 import { clientDay, ClientDayLabels, ClientDayOverlay, type ClientDays } from './client-days';
 import { closedAccessibleText, ClosedDayOverlay } from './closed-days';
+import { useFullDay } from './full-day';
 import { dropTarget, useCalendarEdit, useSlotMenu } from './session-edit';
 
 export interface TimeColumn {
@@ -91,17 +93,53 @@ export function packColumn(sessions: CalendarSession[], startHour: number, endHo
   return placed;
 }
 
-/** Visible hours: 7:00–20:00 by default, widened to fit any session in the data. */
-export function hourSpan(sessions: CalendarSession[], defaultStart = 7, defaultEnd = 20): [number, number] {
-  let start = defaultStart;
-  let end = defaultEnd;
-  for (const s of sessions) {
-    const st = new Date(s.startAt);
-    const en = sessionEnd(s);
-    start = Math.min(start, st.getHours());
-    end = Math.max(end, en.getDate() !== st.getDate() ? 24 : Math.ceil((en.getHours() * 60 + en.getMinutes()) / 60));
+/** Start and end in minutes after midnight; past midnight counts as the end of the day. */
+function minuteSpan(s: CalendarSession): MinuteSpan {
+  const a = new Date(s.startAt);
+  const b = sessionEnd(s);
+  return [minutesOfDay(a), b.getDate() !== a.getDate() ? 24 * 60 : minutesOfDay(b)];
+}
+
+/** The least and most an hour is squeezed or stretched to when the hours are fitted to the screen. */
+const MIN_HOUR = 40;
+const MAX_HOUR = 80;
+/** My calendar's cards say more, so they need more. */
+const MIN_HOUR_STACKED = 48;
+
+/**
+ * The least height of an hour: sessions listed under each other need a line each, up to the height
+ * they have on a full day.
+ */
+function leastHour(columns: readonly TimeColumn[], hourHeight: number, stackLanes?: number): number {
+  if (stackLanes === undefined) return MIN_HOUR;
+  let least = MIN_HOUR_STACKED;
+  for (const c of columns) {
+    const clusters = new Map<number, Placed[]>();
+    // At 60 an hour, a pixel is a minute.
+    for (const p of packColumn(c.sessions, 0, 24, 60)) if (p.lanes > stackLanes) clusters.set(p.cluster, [...(clusters.get(p.cluster) ?? []), p]);
+    for (const list of clusters.values()) {
+      const minutes = Math.max(...list.map((p) => p.top + p.height)) - Math.min(...list.map((p) => p.top));
+      least = Math.max(least, Math.ceil((list.length * (STACK_ROW + 2) * 60) / minutes));
+    }
   }
-  return [start, Math.min(24, Math.max(end, start + 1))];
+  return Math.min(least, Math.max(hourHeight, MIN_HOUR_STACKED));
+}
+
+/** Sessions out of sight above or below, and where the nearest of them starts (minutes after midnight). */
+interface Hidden {
+  count: number;
+  first: number;
+}
+/** So much of a card has to show for it to be seen: its first line. */
+const SEEN = 16;
+
+/** The part of the screen `el` is shown in: inside everything around it that scrolls or cuts off. */
+function clipBottom(el: HTMLElement): number {
+  let bottom = Math.min(window.innerHeight, el.getBoundingClientRect().top + el.clientHeight);
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (getComputedStyle(p).overflowY !== 'visible') bottom = Math.min(bottom, p.getBoundingClientRect().bottom);
+  }
+  return bottom;
 }
 
 function useNow(intervalMs = 30_000) {
@@ -206,7 +244,9 @@ function SessionStack({ placed, disciplines, fields, onOpen, selectedId }: { pla
 /**
  * An hour gutter and side-by-side columns of positioned sessions, with a red "now" line in today's
  * column. Used by Schedule (Day / Week: columns = days) and Staff view (Day: columns = staff).
- * Scrolls inside its own box; the header row stays put. Scrolls to 8:00 (or now) on first show.
+ * It shows the hours that have sessions, as tall as the space allows; Full day (`useFullDay`) shows
+ * 7 AM to 8 PM at `hourHeight` and opens at 8:00 (or now). Scrolls inside its own box; the header row
+ * stays put. Sessions still out of sight are counted on a button that goes to them.
  */
 export function TimeColumns({
   columns,
@@ -214,7 +254,7 @@ export function TimeColumns({
   fields,
   onOpen,
   selectedId,
-  hourHeight = 48,
+  hourHeight: baseHeight = 48,
   minColumnWidth = 120,
   emptyColumnHint,
   maxLanes,
@@ -230,6 +270,7 @@ export function TimeColumns({
   fields: ChipField[];
   onOpen: (id: string) => void;
   selectedId?: string | null;
+  /** Of an hour on a full day. */
   hourHeight?: number;
   minColumnWidth?: number;
   /** Shown faintly in a column with no sessions (e.g. "No sessions"). */
@@ -241,7 +282,7 @@ export function TimeColumns({
   maxLanes?: number;
   /** Clicking an hourly count block. */
   onBucketOpen?: (column: TimeColumn, hour: number) => void;
-  /** Open scrolled to this hour (instead of now / 8:00). */
+  /** Open scrolled to this hour (instead of the first session, or now / 8:00 on a full day). */
   scrollToHour?: number;
   /** Open scrolled to the earliest session shown (one person's calendar) instead of now / 8:00. */
   scrollToFirst?: boolean;
@@ -255,165 +296,276 @@ export function TimeColumns({
   const all = useMemo(() => columns.flatMap((c) => c.sessions), [columns]);
   const edit = useCalendarEdit();
   const openSlotMenu = useSlotMenu();
-  const span = useMemo(() => hourSpan(all), [all]);
+  const fullDay = useFullDay();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cornerRef = useRef<HTMLDivElement>(null);
+  /** Height there is for the hours, under the header row; 0 until measured. */
+  const [space, setSpace] = useState(0);
+  useLayoutEffect(() => {
+    const box = scrollRef.current!;
+    const corner = cornerRef.current!;
+    const measure = () => setSpace(box.clientHeight - corner.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    watch.observe(corner);
+    return () => watch.disconnect();
+  }, []);
+  const spans = useMemo(() => all.map(minuteSpan), [all]);
+  // With nothing booked there is nothing to fit.
+  const fitted = !fullDay && all.length > 0;
+  const least = useMemo(() => leastHour(columns, baseHeight, stackLanes), [columns, baseHeight, stackLanes]);
+  const span = useMemo(() => (fitted ? fittedHours(spans, Math.floor(space / least)) : fullDayHours(spans)), [fitted, spans, space, least]);
+  const height = fitted ? Math.max(least, Math.min(MAX_HOUR, Math.floor((space / (span[1] - span[0])) * 10) / 10)) : baseHeight;
   // The hours shown stay put during a drag: the grid would slide away under the pointer.
-  const spanRef = useRef(span);
-  if (!edit?.dragging) spanRef.current = span;
-  const [startHour, endHour] = spanRef.current;
+  const shownRef = useRef({ span, height });
+  if (!edit?.dragging) shownRef.current = { span, height };
+  const [startHour, endHour] = shownRef.current.span;
+  const hourHeight = shownRef.current.height;
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
   const bodyHeight = hours.length * hourHeight;
   const now = useNow();
-  const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledRef = useRef(false);
   const scrolledFirstRef = useRef(false);
 
+  // Switched to or from Full day: back to the first session.
+  const wasFullDay = useRef(fullDay);
   useEffect(() => {
-    if (!scrollToFirst || scrolledFirstRef.current || !all.length || !scrollRef.current) return;
+    if (wasFullDay.current === fullDay || !scrollRef.current) return;
+    wasFullDay.current = fullDay;
+    const first = Math.min(...spans.map((s) => s[0]));
+    scrollRef.current.scrollTop = fullDay && spans.length ? ((first - 30) / 60 - startHour) * hourHeight : 0;
+  }, [fullDay, spans, startHour, hourHeight]);
+
+  useEffect(() => {
+    if (fitted || !scrollToFirst || scrolledFirstRef.current || !all.length || !scrollRef.current) return;
     // Once there are sessions: a range still loading has none yet.
     scrolledFirstRef.current = scrolledRef.current = true;
     const first = Math.min(...all.map((s) => minutesOfDay(new Date(s.startAt))));
     scrollRef.current.scrollTop = ((first - 30) / 60 - startHour) * hourHeight;
-  }, [scrollToFirst, all, startHour, hourHeight]);
+  }, [fitted, scrollToFirst, all, startHour, hourHeight]);
 
   useEffect(() => {
-    if (scrolledRef.current || !scrollRef.current) return;
+    if (scrolledRef.current || !scrollRef.current || !space) return;
     scrolledRef.current = true;
+    // Fitted hours start at the first session.
+    if (fitted && scrollToHour === undefined) return;
     const showsToday = columns.some((c) => c.highlight);
     const targetHour = scrollToHour ?? (showsToday ? Math.max(startHour, now.getHours() - 1) : Math.max(startHour, 8));
     scrollRef.current.scrollTop = (targetHour - startHour) * hourHeight;
-  }, [columns, startHour, hourHeight, now, scrollToHour]);
+  }, [columns, startHour, hourHeight, now, scrollToHour, fitted, space]);
+
+  const [hidden, setHidden] = useState<{ above: Hidden | null; below: Hidden | null }>({ above: null, below: null });
+  const aboveRef = useRef<HTMLSpanElement>(null);
+  const belowRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      // From the top of the first hour, in pixels.
+      const from = box.scrollTop;
+      const bottom = clipBottom(box) - box.getBoundingClientRect().top - (cornerRef.current?.offsetHeight ?? 0) + from;
+      const y = (minutes: number) => (minutes / 60 - startHour) * hourHeight;
+      const shown = all.map((s, i) => ({ s, span: spans[i]! })).filter(({ s }) => s.unsaved !== 'was');
+      const above = shown.filter(({ span: [, b] }) => y(b) < from + SEEN).map(({ span: [a] }) => a);
+      // With the whole calendar below the screen it isn't what is being looked at.
+      const below = bottom > from ? shown.filter(({ span: [a] }) => y(a) + SEEN > bottom).map(({ span: [a] }) => a) : [];
+      const next = {
+        above: above.length ? { count: above.length, first: Math.max(...above) } : null,
+        below: below.length ? { count: below.length, first: Math.min(...below) } : null,
+      };
+      const same = (p: Hidden | null, q: Hidden | null) => p?.count === q?.count && p?.first === q?.first;
+      setHidden((was) => (same(was.above, next.above) && same(was.below, next.below) ? was : next));
+    };
+    const soon = () => {
+      frame ||= requestAnimationFrame(look);
+    };
+    look();
+    // Capture: the page around it scrolls too.
+    window.addEventListener('scroll', soon, true);
+    window.addEventListener('resize', soon);
+    const watch = new ResizeObserver(soon);
+    watch.observe(box);
+    // What is above the calendar can grow and push it down.
+    if (box.parentElement?.parentElement) watch.observe(box.parentElement.parentElement);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', soon, true);
+      window.removeEventListener('resize', soon);
+      watch.disconnect();
+    };
+  }, [all, spans, startHour, hourHeight]);
 
   /** The quarter hour of hour `h` that was clicked. */
   const slotAt = (h: number, e: MouseEvent) => h * 60 + Math.min(45, Math.floor((e.nativeEvent.offsetY / hourHeight) * 4) * 15);
   const gridTemplate = `3.5rem repeat(${columns.length}, minmax(${minColumnWidth}px, 1fr))`;
   const nowTop = ((minutesOfDay(now) - startHour * 60) / 60) * hourHeight;
 
+  const at = (minutes: number) => (minutes % 60 ? timeLabel : hourLabel).format(new Date(2000, 0, 1, 0, minutes));
+  const goTo = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+
   return (
-    <div ref={scrollRef} data-drag-scroll className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card max-md:h-[70dvh] max-md:flex-none" role="grid" aria-label="Sessions by time">
-      <div className="grid" style={{ gridTemplateColumns: gridTemplate, minWidth: `calc(3.5rem + ${columns.length * minColumnWidth}px)` }}>
-        {/* Header row */}
-        <div className="sticky top-0 left-0 z-30 border-r border-b bg-muted" />
-        {columns.map((c) => (
-          <div
-            key={c.key}
-            role="columnheader"
-            className={cn('sticky top-0 z-20 min-w-0 border-b border-l bg-muted px-2 py-1.5 text-xs', c.highlight && 'text-primary')}
-          >
-            {c.header}
-            {/* In the header, which stays put: the hatched hours below may be scrolled away. */}
-            {c.client && <div className="text-center"><ClientDayLabels status={clientDay(c.client, c.day)} /></div>}
-          </div>
-        ))}
-
-        {/* Hour gutter */}
-        <div className="sticky left-0 z-10 border-r bg-card" style={{ height: bodyHeight }}>
-          {hours.map((h) => (
-            <div key={h} className="relative text-right text-[10px] text-muted-foreground" style={{ height: hourHeight }}>
-              <span className="absolute -top-1.5 right-1.5 bg-card px-0.5">{h === startHour ? '' : hourLabel.format(new Date(2000, 0, 1, h))}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Columns */}
-        {columns.map((c) => {
-          // An unsaved change lies over the others, so nothing jumps aside while it's dragged.
-          const waiting = packColumn(c.sessions.filter((s) => s.unsaved === 'new'), startHour, endHour, hourHeight);
-          const placed = packColumn(c.sessions.filter((s) => s.unsaved !== 'new'), startHour, endHour, hourHeight);
-          const stacks = new Map<number, Placed[]>();
-          if (stackLanes !== undefined) for (const p of placed) if (p.lanes > stackLanes) stacks.set(p.cluster, [...(stacks.get(p.cluster) ?? []), p]);
-          const crowded = maxLanes !== undefined && placed.some((p) => p.lanes > maxLanes);
-          const showNow = c.highlight && nowTop >= 0 && nowTop <= bodyHeight;
-          const closedNote = closedAccessibleText(c.closed);
-          return (
+    <div className="relative flex min-h-0 flex-1 flex-col max-md:flex-none">
+      <div ref={scrollRef} data-drag-scroll className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card max-md:h-[70dvh] max-md:flex-none" role="grid" aria-label="Sessions by time">
+        <div className="grid" style={{ gridTemplateColumns: gridTemplate, minWidth: `calc(3.5rem + ${columns.length * minColumnWidth}px)` }}>
+          {/* Header row */}
+          <div ref={cornerRef} className="sticky top-0 left-0 z-30 border-r border-b bg-muted" />
+          {columns.map((c) => (
             <div
               key={c.key}
-              role="gridcell"
-              aria-label={`${c.label}${closedNote ? `, ${closedNote}` : ''}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`}
-              className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')}
-              style={{ height: bodyHeight }}
-              {...dropTarget(c.day, c.staffId, { start: startHour, end: endHour, height: hourHeight })}
+              role="columnheader"
+              className={cn('sticky top-0 z-20 min-w-0 border-b border-l bg-muted px-2 py-1.5 text-xs', c.highlight && 'text-primary')}
             >
-              {hours.map((h) => (
-                <div
-                  key={h}
-                  className={cn('border-b border-border/60', onSlotOpen && 'cursor-pointer transition-colors duration-(--dur-fast) hover:bg-primary/[0.04]')}
-                  style={{ height: hourHeight }}
-                  aria-hidden="true"
-                  title={onSlotOpen ? 'Book a session here' : undefined}
-                  onClick={onSlotOpen && ((e) => onSlotOpen(c, slotAt(h, e)))}
-                  onContextMenu={
-                    onSlotOpen &&
-                    ((e) => {
-                      const minutes = slotAt(h, e);
-                      openSlotMenu(e, `${slotLabel} at ${timeLabel.format(new Date(2000, 0, 1, 0, minutes))}`, () => onSlotOpen(c, minutes));
-                    })
-                  }
-                />
-              ))}
-              <ClosedDayOverlay closed={c.closed} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />
-              {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
-              {c.client && <ClientDayOverlay client={c.client} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
-              {!c.sessions.length && emptyColumnHint && (
-                <span className="pointer-events-none absolute inset-x-0 top-3 text-center text-[11px] text-muted-foreground/70">{emptyColumnHint}</span>
-              )}
-              {crowded && (
-                <HourBuckets
-                  column={c}
-                  startHour={startHour}
-                  hourHeight={hourHeight}
-                  disciplines={disciplines}
-                  onOpen={onBucketOpen && ((h) => onBucketOpen(c, h))}
-                />
-              )}
-              {!crowded && [...stacks].map(([n, list]) => <SessionStack key={n} placed={list} disciplines={disciplines} fields={fields} onOpen={onOpen} selectedId={selectedId} />)}
-              {!crowded && placed.filter((p) => !stacks.has(p.cluster)).map((p) => (
-                <SessionChip
-                  key={p.s.id}
-                  session={p.s}
-                  disciplines={disciplines}
-                  fields={fields}
-                  onOpen={onOpen}
-                  selected={p.s.id === selectedId}
-                  compact={p.height < 34}
-                  edges
-                  className={cn('absolute z-[1] flex flex-col justify-start *:shrink-0 hover:z-[2] focus-visible:z-[2]', p.height < 66 && 'py-0.5')}
-                  style={{
-                    top: p.top + 1,
-                    height: p.height,
-                    left: `calc(${(p.lane / p.lanes) * 100}% + 2px)`,
-                    width: `calc(${100 / p.lanes}% - 4px)`,
-                  }}
-                />
-              ))}
-              {waiting.map((p) => (
-                <SessionChip
-                  key={p.s.id}
-                  session={p.s}
-                  disciplines={disciplines}
-                  fields={fields}
-                  onOpen={onOpen}
-                  compact={p.height < 34}
-                  edges
-                  className={cn('absolute z-[4] flex flex-col justify-start *:shrink-0', p.height < 66 && 'py-0.5')}
-                  style={{
-                    top: p.top + 1,
-                    height: p.height,
-                    // What it lies over stays readable at the side.
-                    left: placed.some((o) => o.top < p.top + p.height && p.top < o.top + o.height) ? '25%' : '2px',
-                    right: '2px',
-                    width: 'auto',
-                  }}
-                />
-              ))}
-              {showNow && (
-                <div className="pointer-events-none absolute inset-x-0 z-[3] h-0.5 bg-red-500" style={{ top: nowTop }} aria-hidden="true">
-                  <span className="absolute -top-1 -left-1 size-2.5 rounded-full bg-red-500" />
-                </div>
-              )}
+              {c.header}
+              {/* In the header, which stays put: the hatched hours below may be scrolled away. */}
+              {c.client && <div className="text-center"><ClientDayLabels status={clientDay(c.client, c.day)} /></div>}
             </div>
-          );
-        })}
+          ))}
+
+          {/* Hour gutter */}
+          <div className="sticky left-0 z-10 border-r bg-card" style={{ height: bodyHeight }}>
+            {hours.map((h) => (
+              <div key={h} className="relative text-right text-[10px] text-muted-foreground" style={{ height: hourHeight }}>
+                <span className={cn('absolute right-1.5 bg-card px-0.5', h === startHour ? 'top-0.5' : '-top-1.5')}>{hourLabel.format(new Date(2000, 0, 1, h))}</span>
+              </div>
+            ))}
+            {hidden.above && <span ref={aboveRef} className="absolute left-0" style={{ top: (hidden.above.first / 60 - startHour) * hourHeight }} />}
+            {hidden.below && <span ref={belowRef} className="absolute left-0" style={{ top: (hidden.below.first / 60 - startHour) * hourHeight }} />}
+          </div>
+
+          {/* Columns */}
+          {columns.map((c) => {
+            // An unsaved change lies over the others, so nothing jumps aside while it's dragged.
+            const waiting = packColumn(c.sessions.filter((s) => s.unsaved === 'new'), startHour, endHour, hourHeight);
+            const placed = packColumn(c.sessions.filter((s) => s.unsaved !== 'new'), startHour, endHour, hourHeight);
+            const stacks = new Map<number, Placed[]>();
+            if (stackLanes !== undefined) for (const p of placed) if (p.lanes > stackLanes) stacks.set(p.cluster, [...(stacks.get(p.cluster) ?? []), p]);
+            const crowded = maxLanes !== undefined && placed.some((p) => p.lanes > maxLanes);
+            const showNow = c.highlight && nowTop >= 0 && nowTop <= bodyHeight;
+            const closedNote = closedAccessibleText(c.closed);
+            return (
+              <div
+                key={c.key}
+                role="gridcell"
+                aria-label={`${c.label}${closedNote ? `, ${closedNote}` : ''}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`}
+                className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')}
+                style={{ height: bodyHeight }}
+                {...dropTarget(c.day, c.staffId, { start: startHour, end: endHour, height: hourHeight })}
+              >
+                {hours.map((h) => (
+                  <div
+                    key={h}
+                    className={cn('border-b border-border/60', onSlotOpen && 'cursor-pointer transition-colors duration-(--dur-fast) hover:bg-primary/[0.04]')}
+                    style={{ height: hourHeight }}
+                    aria-hidden="true"
+                    title={onSlotOpen ? 'Book a session here' : undefined}
+                    onClick={onSlotOpen && ((e) => onSlotOpen(c, slotAt(h, e)))}
+                    onContextMenu={
+                      onSlotOpen &&
+                      ((e) => {
+                        const minutes = slotAt(h, e);
+                        openSlotMenu(e, `${slotLabel} at ${timeLabel.format(new Date(2000, 0, 1, 0, minutes))}`, () => onSlotOpen(c, minutes));
+                      })
+                    }
+                  />
+                ))}
+                <ClosedDayOverlay closed={c.closed} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />
+                {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
+                {c.client && <ClientDayOverlay client={c.client} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
+                {!c.sessions.length && emptyColumnHint && (
+                  <span className="pointer-events-none absolute inset-x-0 top-3 text-center text-[11px] text-muted-foreground/70">{emptyColumnHint}</span>
+                )}
+                {crowded && (
+                  <HourBuckets
+                    column={c}
+                    startHour={startHour}
+                    hourHeight={hourHeight}
+                    disciplines={disciplines}
+                    onOpen={onBucketOpen && ((h) => onBucketOpen(c, h))}
+                  />
+                )}
+                {!crowded && [...stacks].map(([n, list]) => <SessionStack key={n} placed={list} disciplines={disciplines} fields={fields} onOpen={onOpen} selectedId={selectedId} />)}
+                {!crowded && placed.filter((p) => !stacks.has(p.cluster)).map((p) => (
+                  <SessionChip
+                    key={p.s.id}
+                    session={p.s}
+                    disciplines={disciplines}
+                    fields={fields}
+                    onOpen={onOpen}
+                    selected={p.s.id === selectedId}
+                    compact={p.height < 34}
+                    edges
+                    className={cn('absolute z-[1] flex flex-col justify-start *:shrink-0 hover:z-[2] focus-visible:z-[2]', p.height < 66 && 'py-0.5')}
+                    style={{
+                      top: p.top + 1,
+                      height: p.height,
+                      left: `calc(${(p.lane / p.lanes) * 100}% + 2px)`,
+                      width: `calc(${100 / p.lanes}% - 4px)`,
+                    }}
+                  />
+                ))}
+                {waiting.map((p) => (
+                  <SessionChip
+                    key={p.s.id}
+                    session={p.s}
+                    disciplines={disciplines}
+                    fields={fields}
+                    onOpen={onOpen}
+                    compact={p.height < 34}
+                    edges
+                    className={cn('absolute z-[4] flex flex-col justify-start *:shrink-0', p.height < 66 && 'py-0.5')}
+                    style={{
+                      top: p.top + 1,
+                      height: p.height,
+                      // What it lies over stays readable at the side.
+                      left: placed.some((o) => o.top < p.top + p.height && p.top < o.top + o.height) ? '25%' : '2px',
+                      right: '2px',
+                      width: 'auto',
+                    }}
+                  />
+                ))}
+                {showNow && (
+                  <div className="pointer-events-none absolute inset-x-0 z-[3] h-0.5 bg-red-500" style={{ top: nowTop }} aria-hidden="true">
+                    <span className="absolute -top-1 -left-1 size-2.5 rounded-full bg-red-500" />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
+      {hidden.above && !edit?.dragging && (
+        <div className="pointer-events-none absolute inset-x-0 z-30 flex justify-center" style={{ top: (cornerRef.current?.offsetHeight ?? 0) + 8 }}>
+          <MoreButton hidden={hidden.above} side="above" at={at} onClick={() => goTo(aboveRef.current)} />
+        </div>
+      )}
+      {hidden.below && !edit?.dragging && (
+        // Sticks to the bottom of the screen while the calendar goes on below it.
+        <div className="pointer-events-none sticky bottom-0 z-30 flex h-0 items-end justify-center">
+          <MoreButton hidden={hidden.below} side="below" at={at} onClick={() => goTo(belowRef.current)} />
+        </div>
+      )}
     </div>
+  );
+}
+
+/** "1 more below, 3 PM": sessions out of sight, and a click to get there. */
+function MoreButton({ hidden, side, at, onClick }: { hidden: Hidden; side: 'above' | 'below'; at: (minutes: number) => string; onClick: () => void }) {
+  const Icon = side === 'above' ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'pointer-events-auto flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-warning/60 bg-background px-3 text-xs font-medium text-warning shadow-md transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
+        side === 'below' && 'mb-3',
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden="true" />
+      {hidden.count} more {side}, {hidden.count === 1 ? '' : side === 'below' ? 'from ' : 'up to '}
+      {at(hidden.first)}
+    </button>
   );
 }

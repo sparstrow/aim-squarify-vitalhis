@@ -449,6 +449,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
             disciplines={disciplines}
             only={own ? scoped : undefined}
             draft={!!draftData?.week}
+            hours={view === 'day' || view === 'week'}
             summary={
               <>
                 <HelpTarget help={CALENDAR_HELP.weekSummary}>

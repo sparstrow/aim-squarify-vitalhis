@@ -18,6 +18,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { CALENDAR_HELP } from './help';
 import { AppointmentDetailsPane } from '@/components/appointment-panel';
 import { DisciplineLegend } from './session-chip';
+import { FullDayButton } from './full-day';
 import { RemoveSession, SessionEditContext, SessionEditPane, type SessionEdit } from './session-edit';
 import { WEEK_STARTS_ON } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -255,7 +256,7 @@ export const KEY_LIST = 'flex-col items-start gap-y-2';
  * the toolbar on a profile. `marks`
  * (the outlines, symbols and shading) are explained in the Key; a phone has the colours there too.
  */
-export function CalendarStatus({ summary, disciplines, only, draft, marks }: { /** Undefined while loading. */ summary?: ReactNode; disciplines: CalendarResponse['disciplines']; only?: readonly CalendarSession[]; draft?: boolean; marks?: ReactNode }) {
+export function CalendarStatus({ summary, disciplines, only, draft, marks, hours }: { /** Undefined while loading. */ summary?: ReactNode; disciplines: CalendarResponse['disciplines']; only?: readonly CalendarSession[]; draft?: boolean; marks?: ReactNode; /** The view has hours down the side: offer Full day. */ hours?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-x-4 gap-y-1 max-md:items-center">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums md:min-h-6" aria-live="polite">
@@ -263,6 +264,7 @@ export function CalendarStatus({ summary, disciplines, only, draft, marks }: { /
       </div>
       <div className="flex shrink-0 items-center gap-3">
         <DisciplineLegend part="colours" disciplines={disciplines} only={only} className="max-md:hidden @max-[48rem]:hidden" />
+        {hours && <FullDayButton />}
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="ghost" size="sm" className="h-6 gap-1.5 px-2 text-xs font-normal text-muted-foreground max-md:h-8 max-md:border">
@@ -316,7 +318,7 @@ export function CalendarWithPane({ page, openId, onClose, onOpen, edit, children
     if (hidden > 0) scroller.scrollBy({ left: hidden + 8, behavior: 'smooth' });
   }, [editing]);
   // The form needs height for its fields, but a calendar page must not get longer than the screen.
-  const height = page ? 'md:min-h-64' : editing ? 'md:min-h-[34rem]' : 'md:min-h-80';
+  const height = page ? 'md:min-h-64' : editing ? 'md:min-h-[34rem]' : 'md:min-h-104';
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.
   return (

@@ -48,7 +48,8 @@ pane, with Edit and Remove.
 - **Therapist profile, Recurring sessions tab:** *Calendar* or *List* (the choice is remembered in the
   browser; Calendar to begin with).
   - Calendar is a usual week: a column per weekday (the weekend only when used), no dates. A red outline is
-    something to check.
+    something to check. It opens on the hours that have sessions; **Full day** shows the rest (see
+    [calendar](../calendar/README.md#hours-shown)).
   - List is day by day, with time, client, service, location, room, From/Until and checks.
 - **Client profile, Recurring sessions tab:** the same *Calendar* or *List*, with **Add**. The list is the one
   from the Agreed schedule panel: what to check written out, and **Show past**.

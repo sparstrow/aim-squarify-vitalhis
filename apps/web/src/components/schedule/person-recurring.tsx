@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
+import { FullDayButton } from '@/components/calendar/full-day';
 import type { ChipField } from '@/components/calendar/session-chip';
 import { HelpTarget } from '@/components/help/help-target';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
@@ -256,8 +257,13 @@ export function RecurringWeek({ person, head }: { person: RecurringPerson; head?
           day: new Date(2024, 0, d),
         }));
         return (
-          <div className="flex min-h-96 flex-1 flex-col gap-2">
-            <ColourKey rows={rows} disciplines={disciplines} />
+          <div className="flex min-h-104 flex-1 flex-col gap-2 md:[contain:size]">
+            <div className="flex items-center justify-between gap-3">
+              <ColourKey rows={rows} disciplines={disciplines} />
+              <div className="ml-auto flex">
+                <FullDayButton />
+              </div>
+            </div>
             <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
           </div>
         );

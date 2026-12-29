@@ -1448,7 +1448,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
-        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        text: 'Open Calendar in the sidebar. It opens on this week, on the hours you have sessions; Full day shows the rest of the day. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
         shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week.' },
       },
       {
@@ -2613,6 +2613,36 @@ export const GUIDES: Guide[] = [
       { when: 'The week was duplicated in Clockify and coverage came along', shows: 'The warning “Coverage again” on that session. Give it back to the usual therapist, or leave it if the cover carries on.' },
       { when: 'An older session has the Coverage tag', shows: 'Coverage. The tag isn’t needed on new sessions.' },
       { when: 'A session was booked in Clockify without a type', shows: 'Not set. Pick one when you edit it.' },
+    ],
+  },
+  {
+    id: 'calendar-hours',
+    area: 'Calendar and sessions',
+    title: 'See every session at once, or the full day',
+    summary:
+      'Calendars open on the hours that have sessions, so an afternoon session isn’t left below the screen. Full day brings back 7 AM to 8 PM. If something still doesn’t fit, the calendar tells you.',
+    who: 'Anyone who can see the calendar',
+    needs: ['appointments.read', 'appointments.read_own'],
+    steps: [
+      {
+        text: 'Open Calendar in Day or Week. It starts near the first session and ends near the last one, and the hours get taller or shorter to fit your screen. The Schedule and Recurring sessions tabs of a client or therapist do the same.',
+        shot: { src: 'calendar-fitted.png', caption: 'A week that fits: 9 AM to 6 PM.' },
+      },
+      {
+        text: 'To see the empty hours too, for example to book an evening session, click Full day above the calendar. Click it again to go back.',
+        shot: { src: 'calendar-full-day.png', caption: 'Full day on: 7 AM to 8 PM.' },
+      },
+      {
+        text: 'If a button such as “1 more below, 3 PM” shows on the calendar, there are sessions out of sight. Click it to go to the nearest one.',
+        shot: { src: 'calendar-more-below.png', caption: 'A client’s Monday session is further down.' },
+      },
+    ],
+    situations: [
+      { when: 'The hours are different from week to week, or from person to person', shows: 'They follow the sessions shown. For the same hours every time, switch on Full day: the app remembers it in this browser, for every calendar.' },
+      { when: 'Nothing is booked', shows: 'The full day, 7 AM to 8 PM.' },
+      { when: 'A session is before 7 AM or after 8 PM', shows: 'It is always shown: Full day gets longer to fit it.' },
+      { when: 'You search or filter', shows: 'The hours follow the sessions that are left.' },
+      { when: 'You want to drag a session to an hour that isn’t shown', shows: 'Click Full day first, or type the time in the form.' },
     ],
   },
   {
