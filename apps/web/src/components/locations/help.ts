@@ -106,6 +106,11 @@ export const ADMIN_HELP = {
     body: 'A record of every sign-in and every time protected records are viewed or changed: who, what, when and from where. Entries hold ids and counts only, never names or notes.',
     note: 'Entries can’t be edited or deleted. Only people with audit access see this page.',
   },
+  auditKind: {
+    title: 'Kind of event',
+    body: 'Changes: something was added, edited, sent or removed. Views: something was only looked at, searched or downloaded. Sign-ins & access: signing in and out, accounts, invites, roles and refused attempts.',
+    note: 'Works together with the filters beside it, and Export follows both.',
+  },
   auditResult: {
     title: 'Result',
     body: 'Whether the action went through. Success: it worked. Failed: it was tried and didn’t work. Denied: the person didn’t have permission.',

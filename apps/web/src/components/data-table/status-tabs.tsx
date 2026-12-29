@@ -10,16 +10,19 @@ export function StatusTabs<T extends string>({
   value,
   onChange,
   className,
+  label = 'Filter by status',
 }: {
   items: StatusTabItem<T>[];
   value: T;
   onChange: (id: T) => void;
   className?: string;
+  /** What the tabs choose, for screen readers. */
+  label?: string;
 }) {
   return (
     <div
       role="tablist"
-      aria-label="Filter by status"
+      aria-label={label}
       className={cn(
         'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border bg-muted/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
         className,
