@@ -53,9 +53,10 @@ export type SignOutReason = 'idle' | 'expired' | 'signed-out';
 /** Forget everything loaded and show the sign-in page, remembering the page this tab is on. */
 export async function leaveForSignIn(router: AnyRouter, queryClient: QueryClient, reason: SignOutReason) {
   const { href, state, pathname } = router.latestLocation;
-  queryClient.clear();
-  // Several requests can find out at once that the sign-in ended: the first one already left.
+  // Several requests can find out at once that the sign-in ended: the first one already left. Clearing
+  // again would cancel the session check the sign-in page is waiting for, and it couldn't open.
   if (pathname === '/login') return;
+  queryClient.clear();
   await router.navigate({ to: '/login', search: { reason }, state: { returnTo: { href, state } }, replace: true });
 }
 
