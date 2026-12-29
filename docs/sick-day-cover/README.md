@@ -20,8 +20,8 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 - **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.
 - Someone who had this session and cancelled it is still listed when they're free, after the others, marked **Cancelled this session**. Their time off is what takes them off the list.
 - Someone who covered this client in the last year shows **Covered them 3 times, last Dec 8**.
-- **Almost fits** (closed until opened): one kind of thing in the way, said in words.
-- Everyone else is only counted.
+- **Almost fits** (open when nobody can take it): one kind of thing in the way, said in words. For a client set to **Only them**, that includes everyone whose only obstacle is "Client keeps their therapist".
+- **Not a good match** (closed until opened): everyone else, each with what's in their way. The groups are the same as in the [therapist picker](../therapist-picker/README.md).
 
 **Dyad options** show only when nobody can take it (and the client isn't away), using the [dyad rules](../dyads/README.md). A therapist whose only obstacle is that they're booked then may:
 - **take this client together with theirs** (both Yes, and theirs lasts the whole session); or
@@ -36,7 +36,7 @@ At most three of each are listed. They are suggestions: check with the therapist
 States: skeletons while loading, error with retry, a start message before a therapist is picked, "No sessions that day", a message when the session's service isn't one of ours, and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, the lines that need it, each session, each list and each badge (`apps/web/src/components/cover/help.ts`).
 
 ## Client flags
-A session for a flagged client says so ([client flags](../client-flags/README.md)). **Give notice before a change** shows a reminder. **Only them** (set per service on the client's services table) lists only the therapists kept for that service, under Can take it, Almost fits and dyads; when none can, the advice is to cancel and tell the family. Cover still changes nothing.
+A session for a flagged client says so ([client flags](../client-flags/README.md)). **Give notice before a change** shows a reminder. **Only them** (set per service on the client's services table) puts only the therapists kept for that service under Can take it and in dyads. Others who are free are under Almost fits with "Client keeps their therapist", and when none of the kept ones can, the page says how many there are to ask the family about; if the family would rather not, cancel. In the API they are in `others`, apart from `candidates`, so nothing suggests them by itself. Cover still changes nothing.
 
 ## Siblings
 When a linked sibling has a session that day too, the session says so ([siblings and session days](../client-grouping/README.md)), so the family's pick-up can be considered. That sibling is counted in `cover.viewed`.
@@ -50,7 +50,7 @@ Shared: `packages/shared/src/cover.ts`.
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/cover/staff` | `schedule.plan` | Active therapists (id, name) for the picker. No client data. |
-| `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its candidates. Read-only. `404` for an unknown therapist. |
+| `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its `candidates` (fits, almost) and `others` (everyone else, with why). Read-only. `404` for an unknown therapist. |
 
 ## Access & audit
 - `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients, covered? }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.

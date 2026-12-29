@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   AUDIT_ACTION_LABELS,
+  AUDIT_KINDS,
   BOOKING_STATUSES,
   BOOKING_STATUS_LABELS,
   CARE_STATUSES,
@@ -66,6 +67,7 @@ import {
   type ClientDetail,
   type ClientsResponse,
   type CoverResult,
+  type SlotCandidate,
   type DraftSession,
   type DraftWarning,
   type DraftWeek,
@@ -948,12 +950,22 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'find_cover',
     title: 'Find who can cover a therapist’s day',
     description:
-      'A therapist’s sessions on one day, each with who else could take it: fits = free, almost = one thing in the way (in problems). Also what is covered or decided already. Read-only: it books nothing. To act on a session marked as therapist time off or cancelled by its therapist, use decide_time_off_session.',
+      'A therapist’s sessions on one day, each with who else could take it: fits = free, almost = one thing in the way (in problems). onlyIfFamilyAgrees = nothing else in the way, but the client keeps their therapist: ask the family before booking them. Also what is covered or decided already. Read-only: it books nothing. To act on a session marked as therapist time off or cancelled by its therapist, use decide_time_off_session.',
     needs: PLAN,
     readOnly: true,
     input: z.object({ staffId: id.describe('The therapist who is away'), date: day }),
     run: async (ctx, a) => {
       const r = await call<CoverResult>(ctx, 'POST', '/api/cover', a);
+      const who = (c: SlotCandidate) => ({
+        staffId: c.staffId,
+        name: c.name,
+        group: c.group,
+        ...(c.problems.length ? { problems: c.problems.map(({ dates: _d, ...p }) => p) } : {}),
+        ...(c.preferred ? { preferred: true } : {}),
+        ...(c.seesClient ? { seesClient: true } : {}),
+        ...(c.coveredBefore ? { coveredBefore: c.coveredBefore } : {}),
+        ...(c.cancelledThis ? { cancelledThisSession: true } : {}),
+      });
       return {
         date: r.date,
         therapist: r.staffName,
@@ -972,16 +984,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           ...(s.outsideTimeOff ? { outsideTheirTimeOff: true } : {}),
           ...(s.notice ? { familyWantsNotice: true } : {}),
           ...(s.keptOnly ? { onlyTheseMayCover: s.keptOnly } : {}),
-          canCover: s.candidates.map((c) => ({
-            staffId: c.staffId,
-            name: c.name,
-            group: c.group,
-            ...(c.problems.length ? { problems: c.problems.map(({ dates: _d, ...p }) => p) } : {}),
-            ...(c.preferred ? { preferred: true } : {}),
-            ...(c.seesClient ? { seesClient: true } : {}),
-            ...(c.coveredBefore ? { coveredBefore: c.coveredBefore } : {}),
-            ...(c.cancelledThis ? { cancelledThisSession: true } : {}),
-          })),
+          canCover: s.candidates.map(who),
+          ...(s.others.some((c) => c.group === 'almost') ? { onlyIfFamilyAgrees: s.others.filter((c) => c.group === 'almost').map(who) } : {}),
           ...(s.dyads.length ? { dyads: s.dyads } : {}),
         })),
         covered: r.covered.map(({ id: sessionId, ...s }) => ({ sessionId, ...s })),
@@ -1161,14 +1165,15 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'view_audit_log',
     title: 'See the audit log',
-    description: 'Who did what and when, newest first, 50 at a time. Narrow by clinic dates or a person’s email.',
+    description: 'Who did what and when, newest first, 50 at a time. Narrow by clinic dates, a person’s email or the kind of event: changes, views (only looked at) or access (sign-ins, accounts and roles).',
     needs: ['audit.read', 'settings.read'],
     readOnly: true,
-    input: z.object({ from: day.optional(), to: day.optional(), person: z.string().trim().min(1).max(200).optional(), page: z.number().int().min(1).max(200).optional() }),
+    input: z.object({ from: day.optional(), to: day.optional(), person: z.string().trim().min(1).max(200).optional(), kind: z.enum(AUDIT_KINDS).optional(), page: z.number().int().min(1).max(200).optional() }),
     run: async (ctx, a) => {
       const items: AuditFilterTree['items'] = [];
       if (a.from || a.to) items.push({ field: 'when', op: 'between', values: [a.from ?? '2000-01-01', a.to ?? '2999-12-31'] });
       if (a.person) items.push({ field: 'user', op: 'contains', values: [a.person] });
+      if (a.kind) items.push({ field: 'kind', op: 'is', values: [a.kind] });
       const r = await call<AuditQueryResponse>(ctx, 'POST', '/api/audit-events/query', { ...(items.length ? { filter: { match: 'all', items } } : {}), page: a.page ?? 1 });
       return {
         hasMore: r.hasMore,

@@ -47,7 +47,8 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: () => (
     <>
       <Outlet />
-      <Toaster position="bottom-right" />
+      {/* Top right, below the 56px header so the bell and menus stay clickable; full width on phones. */}
+      <Toaster position="top-right" offset={{ top: 64, right: 16 }} mobileOffset={{ top: 64, left: 12, right: 12 }} />
     </>
   ),
   notFoundComponent: NotFound,

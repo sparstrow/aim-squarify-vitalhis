@@ -2,26 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { addDays, addMonths, format, startOfDay, startOfMonth } from 'date-fns';
 import { CalendarX2, Link2Off, SearchX, TriangleAlert } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay, type DraftPerson } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, matchesCalendarFilter, type CalendarSession, type ClosedDay, type DraftPerson } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
-import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { CalendarHeader, CalendarModes, CalendarPage, CalendarStatus, CalendarToolbar, CalendarWithPane, KEY_LIST } from '@/components/calendar/calendar-chrome';
+import { CalendarAdvancedFilter, CalendarFilterButton, CalendarFilterChips, CalendarViews, useCalendarFilter, useCalendarFilterFields, useCalendarViews } from '@/components/calendar/calendar-filter';
 import { useSessionEdit } from '@/components/calendar/session-edit';
 import { DayStrip, useWeekDay } from '@/components/calendar/day-strip';
-import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { ClientDaysLegend, type ClientDays } from '@/components/calendar/client-days';
 import { ClosedDayBadges, ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
 import { Agenda } from '@/components/calendar/schedule/agenda';
-import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
 import { NextUp } from '@/components/calendar/schedule/next-up';
 import { WeekHoursGoal } from '@/components/calendar/week-hours-goal';
-import { PhoneMore } from '@/components/phone-more';
-import { counted, SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { cancelledNote, counted, SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { OpenStaffProfile } from '@/components/open-profile-button';
 import { CALENDAR_HELP } from '@/components/calendar/help';
@@ -30,7 +28,6 @@ import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCan, useCanAny, useOwnSessionsOnly } from '@/lib/session';
 import { ClinicRecurring, RecurringWeek, ShowingSelect } from '@/components/schedule/person-recurring';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftDefaults } from '@/components/schedule/draft-week';
 import { useMedia, usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
@@ -145,26 +142,6 @@ function daySummary(sessions: readonly CalendarSession[] = []): string {
 const STEP_LABEL: Record<ScheduleView, string> = { day: 'day', week: 'week', month: 'month', agenda: 'month' };
 const EMPTY_TITLE: Record<ScheduleView, string> = { day: 'No sessions this day', week: 'No sessions this week', month: 'No sessions this month', agenda: 'No sessions this month' };
 
-/** Day / Week / Month / Agenda control for the toolbar. */
-function ViewSwitch({ view, onChange }: { view: ScheduleView; onChange: (v: ScheduleView) => void }) {
-  return (
-    <div role="group" aria-label="Calendar view" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
-      {VIEWS.map((v) => (
-        <button
-          key={v.id}
-          type="button"
-          aria-pressed={view === v.id}
-          title={`${v.label} (${v.key})`}
-          onClick={() => onChange(v.id)}
-          className="h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm max-md:px-2 pointer-coarse:h-9"
-        >
-          {v.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Grey blocks while the first range loads. */
 function ScheduleSkeleton() {
   return (
@@ -180,10 +157,9 @@ function ScheduleSkeleton() {
 export function SchedulePage() {
   const own = useOwnSessionsOnly();
   return (
-    <>
-      <CalendarHeader description="Sessions from Clockify by day, week or month. Click a session for details." />
+    <CalendarPage>
       <ScheduleCalendar own={own} />
-    </>
+    </CalendarPage>
   );
 }
 
@@ -207,12 +183,14 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
     if (carriedDay) setDate(new Date(`${carriedDay}T00:00:00`));
   }, [carriedDay, visit]);
   const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<ScheduleFilters>(NO_FILTERS);
+  const filter = useCalendarFilter();
   const [openId, setOpenId] = useState<string | null>(null);
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const single = !!staffId || !!clientId || own;
+  /** The Schedule or My calendar, not the Schedule tab of a profile. */
+  const page = !staffId && !clientId;
   const phone = usePhone();
   const wide = useMedia('(min-width: 1600px)');
   const canPlan = useCan('schedule.plan');
@@ -233,6 +211,19 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
       // Storage unavailable: the choice just isn't remembered.
     }
   }, []);
+
+  const viewAsked = useRouterState({ select: (s) => !!s.location.state.scheduleViewAsked });
+  const views = useCalendarViews({
+    table: 'calendar_schedule',
+    filter,
+    modes: VIEWS,
+    display: { mode: view },
+    onDisplay: (d) => d.mode && setView(d.mode),
+    enabled: allowed && page,
+    keepMode: viewAsked,
+    // Opened on one session's day: nothing may hide it.
+    skipDefault: !!carriedDay,
+  });
 
   const { from, to } = rangeFor(view, date);
   const query = useCalendar(staffId ? 'profile' : clientId ? 'client_profile' : 'schedule', from, to, allowed, staffId);
@@ -302,30 +293,39 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
       onPrev: () => step(-1),
       onNext: () => step(1),
       onFocusSearch: () => searchRef.current?.focus(),
+      onOpenFilter: () => filter.openMenu(),
+      onOpenAdvanced: () => filter.setAdvancedOpen(true),
+      onOpenViews: page ? () => views.setOpen(true) : undefined,
       views: { d: () => setView('day'), w: () => setView('week'), m: () => setView('month'), a: () => setView('agenda') },
     },
     allowed && !recurring,
   );
 
-  const sessions = useMemo(() => scoped.filter((s) => matchesFilters(s, filters) && matchesSearch(s, search.trim())), [scoped, filters, search]);
+  const sessions = useMemo(() => scoped.filter((s) => matchesCalendarFilter(s, filter.value) && matchesSearch(s, search.trim())), [scoped, filter.value, search]);
+  const filterFields = useCalendarFilterFields(filter, scoped, data, { without: staffId || own ? 'staff' : clientId ? 'client' : undefined });
   const byDay = useMemo(() => sessionsByDay(sessions), [sessions]);
   // A client profile: "Left" after their last day, "Away" on their time off.
   const client = useMemo<ClientDays | undefined>(() => (clientId ? { lastDay, away: (data?.clientAway ?? []).filter((a) => a.clientId === clientId) } : undefined), [data, clientId, lastDay]);
   const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
   const counts = counted(sessions);
   const seconds = finishedSeconds(counts);
-  const narrowed = !!search.trim() || activeFilterCount(filters) > 0;
+  const narrowed = !!search.trim() || filter.active;
   const clearNarrowing = () => {
     setSearch('');
-    setFilters(NO_FILTERS);
+    filter.clear();
   };
 
   if (!allowed) return <NoAccess />;
 
   if (recurring) {
     const head = <ShowingSelect recurring onChange={setShowRecurring} />;
-    if (!single) return <ClinicRecurring by="staff" head={head} />;
-    return <RecurringWeek person={own ? { own: true } : { clientId: clientId! }} head={head} />;
+    if (!single) return <ClinicRecurring by="staff" showing={head} />;
+    return (
+      <>
+        {page && <CalendarHeader showing={head} />}
+        <RecurringWeek person={own ? { own: true } : { clientId: clientId! }} head={page && !phone ? undefined : head} />
+      </>
+    );
   }
 
   const closed = data?.closed ?? [];
@@ -398,7 +398,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
         key={`${view}:${phone && view === 'week' ? dayKey(selectedDay) : dayKey(date)}:${focusHour ?? ''}`}
         columns={columns}
         disciplines={disciplines}
-        fields={own ? ['range', 'client', 'service', 'place'] : view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
+        fields={own ? ['time', 'client', 'service', 'place'] : view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
         // One column for a staff profile's Day view: give it room (full width on phones).
         minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
         onOpen={openSession}
@@ -443,30 +443,56 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
 
   const showSummary = !!data && !query.isError && data.own?.linkedStaff !== 0;
 
+  const showing = canRecurring && <ShowingSelect recurring={false} onChange={setShowRecurring} />;
+  const status = showSummary && (
+          <CalendarStatus
+            disciplines={disciplines}
+            only={own ? scoped : undefined}
+            draft={!!draftData?.week}
+            summary={
+              <>
+                <HelpTarget help={CALENDAR_HELP.weekSummary}>
+                  {scoped.length === 0 ? EMPTY_TITLE[view] : `${counts.length.toLocaleString()} ${counts.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}${cancelledNote(sessions)}`}
+                  {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft && s.unsaved !== 'was').length} draft`}
+                  {sessions.some((s) => s.warnings?.length) && ` · ${sessions.filter((s) => s.warnings?.length).length} to check`}
+                  {narrowed && scoped.length > 0 && ' (filtered)'}
+                </HelpTarget>
+                {me && view === 'week' && !query.isPlaceholderData && <WeekHoursGoal seconds={finishedSeconds(counted(scoped))} min={me.minWeekHours} max={me.maxWeekHours} />}
+              </>
+            }
+            marks={
+              <>
+                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend className={KEY_LIST} only={own ? data : undefined} />}
+                {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend className={KEY_LIST} />}
+                {closed.length > 0 && <ClosedDaysLegend />}
+              </>
+            }
+          />
+        );
+
   return (
     <>
-      <div className={cn('flex min-h-0 flex-1 flex-col gap-3', own && '[--unavailable:var(--muted-foreground)]')}>
+      <div className={cn('flex min-h-0 flex-1 flex-col', page ? 'gap-2' : 'gap-3', own && '[--unavailable:var(--muted-foreground)]')}>
+        {page && <CalendarHeader showing={showing}>{status}</CalendarHeader>}
         <CalendarToolbar
-          heading={headingFor(view, date)}
-          date={date}
-          onDateChange={(d) => setDate(startOfDay(d))}
-          onPrev={() => step(-1)}
-          onNext={() => step(1)}
-          onToday={goToday}
-          stepLabel={STEP_LABEL[view]}
+          nav={{ heading: headingFor(view, date), date, onDateChange: (d) => setDate(startOfDay(d)), onPrev: () => step(-1), onNext: () => step(1), onToday: goToday, stepLabel: STEP_LABEL[view] }}
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search sessions"
           searchRef={searchRef}
-        >
-          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
-            {canRecurring && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
-            <FilterPopover data={data} filters={filters} onChange={setFilters} own={own} />
-            {canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
-            <ViewSwitch view={view} onChange={setView} />
-          </div>
-          {booking.button}
-        </CalendarToolbar>
+          filter={<CalendarFilterButton filter={filter} fields={filterFields} shown={sessions.length === 1 ? '1 session' : `${sessions.length.toLocaleString()} sessions`} />}
+          tools={
+            <>
+              <CalendarAdvancedFilter filter={filter} fields={filterFields} noun="sessions" count={(f) => scoped.filter((s) => matchesCalendarFilter(s, f) && matchesSearch(s, search.trim())).length} />
+              {page && <CalendarViews views={views} />}
+            </>
+          }
+          options={canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+          showing={(!page || phone) && showing}
+          modes={<CalendarModes modes={VIEWS} value={view} onChange={setView} />}
+          action={booking.button}
+        />
+        <CalendarFilterChips filter={filter} fields={filterFields} />
         {booking.sheet}
         {draftOn && draftView && (
           <DraftBar
@@ -496,31 +522,11 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
             <AlertDescription>This range has more sessions than can be shown at once. Try a shorter range, such as a week.</AlertDescription>
           </Alert>
         )}
-        {showSummary && (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 md:gap-y-1">
-            <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
-              <HelpTarget help={CALENDAR_HELP.weekSummary}>
-                {scoped.length === 0 ? EMPTY_TITLE[view] : `${counts.length.toLocaleString()} ${counts.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
-                {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft && s.unsaved !== 'was').length} draft`}
-                {sessions.some((s) => s.warnings?.length) && ` · ${sessions.filter((s) => s.warnings?.length).length} to check`}
-                {narrowed && scoped.length > 0 && ' (filtered)'}
-              </HelpTarget>
-              {me && view === 'week' && !query.isPlaceholderData && <WeekHoursGoal seconds={finishedSeconds(counted(scoped))} min={me.minWeekHours} max={me.maxWeekHours} />}
-            </div>
-            <PhoneMore label="Key">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <DisciplineLegend disciplines={disciplines} draft={!!draftData?.week} only={own ? scoped : undefined} />
-                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend only={own ? data : undefined} />}
-                {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
-                {closed.length > 0 && <ClosedDaysLegend />}
-              </div>
-            </PhoneMore>
-          </div>
-        )}
+        {!page && status}
         {own && showSummary && !query.isPlaceholderData && (
           <NextUp sessions={scoped} disciplines={disciplines} from={from} to={to} rangeText={STEP_LABEL[view] === 'day' ? 'today' : `this ${STEP_LABEL[view]}`} onOpen={openSession} onLater={() => step(1)} laterText={`Next ${STEP_LABEL[view]}`} />
         )}
-        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
+        <CalendarWithPane page={page} openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
           <AvailabilityProvider data={data}>
             <div aria-busy={query.isPlaceholderData} className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')}>
               {body}

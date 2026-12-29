@@ -148,25 +148,38 @@ describe('sick-day cover', () => {
   });
   const one = async () => (await cover()).sessions[0]!;
   const names = (s: CoverResult['sessions'][number]) => s.candidates.map((c) => c.name);
+  const others = (s: CoverResult['sessions'][number]) => s.others.map((c) => [c.name, c.group, c.problems.map((p) => p.kind)]);
 
   it('lists everyone when nothing is flagged', async () => {
     const s = await one();
     expect(names(s)).toEqual(['Kim', 'Leo', 'Tess']);
-    expect(s).toMatchObject({ notice: false, keptOnly: null });
+    expect(s).toMatchObject({ notice: false, keptOnly: null, others: [] });
   });
 
   it('suggests only the kept therapist, and says the family wants notice', async () => {
     await flags('a', ['Leo'], true);
     const s = await one();
     expect(names(s)).toEqual(['Leo']);
-    expect(s).toMatchObject({ notice: true, keptOnly: ['Leo'], cantCount: 2 });
+    expect(s).toMatchObject({ notice: true, keptOnly: ['Leo'] });
+    // The others are listed apart: only the family's wish is in their way.
+    expect(others(s)).toEqual([
+      ['Kim', 'almost', ['keep_therapist']],
+      ['Tess', 'almost', ['keep_therapist']],
+    ]);
   });
 
-  it('suggests nobody when the kept therapist is the one away', async () => {
+  it('suggests nobody when the kept therapist is the one away, and says who could if the family agrees', async () => {
     await flags('a', ['Sam']);
     const s = await one();
     expect(names(s)).toEqual([]);
     expect(s).toMatchObject({ keptOnly: [], dyads: [] });
+    expect(s.others.map((c) => c.name)).toEqual(['Kim', 'Leo', 'Tess']);
+    expect(s.others[0]!.problems).toEqual([{ kind: 'keep_therapist', dates: [], names: ['Sam'] }]);
+
+    // Booked then as well: more than one thing in the way.
+    const busy = await entry('Kim', 'x', '09:00', '10:00');
+    expect(others(await one()).find(([n]) => n === 'Kim')).toEqual(['Kim', 'cant', expect.arrayContaining(['booked', 'keep_therapist'])]);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = $1`, [busy]);
   });
 
   it('only makes dyads that keep everyone’s therapist', async () => {

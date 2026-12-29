@@ -145,6 +145,8 @@ export function accessLevel(granted: readonly Permission[], area: AccessArea, op
 // ─── Accounts and invites (Access section of a staff profile; owner and admin only) ───
 
 export const INVITE_TTL_DAYS = 7;
+/** A password reset link opens an account that's in use, so it lasts much less. */
+export const PASSWORD_RESET_TTL_HOURS = 24;
 
 const email = z.string().trim().toLowerCase().email().max(254);
 
@@ -201,10 +203,11 @@ export const accountUpdateSchema = z
   .refine((u) => u.role !== undefined || u.isActive !== undefined, { message: 'Pick a change.' });
 export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
 
-// Public: the invite link page. The token travels in the body, never the URL path or query.
+// Public: the one-time link page (invite, set-up and password reset). The token travels in the body, never the URL path or query.
 const token = z.string().min(20).max(200);
 export const inviteTokenSchema = z.object({ token });
-export const invitePreviewSchema = z.object({ email: z.string(), name: z.string(), expiresAt: z.string() });
+/** `reset`: the account already has a password and this link replaces it. */
+export const invitePreviewSchema = z.object({ email: z.string(), name: z.string(), expiresAt: z.string(), reset: z.boolean() });
 export type InvitePreview = z.infer<typeof invitePreviewSchema>;
 export const inviteAcceptSchema = z.object({ token, name: z.string().trim().min(1).max(200), password: passwordSchema });
 export type InviteAccept = z.infer<typeof inviteAcceptSchema>;

@@ -339,7 +339,7 @@ See [notice-and-new-hours](notice-and-new-hours/README.md). Built as below; "My 
 **Booking:** a time-off request inside the notice window also shows its "sessions booked then" count; a new schedule waiting for approval shows how many booked sessions fall outside its hours.
 
 ## Step 10: Slot Finder
-**Built** ([slot-finder](slot-finder/README.md)). As built: Find someone is a button in the Staff calendar toolbar (not on an empty slot), and room space is left to the booking form and drafts.
+**Built** ([slot-finder](slot-finder/README.md)). As built: it opens from the sidebar and from a client short of their goal in the Client view (the Staff calendar's Find someone button was removed later), and room space is left to the booking form and drafts.
 
 **What it is:** its own page, **Slot Finder** (sidebar, Calendar section, for anyone with `schedule.plan`). It answers "who's free Tuesday 4:30–6:30 for in-home ABA in Brampton?" in one screen, instead of an email thread. One question: *who can take this slot?*
 

@@ -18,7 +18,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `add_sessions` | appointments.create | 1 to 20 sessions, with their type, who is covered and an optional status (the holiday status is the only way to book on a closed day: not billed); one warning holds back all of them. Can save anyway |
 | `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered. Can save anyway |
 | `find_therapists` | schedule.plan | Every therapist for a time on one or more days, best first, with what is in the way, the sessions they have then and possible dyads ([therapist picker](../therapist-picker/README.md)); books nothing |
-| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each, and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
+| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each (for a client who keeps their therapist, who else is free if the family agrees), and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
 | `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md) or cancelled by its therapist: another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided. Can save anyway |
 | `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
@@ -34,7 +34,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status, the day they joined |
 | `view` | each view's own route | Read-only: profiles, schedules, hours, time off requests, services and rates, price groups, the [amounts check](../amounts-check/README.md) and one of its weeks, locations, holidays, programs, proposals, draft weeks (`draft_week`, see below), settings, users, roles, notification settings, scheduled jobs. Not [invoices](../invoices/README.md): keys can’t carry invoice permissions, which only the owner can decide to allow |
 | `view_notes` | clients.read | Notes, 50 at a time |
-| `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time |
+| `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time, by date, person or kind (changes, views, access) |
 
 `draft_week` lists a draft week's sessions with date, time, client, service, therapist, place, `state` (`draft`, or `published` once booked), what needs checking, and why publishing failed or would leave one out. `statusWhenPublished`, `tagsWhenPublished` and `billableWhenPublished` show only when a draft won't get the usual status (a holiday, or somebody is away; same rule as the calendar, `draftStatus`). `from`/`to` and `id` (one client or therapist) narrow it. Counts for each day always come back; when the list is longer than `MAX_WEEK_CHARS` (`connector-tools.ts`) the sessions are left out (`sessionsLeftOut`) and the assistant looks at one day at a time. A published session is listed as it was when published: its status and tags now come from `find_sessions`.
 

@@ -438,7 +438,7 @@ export function StandingForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
+      <div className={cn('relative min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
         {!inDialog && (
           <h3 className="flex items-center gap-2 text-sm font-medium">
             <Repeat className="size-4 text-primary" aria-hidden="true" />

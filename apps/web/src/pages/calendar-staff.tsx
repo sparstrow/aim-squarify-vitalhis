@@ -1,24 +1,22 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoredSwitch } from '@/lib/stored-switch';
 import { addDays, format, startOfDay } from 'date-fns';
-import { AlertTriangle, CalendarSearch, CalendarX2, SearchX } from 'lucide-react';
-import { useNavigate } from '@tanstack/react-router';
-import { setSlotFinderPrefill } from '@/lib/slot-finder';
+import { AlertTriangle, CalendarX2, SearchX } from 'lucide-react';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   CALENDAR_SESSION_LIMIT,
+  calendarRowMatches,
+  matchesCalendarFilter,
   type CalendarSession,
 } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
-import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { CalendarHeader, CalendarModes, CalendarPage, CalendarStatus, CalendarToolbar, CalendarWithPane, KEY_LIST, ToolbarSwitch } from '@/components/calendar/calendar-chrome';
+import { CalendarAdvancedFilter, CalendarFilterButton, CalendarFilterChips, CalendarViews, useCalendarFilter, useCalendarFilterFields, useCalendarViews } from '@/components/calendar/calendar-filter';
 import { useSessionEdit } from '@/components/calendar/session-edit';
-import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
+import type { ChipField } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
@@ -26,15 +24,15 @@ import { WeekHoursGoal } from '@/components/calendar/week-hours-goal';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
-import { counted, dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { cancelledNote, counted, dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/open-profile-button';
-import { PhoneMore } from '@/components/phone-more';
 import { ClinicRecurring, ShowingSelect } from '@/components/schedule/person-recurring';
 import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftDefaults } from '@/components/schedule/draft-week';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 type StaffMode = 'week' | 'day';
@@ -43,9 +41,9 @@ interface StaffRowData {
   id: string;
   name: string;
   active: boolean;
-  /** Sessions shown (after the discipline filter). */
+  /** Sessions shown (after the filter). */
   sessions: CalendarSession[];
-  /** Hours toward the weekly goal: every session, whatever the discipline filter. */
+  /** Hours toward the weekly goal: every session, whatever the filter. */
   goalSeconds: number;
   /** Weekly hours goal; null when not set (and for the unknown-staff row). */
   minWeekHours: number | null;
@@ -53,8 +51,10 @@ interface StaffRowData {
 }
 
 const MODE_KEY = 'vitalhis.calendar.staffMode';
-const ALL = 'all';
-const NONE = 'none';
+const MODES = [
+  { id: 'week', label: 'Week', key: 'W' },
+  { id: 'day', label: 'Day', key: 'D' },
+] as const;
 const UNKNOWN_STAFF_ID = '__unknown__';
 const UNKNOWN_STAFF_NAME = 'Unknown staff';
 
@@ -96,37 +96,6 @@ function formatSessionSummary(sessions: CalendarSession[]): string {
   const count = counted(sessions).length;
   const noun = count === 1 ? 'session' : 'sessions';
   return `${count.toLocaleString()} ${noun} · ${formatHours(completedSeconds(sessions))}`;
-}
-
-/** Segmented Week / Day mode toggle for the Staff view toolbar. */
-function ModeToggle({ value, onChange }: { value: StaffMode; onChange: (m: StaffMode) => void }) {
-  const options: { id: StaffMode; label: string; keyHint: string }[] = [
-    { id: 'week', label: 'Week', keyHint: 'W' },
-    { id: 'day', label: 'Day', keyHint: 'D' },
-  ];
-  return (
-    <div role="group" aria-label="View mode" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
-      {options.map((opt) => {
-        const active = value === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            aria-pressed={active}
-            title={`${opt.label} view (${opt.keyHint})`}
-            onClick={() => onChange(opt.id)}
-            className={cn(
-              'h-7 rounded-md px-2.5 text-xs font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard) pointer-coarse:h-9',
-              'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-              active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /** Loading skeleton mirroring the active Week matrix or Day time columns. */
@@ -223,6 +192,7 @@ export function StaffViewPage() {
   const draftsToCalendar = useDraftsToCalendar();
   const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const canOpenStaff = useCan('staff.read');
+  const phone = usePhone();
   const [mode, setMode] = useState<StaffMode>(readStoredMode);
   const [date, setDate] = useState<Date>(() => new Date());
   const [search, setSearch] = useState('');
@@ -231,13 +201,25 @@ export function StaffViewPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
-  const onlyWithSessionsId = useId();
   const canPlan = useCan('schedule.plan');
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
   const [draftSheet, setDraftSheet] = useState<DraftDefaults | null>(null);
-  const [discipline, setDiscipline] = useState(ALL);
+  const filter = useCalendarFilter();
+  const { openMenu: openFilter, setAdvancedOpen } = filter;
+  const views = useCalendarViews({
+    table: 'calendar_staff',
+    filter,
+    modes: MODES,
+    display: { mode, onlyWithSessions },
+    onDisplay: (d) => {
+      if (d.mode) setMode(d.mode);
+      if (d.onlyWithSessions !== undefined) setOnlyWithSessions(d.onlyWithSessions);
+    },
+    enabled: canRead,
+  });
+  const { setOpen: setViewsOpen } = views;
 
   useEffect(() => {
     writeStoredMode(mode);
@@ -275,12 +257,15 @@ export function StaffViewPage() {
       onPrev: goPrev,
       onNext: goNext,
       onFocusSearch: focusSearch,
+      onOpenFilter: () => openFilter(),
+      onOpenAdvanced: () => setAdvancedOpen(true),
+      onOpenViews: () => setViewsOpen(true),
       views: {
         w: () => setMode('week'),
         d: () => setMode('day'),
       },
     }),
-    [goToday, goPrev, goNext, focusSearch],
+    [goToday, goPrev, goNext, focusSearch, openFilter, setAdvancedOpen, setViewsOpen],
   );
   useCalendarKeys(keyHandlers, canRead);
 
@@ -288,7 +273,6 @@ export function StaffViewPage() {
   const trimmedSearch = search.trim();
   const searchNeedle = trimmedSearch.toLowerCase();
   const targetDayKey = dayKey(date);
-  const navigate = useNavigate();
 
   // Draft mode (schedule.plan): the week's draft sessions with those in Clockify; in Day mode, that day's.
   const draftWeekStart = format(weekStart(date), 'yyyy-MM-dd');
@@ -342,8 +326,8 @@ export function StaffViewPage() {
     for (const s of sessionsInView) {
       if (s.staffId) goalSeconds.set(s.staffId, (goalSeconds.get(s.staffId) ?? 0) + completedSeconds([s]));
     }
-    const shown = discipline === ALL ? sessionsInView : sessionsInView.filter((s) => (discipline === NONE ? s.disciplineId === null : s.disciplineId === discipline));
-    for (const s of shown) {
+    for (const s of sessionsInView) {
+      if (!matchesCalendarFilter(s, filter.value)) continue;
       if (s.staffId === null) {
         unknown.push(s);
       } else {
@@ -390,16 +374,18 @@ export function StaffViewPage() {
       });
     }
     return rows;
-  }, [data, sessionsInView, discipline]);
+  }, [data, sessionsInView, filter.value]);
 
   const visibleStaffRows = useMemo(() => {
     return allStaffRows.filter((row) => {
       if (onlyWithSessions && row.sessions.length === 0) return false;
+      if (!calendarRowMatches(filter.value, { kind: 'staff', id: row.id === UNKNOWN_STAFF_ID ? '' : row.id, shown: row.sessions.length })) return false;
       if (searchNeedle && !row.name.toLowerCase().includes(searchNeedle)) return false;
       return true;
     });
-  }, [allStaffRows, onlyWithSessions, searchNeedle]);
+  }, [allStaffRows, onlyWithSessions, searchNeedle, filter.value]);
 
+  const filterFields = useCalendarFilterFields(filter, sessionsInView, data, { rows: 'staff' });
   const visibleSessions = useMemo(
     () => visibleStaffRows.flatMap((r) => r.sessions),
     [visibleStaffRows],
@@ -468,260 +454,206 @@ export function StaffViewPage() {
   if (!canRead) return <NoAccess />;
   if (canPlan && showRecurring) {
     return (
-      <>
-        <CalendarHeader description="Each therapist’s usual week, from the recurring sessions. Click one for details." />
-        <ClinicRecurring by="staff" head={<ShowingSelect recurring onChange={setShowRecurring} />} />
-      </>
+      <CalendarPage>
+        <ClinicRecurring by="staff" showing={<ShowingSelect recurring onChange={setShowRecurring} />} />
+      </CalendarPage>
     );
   }
 
   const heading = mode === 'week' ? weekHeadingFmt.formatRange(days[0]!, days[6]!) : dayHeadingFmt.format(date);
   const rangeLabel = mode === 'week' ? 'this week' : 'this day';
   const isEmptyRange = Boolean(data && !query.isPlaceholderData && sessionsInView.length === 0);
+  const narrowed = !!trimmedSearch || filter.active;
+  const clearNarrowing = () => {
+    setSearch('');
+    filter.clear();
+  };
+  const draftSwitch = canPlan && <DraftSwitch on={draftMode} onChange={setDraftMode} />;
+  const showing = canPlan && <ShowingSelect recurring={false} onChange={setShowRecurring} />;
   const isRefetching = Boolean(data && (query.isPlaceholderData || query.isFetching));
 
   return (
-    <>
+    <CalendarPage>
       <CalendarHeader
-        description={
-          mode === 'week'
-            ? 'Each therapist’s sessions for the week, from Clockify. Click a session for details.'
-            : 'Each therapist’s sessions for the day, from Clockify. Click a session for details.'
+        showing={
+          canPlan && (
+            <>
+              {showing}
+              {draftSwitch}
+            </>
+          )
         }
-      />
-
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <CalendarToolbar
-          heading={heading}
-          date={date}
-          onDateChange={goTo}
-          onPrev={goPrev}
-          onNext={goNext}
-          onToday={goToday}
-          stepLabel={mode === 'week' ? 'week' : 'day'}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search staff"
-          searchRef={searchRef}
-        >
-          {canPlan && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
-          <PhoneMore label="Options">
-            <div className="flex items-center gap-2 pr-1">
-              <Switch
-                id={onlyWithSessionsId}
-                size="sm"
-                checked={onlyWithSessions}
-                onCheckedChange={setOnlyWithSessions}
-              />
-              <HelpTarget help={CALENDAR_HELP.onlyStaff}>
-                <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
-                  Only staff with sessions
-                </Label>
-              </HelpTarget>
-            </div>
-            <div className="flex items-center gap-1 max-md:w-full md:contents">
-              <Select value={discipline} onValueChange={setDiscipline}>
-                <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Discipline">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All disciplines</SelectItem>
-                  {data?.disciplines.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={NONE}>No discipline</SelectItem>
-                </SelectContent>
-              </Select>
-              <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter">
-                <span className="sr-only">Discipline filter</span>
-              </HelpTarget>
-            </div>
-            {canPlan && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
-            {canPlan && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8"
-                onClick={() => {
-                  setSlotFinderPrefill({ date: targetDayKey });
-                  void navigate({ to: '/slot-finder' });
-                }}
-              >
-                <CalendarSearch aria-hidden="true" />
-                Find someone
-              </Button>
-            )}
-          </PhoneMore>
-          <ModeToggle value={mode} onChange={setMode} />
-          {booking.button}
-        </CalendarToolbar>
-        {booking.sheet}
-        {draftOn && (
-          <DraftBar
-            weekStart={draftWeekStart}
-            query={draft}
-            onlyDrafts={onlyDrafts}
-            onOnlyDrafts={setOnlyDrafts}
-            onlyCheck={onlyCheck}
-            onOnlyCheck={setOnlyCheck}
-            onAdd={() => setDraftSheet({ date: mode === 'day' ? targetDayKey : draftWeekStart })}
+      >
+        {!query.isError && (
+          <CalendarStatus
+            disciplines={data?.disciplines ?? []}
+            draft={draftOn && !!draftData?.week}
+            summary={
+              data && (
+                <HelpTarget help={CALENDAR_HELP.weekSummary}>
+                  {formatSessionSummary(visibleSessions)}
+                  {cancelledNote(visibleSessions)}
+                  {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft && s.unsaved !== 'was').length} draft`}
+                  {draftOn && visibleSessions.some((s) => s.warnings?.length) && ` · ${visibleSessions.filter((s) => s.warnings?.length).length} to check`}
+                  {narrowed && ' (filtered)'}
+                </HelpTarget>
+              )
+            }
+            marks={
+              data && (
+                <>
+                  {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend className={KEY_LIST} />}
+                  {data.closed.length > 0 && <ClosedDaysLegend />}
+                </>
+              )
+            }
           />
         )}
-        <DraftSessionSheet weekStart={draftWeekStart} defaults={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
+      </CalendarHeader>
+      <CalendarToolbar
+        nav={{ heading, date, onDateChange: goTo, onPrev: goPrev, onNext: goNext, onToday: goToday, stepLabel: mode }}
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search staff"
+        searchRef={searchRef}
+        filter={<CalendarFilterButton filter={filter} fields={filterFields} shown={visibleStaffRows.length === 1 ? '1 person' : `${visibleStaffRows.length} people`} />}
+        tools={
+          <>
+            <CalendarAdvancedFilter filter={filter} fields={filterFields} noun="staff" />
+            <CalendarViews views={views} />
+          </>
+        }
+        options={
+          <>
+            <ToolbarSwitch label="Only staff with sessions" help={CALENDAR_HELP.onlyStaff} checked={onlyWithSessions} onChange={setOnlyWithSessions} />
+            {phone && draftSwitch}
+          </>
+        }
+        showing={phone && showing}
+        modes={<CalendarModes modes={MODES} value={mode} onChange={setMode} />}
+        action={booking.button}
+      />
+      <CalendarFilterChips filter={filter} fields={filterFields} />
+      {booking.sheet}
+      {draftOn && (
+        <DraftBar
+          weekStart={draftWeekStart}
+          query={draft}
+          onlyDrafts={onlyDrafts}
+          onOnlyDrafts={setOnlyDrafts}
+          onlyCheck={onlyCheck}
+          onOnlyCheck={setOnlyCheck}
+          onAdd={() => setDraftSheet({ date: mode === 'day' ? targetDayKey : draftWeekStart })}
+        />
+      )}
+      <DraftSessionSheet weekStart={draftWeekStart} defaults={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
-        {!query.isError && (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-            {data ? (
-              <PhoneMore label="Key" className="max-md:order-last">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <DisciplineLegend disciplines={data.disciplines} draft={draftOn && !!draftData?.week} />
-                  {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
-                  {data.closed.length > 0 && <ClosedDaysLegend />}
-                </div>
-              </PhoneMore>
-            ) : (
-              <Skeleton className="h-3.5 w-56 max-md:hidden" />
-            )}
-            <span className="ml-auto text-xs text-muted-foreground tabular-nums max-md:order-first max-md:ml-0 md:whitespace-nowrap" aria-live="polite">
-              {data ? (
-                <>
-                  <HelpTarget help={CALENDAR_HELP.weekSummary}>
-                    {formatSessionSummary(visibleSessions)} {rangeLabel}
-                    {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft && s.unsaved !== 'was').length} draft`}
-                    {draftOn && visibleSessions.some((s) => s.warnings?.length) && ` · ${visibleSessions.filter((s) => s.warnings?.length).length} to check`}
-                    {trimmedSearch || discipline !== ALL ? ' · filtered' : ''}
-                  </HelpTarget>
-                </>
+      {data?.truncated && (
+        <Alert className="py-2.5">
+          <AlertTriangle className="text-warning" aria-hidden="true" />
+          <AlertTitle>Showing the first {CALENDAR_SESSION_LIMIT.toLocaleString()} sessions</AlertTitle>
+          <AlertDescription>
+            {mode === 'week'
+              ? 'More sessions exist in this week and were left out. Switch to Day view to see a smaller range.'
+              : 'More sessions exist on this day and were left out.'}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {mode === 'day' && !query.isError && dayClosed.length > 0 && <ClosedDayBanner closed={dayClosed} />}
+
+      {query.isError ? (
+        <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+      ) : (
+          <CalendarWithPane page openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
+            <AvailabilityProvider data={data}>
+            {query.isPending ? (
+              <StaffViewSkeleton mode={mode} />
+            ) : visibleStaffRows.length === 0 ? (
+              allStaffRows.length === 0 ? (
+                <EmptyState icon={<CalendarX2 />} title={`No sessions ${rangeLabel}`}>
+                  No active staff or sessions were found in this range.
+                </EmptyState>
               ) : (
-                <Skeleton className="inline-block h-3.5 w-36 align-middle" />
-              )}
-            </span>
-          </div>
-        )}
-
-        {data?.truncated && (
-          <Alert className="py-2.5">
-            <AlertTriangle className="text-warning" aria-hidden="true" />
-            <AlertTitle>Showing the first {CALENDAR_SESSION_LIMIT.toLocaleString()} sessions</AlertTitle>
-            <AlertDescription>
-              {mode === 'week'
-                ? 'More sessions exist in this week and were left out. Switch to Day view to see a smaller range.'
-                : 'More sessions exist on this day and were left out.'}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {mode === 'day' && !query.isError && dayClosed.length > 0 && <ClosedDayBanner closed={dayClosed} />}
-
-        {query.isError ? (
-          <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
-        ) : (
-          /* contain:size pins the grid to the remaining viewport height on md+ so only the matrix / time grid scrolls. */
-          <div className="flex flex-1 flex-col max-md:min-h-0 md:min-h-80 md:[contain:size]">
-            <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
-              <AvailabilityProvider data={data}>
-              {query.isPending ? (
-                <StaffViewSkeleton mode={mode} />
-              ) : visibleStaffRows.length === 0 ? (
-                allStaffRows.length === 0 ? (
-                  <EmptyState icon={<CalendarX2 />} title={`No sessions ${rangeLabel}`}>
-                    No active staff or sessions were found in this range.
-                  </EmptyState>
-                ) : (
-                  <EmptyState
-                    icon={trimmedSearch || discipline !== ALL ? <SearchX /> : <CalendarX2 />}
-                    title={trimmedSearch || discipline !== ALL ? 'No staff match' : `No sessions ${rangeLabel}`}
-                    action={
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        {trimmedSearch && (
-                          <Button variant="outline" size="sm" onClick={() => setSearch('')}>
-                            Clear search
-                          </Button>
-                        )}
-                        {discipline !== ALL && (
-                          <Button variant="outline" size="sm" onClick={() => setDiscipline(ALL)}>
-                            All disciplines
-                          </Button>
-                        )}
-                        {onlyWithSessions && (
-                          <Button variant="outline" size="sm" onClick={() => setOnlyWithSessions(false)}>
-                            Show everyone
-                          </Button>
-                        )}
-                      </div>
-                    }
-                  >
-                    {trimmedSearch && onlyWithSessions
-                      ? 'No staff with sessions match your search in this range.'
-                      : trimmedSearch
-                        ? 'No staff match your search.'
-                        : discipline !== ALL
-                          ? 'No staff have sessions in this discipline in this range.'
-                          : 'No staff match while “Only staff with sessions” is on.'}
-                  </EmptyState>
-                )
-              ) : (
-                <div
-                  aria-busy={isRefetching || undefined}
-                  className={cn(
-                    'flex min-h-0 flex-1 flex-col gap-2 transition-opacity duration-(--dur-fast) ease-(--ease-standard)',
-                    isRefetching && 'opacity-60',
-                  )}
-                >
-                  {isEmptyRange && (
-                    <div
-                      role="status"
-                      className="flex shrink-0 items-center gap-2 rounded-lg border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
-                    >
-                      <CalendarX2 className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>{mode === 'week' ? 'No sessions this week.' : 'No sessions this day.'}</span>
+                <EmptyState
+                  icon={narrowed ? <SearchX /> : <CalendarX2 />}
+                  title={narrowed ? 'No staff match' : `No sessions ${rangeLabel}`}
+                  action={
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {narrowed && (
+                        <Button variant="outline" size="sm" onClick={clearNarrowing}>
+                          Clear search and filters
+                        </Button>
+                      )}
+                      {onlyWithSessions && (
+                        <Button variant="outline" size="sm" onClick={() => setOnlyWithSessions(false)}>
+                          Show everyone
+                        </Button>
+                      )}
                     </div>
-                  )}
+                  }
+                >
+                  {narrowed ? `Nobody matches the search or filters ${rangeLabel}.` : 'No staff match while “Only staff with sessions” is on.'}
+                </EmptyState>
+              )
+            ) : (
+              <div
+                aria-busy={isRefetching || undefined}
+                className={cn(
+                  'flex min-h-0 flex-1 flex-col gap-2 transition-opacity duration-(--dur-fast) ease-(--ease-standard)',
+                  isRefetching && 'opacity-60',
+                )}
+              >
+                {isEmptyRange && (
+                  <div
+                    role="status"
+                    className="flex shrink-0 items-center gap-2 rounded-lg border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                  >
+                    <CalendarX2 className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>{mode === 'week' ? 'No sessions this week.' : 'No sessions this day.'}</span>
+                  </div>
+                )}
 
-                  {mode === 'week' ? (
-                    <WeekMatrix
-                      days={days}
-                      rows={matrixRows}
-                      rowHeaderLabel="Staff"
-                      disciplines={data!.disciplines}
-                      fields={WEEK_FIELDS}
-                      onOpen={openSession}
-                      selectedId={edit.selected ?? openId}
-                      onCellOpen={openCell}
-                      cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
-                      closed={data!.closed}
-                    />
-                  ) : (
-                    <TimeColumns
-                      key={dayKey(date)}
-                      columns={timeColumns}
-                      disciplines={data!.disciplines}
-                      fields={DAY_FIELDS}
-                      onOpen={openSession}
-                      selectedId={edit.selected ?? openId}
-                      minColumnWidth={150}
-                      emptyColumnHint="No sessions"
-                      onSlotOpen={
-                        addToDraft
-                          ? (c, minutes) => {
-                              if (!leave()) return;
-                              const d = slotDefaults(c.day, minutes, c.staffId);
-                              setDraftSheet({ staffId: d.staffId, date: d.date, start: d.startTime });
-                            }
-                          : booking.openAt && ((c, minutes) => leave() && booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
-                      }
-                      slotLabel={addToDraft ? 'Add a draft session' : 'New session'}
-                    />
-                  )}
-                </div>
-              )}
-              </AvailabilityProvider>
-            </CalendarWithPane>
-          </div>
-        )}
-      </div>
-    </>
+                {mode === 'week' ? (
+                  <WeekMatrix
+                    days={days}
+                    rows={matrixRows}
+                    rowHeaderLabel="Staff"
+                    disciplines={data!.disciplines}
+                    fields={WEEK_FIELDS}
+                    onOpen={openSession}
+                    selectedId={edit.selected ?? openId}
+                    onCellOpen={openCell}
+                    cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
+                    closed={data!.closed}
+                  />
+                ) : (
+                  <TimeColumns
+                    key={dayKey(date)}
+                    columns={timeColumns}
+                    disciplines={data!.disciplines}
+                    fields={DAY_FIELDS}
+                    onOpen={openSession}
+                    selectedId={edit.selected ?? openId}
+                    minColumnWidth={150}
+                    emptyColumnHint="No sessions"
+                    onSlotOpen={
+                      addToDraft
+                        ? (c, minutes) => {
+                            if (!leave()) return;
+                            const d = slotDefaults(c.day, minutes, c.staffId);
+                            setDraftSheet({ staffId: d.staffId, date: d.date, start: d.startTime });
+                          }
+                        : booking.openAt && ((c, minutes) => leave() && booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
+                    }
+                    slotLabel={addToDraft ? 'Add a draft session' : 'New session'}
+                  />
+                )}
+              </div>
+            )}
+            </AvailabilityProvider>
+          </CalendarWithPane>
+      )}
+    </CalendarPage>
   );
 }

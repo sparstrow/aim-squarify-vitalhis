@@ -17,7 +17,7 @@ The client's **service** is the one place a session's location comes from. In th
 - **Rates** are not changed.
 
 ## Data model
-- `client_services.location_id` (`0051`) and `client_services.no_fixed_location` (`0104`). Both empty = no answer. A removed location counts as no answer.
+- `client_services.location_id` (`0051`) and `client_services.no_fixed_location` (`0106`). Both empty = no answer. A removed location counts as no answer.
 - `clients.per_service_locations` (`0051`) was the switch before this, when only some clients had locations per service. It is no longer read. Locations saved while it was off are used now.
 - Shared contract: `packages/shared/src/service-locations.ts` (`locationToFill` is the order above); `agreedSchedule.serviceLocations` (`services`, `suggested`, `options`), `missing.locationServiceIds`, and `usualLocation` on a client's service options (null = no fixed location, left out = no answer). Forms use `useFillLocation` (`apps/web/src/lib/usual-location.ts`).
 

@@ -631,6 +631,12 @@ describe('through the assistant’s connector', () => {
     expect(day1.sessions).toMatchObject([{ sessionId: id, needsDecision: true, start: '09:00', client: 'Client One' }]);
     expect(day1.sessions[0].canCover).toMatchObject([{ staffId: staff.Ben, name: 'Ben', group: 'fits' }, { name: 'Cat', group: 'almost', problems: [{ kind: 'booked' }] }]);
 
+    // The family keeps Ann: Ben is only offered if they agree to somebody else.
+    const keep = (await t.db.query<{ client_id: string }>(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep) SELECT id, $1, $2, true FROM clients WHERE name = 'Client One' RETURNING client_id`, [service, staff.Ann])).rows[0]!;
+    const kept = (await use('find_cover', { staffId: staff.Ann, date: W })).sessions[0];
+    expect(kept).toMatchObject({ onlyTheseMayCover: [], canCover: [], onlyIfFamilyAgrees: [{ staffId: staff.Ben, name: 'Ben', problems: [{ kind: 'keep_therapist', names: ['Ann'] }] }] });
+    await t.db.query(`DELETE FROM client_service_staff WHERE client_id = $1 AND keep`, [keep.client_id]);
+
     // Ben has another client at 13:00: held back, and nothing is booked.
     const before = fake.entries.size;
     const held = await use('decide_time_off_session', { sessionId: id, decision: 'cover', staffId: staff.Ben, start: '13:00' });

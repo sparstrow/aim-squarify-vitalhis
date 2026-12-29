@@ -198,6 +198,7 @@ const draftToCalendar = (d: DraftSession, rules: NameRules, gets: ReturnType<typ
   status: gets && { label: gets.by === 'client' ? CANCELLED_LABEL : gets.status, kind: 'cancelled' },
   ...(gets?.by === 'therapist' ? { timeOff: { state: 'undecided', staffId: d.staffId } } : {}),
   setting: sessionSetting(d.serviceName, [], rules),
+  ...(d.standingSessionId ? { type: 'standing' as const } : {}),
   draft: true,
   warnings: draftIssues(d),
 });
@@ -245,9 +246,9 @@ export function DraftSwitch({ on, onChange }: { on: boolean; onChange: (on: bool
   const id = useId();
   return (
     <div className="flex items-center gap-2">
-      <Switch id={id} checked={on} onCheckedChange={onChange} />
+      <Switch id={id} size="sm" checked={on} onCheckedChange={onChange} />
       <HelpTarget help={SCHEDULE_HELP.draftMode}>
-        <Label htmlFor={id} className="text-xs font-normal">
+        <Label htmlFor={id} className="cursor-pointer text-xs font-normal">
           Draft
         </Label>
       </HelpTarget>
@@ -956,7 +957,7 @@ export function DraftSessionForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
+      <div className={cn('relative min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
         {source && (
           <SessionCard
             // A copy leaves the original where it is: only its own time.

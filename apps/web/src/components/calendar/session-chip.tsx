@@ -1,7 +1,7 @@
 import { Fragment, type CSSProperties } from 'react';
 import { Repeat } from 'lucide-react';
 import { GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
-import { formatTime, formatTimeRange } from '@/lib/format';
+import { formatDuration, formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
@@ -13,9 +13,8 @@ import { CALENDAR_HELP } from './help';
 import { useCalendarEdit, useSessionMenu } from './session-edit';
 import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
-/** `range`: start and end instead of the start only. `place`: location and room. */
-export type ChipField = 'time' | 'range' | 'client' | 'service' | 'staff' | 'room' | 'place';
-const isTime = (f: ChipField) => f === 'time' || f === 'range';
+/** `time`: start, end and how long it lasts. `place`: location and room. */
+export type ChipField = 'time' | 'client' | 'service' | 'staff' | 'room' | 'place';
 
 /** Full description for the tooltip and screen readers. */
 export function describeSession(s: CalendarSession): string {
@@ -70,9 +69,11 @@ export function SessionChip({
   const movable = !!edit?.movable(s);
   const waiting = s.unsaved === 'new';
   const tone = toneFor(disciplines, s.disciplineId);
+  const range = formatTimeRange(s.startAt, s.endAt);
+  // A running timer has no end yet, so no length either.
+  const duration = s.endAt ? formatDuration((Date.parse(s.endAt) - Date.parse(s.startAt)) / 1000) : null;
   const text: Record<ChipField, string | null> = {
-    time: formatTime(s.startAt),
-    range: formatTimeRange(s.startAt, s.endAt),
+    time: range,
     client: s.clientName,
     service: s.serviceName,
     staff: s.staffName,
@@ -106,7 +107,7 @@ export function SessionChip({
   const other = statusKind === 'other';
   const covers = s.type === 'coverage';
   const statusMark = off ? s.status!.label : cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : covers ? 'Coverage' : null;
-  const primaryField = fields.find((f) => !isTime(f));
+  const primaryField = fields.find((f) => f !== 'time');
   // Always the top right corner, so it lines up from card to card. Its meaning is in the label. Left out of a very narrow card, where the time needs the room.
   const repeats = s.recurring ? <Repeat className="ml-auto hidden size-3 shrink-0 opacity-70 @min-[4.5rem]:block" aria-hidden="true" /> : null;
   const markClass = (tone: string) => cn(compact ? 'max-w-[55%] shrink-0' : 'max-w-full', 'truncate rounded px-1 text-[9.5px] leading-tight font-semibold', tone);
@@ -179,11 +180,19 @@ export function SessionChip({
         <span className="flex items-center gap-1">
           <span className={cn('min-w-0 truncate', cancelled && 'line-through')}>
             {parts.map((p, i) => (
-              <span key={p.f} className={cn(isTime(p.f) && 'font-semibold tabular-nums')}>
+              <span key={p.f} className={cn(p.f === 'time' && 'font-semibold tabular-nums')}>
                 {i > 0 && ' · '}
-                {p.v}
+                {p.f === 'time' ? (
+                  <>
+                    <span className="@min-[10rem]:hidden">{formatTime(s.startAt)}</span>
+                    <span className="hidden @min-[10rem]:inline">{p.v}</span>
+                  </>
+                ) : (
+                  p.v
+                )}
               </span>
             ))}
+            {duration && <span className="tabular-nums opacity-70"> · {duration}</span>}
           </span>
           {markBadge}
           {repeats}
@@ -191,26 +200,37 @@ export function SessionChip({
       ) : (
         parts.map((p, i) => {
           const isPrimary = p.f === primaryField;
-          const struck = cancelled && (isTime(p.f) || isPrimary);
+          const isTime = p.f === 'time';
+          const struck = cancelled && (isTime || isPrimary);
           const lineClass = cn(
-            isTime(p.f) ? 'font-semibold tabular-nums' : isPrimary ? 'font-medium' : 'opacity-80',
+            isTime ? 'font-semibold tabular-nums' : isPrimary ? 'font-medium' : 'opacity-80',
             struck && 'line-through',
+          );
+          // On a narrow card the length drops under the times. Where the card's height is the time it takes
+          // (`edges`), it goes to the bottom instead, so a short block keeps the name.
+          const line = isTime ? (
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
+              <span className="min-w-0">{p.v}</span>
+              {duration && <span className={cn('font-normal whitespace-nowrap opacity-70', edges && 'hidden @min-[10rem]:inline')}>{duration}</span>}
+            </span>
+          ) : (
+            p.v
           );
           return (
             <Fragment key={p.f}>
               {i === 0 && (repeats || off) ? (
-                <span className="flex items-center gap-1">
-                  <span className={cn(off ? 'shrink-0' : 'min-w-0 truncate', lineClass)}>{p.v}</span>
+                <span className="flex items-start gap-1">
+                  <span className={cn('min-w-0', isTime ? 'flex flex-1' : 'truncate', lineClass)}>{line}</span>
                   {/* Beside the time when there's room: a short block then still shows who has it. */}
-                  {off && <span className="hidden min-w-0 @min-[8rem]:flex">{markBadge}</span>}
+                  {off && <span className="hidden min-w-0 @min-[15rem]:flex">{markBadge}</span>}
                   {repeats}
                 </span>
               ) : (
-                <span className={cn('block truncate', lineClass)}>{p.v}</span>
+                <span className={cn(isTime ? 'flex' : 'block truncate', lineClass)}>{line}</span>
               )}
               {/* On its own line, so it never squeezes out the time in a narrow column. */}
               {i === Math.min(1, parts.length - 1) && markBadge && (
-                <span className={cn('flex', off && '@min-[8rem]:hidden')}>
+                <span className={cn('flex', off && '@min-[15rem]:hidden')}>
                   {off ? (
                     <>
                       <span className="flex min-w-0 @min-[5.5rem]:hidden">{offBadge}</span>
@@ -226,6 +246,7 @@ export function SessionChip({
           );
         })
       )}
+      {!compact && edges && duration && <span className="block truncate opacity-70 @min-[10rem]:hidden">{duration}</span>}
       {movable &&
         edges &&
         (['start', 'end'] as const).map((edge) => (
@@ -237,48 +258,52 @@ export function SessionChip({
   );
 }
 
-/** Colour key: one swatch per discipline, plus "No discipline" and the running-timer outline. */
+/** Colour key: one swatch per discipline, plus "No discipline"; and what the outlines and symbols on a session mean. */
 export function DisciplineLegend({
   disciplines,
   className,
   draft,
   only,
+  part,
 }: {
   disciplines: CalendarResponse['disciplines'];
   className?: string;
+  /** Only the colours, or only the outlines and symbols; left out, both. */
+  part?: 'colours' | 'marks';
   /** Draft mode: key the draft outline. */
   draft?: boolean;
   /** Key only what these sessions use (one person's calendar); left out, everything. */
   only?: readonly CalendarSession[];
 }) {
   const uses = (test: (s: CalendarSession) => boolean) => !only || only.some(test);
+  const [colours, marks] = [part !== 'marks', part !== 'colours'];
   return (
-    <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Colour key">
-      {disciplines.filter((d) => uses((s) => s.disciplineId === d.id)).map((d) => (
+    <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label={part === 'marks' ? 'Session marks key' : 'Colour key'}>
+      {colours && disciplines.filter((d) => uses((s) => s.disciplineId === d.id)).map((d) => (
         <li key={d.id} className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
           {d.name}
         </li>
       ))}
-      {uses((s) => !s.disciplineId) && (
+      {colours && uses((s) => !s.disciplineId) && (
         <li className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, null).dot)} aria-hidden="true" />
           <HelpTarget help={CALENDAR_HELP.disciplineColours}>No discipline</HelpTarget>
         </li>
       )}
-      {uses((s) => !s.endAt) && (
+      {marks && uses((s) => !s.endAt) && (
         <li className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
           <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
         </li>
       )}
-      {uses((s) => !!s.recurring) && (
+      {marks && uses((s) => !!s.recurring) && (
         <li className="flex items-center gap-1.5">
           <Repeat className="size-3" aria-hidden="true" />
           <HelpTarget help={CALENDAR_HELP.repeats}>Repeats weekly</HelpTarget>
         </li>
       )}
-      {draft && (
+      {marks && draft && (
         <li className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm border-2 border-dashed border-primary/70" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.draftMode}>Draft</HelpTarget>

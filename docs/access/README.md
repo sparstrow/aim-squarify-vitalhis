@@ -62,11 +62,22 @@ Sessions and clients come from Clockify, so nobody creates them in the app.
 Everyone who can sign in, connected to a staff member or not, with search and the tabs All, Active, Waiting and Turned off. Open it from the sidebar or the **Users** button on the Staff page.
 - **Add user** asks for a name, email and role, and lists what the role can do now. The account is made right away, without a password, so it can be connected to a staff member at once (the **App account** column and pane on the Staff page, unchanged).
 - The person chooses their own password with a one-time link, good for 7 days. It's emailed, or shown once to copy if email isn't set up or failed.
+- **Password reset link:** see below.
 - **Statuses:** Active; Waiting (no password yet, with the link's end date); Turned off; Invited (an open invite from a staff profile, with no account until it's accepted).
 - A therapist who isn't connected shows an amber **Connect on Staff**.
 - Click a name to change the name or role (Save / Cancel), get a **New set-up link** (the old one stops), **Turn off account** / turn it back on, or **Remove**. Remove is only for accounts without a password yet: it stops the link, disconnects staff and frees the email.
 - On your own account you can change only your name (`PUT /api/auth/name`, also **Change name** in everyone's account menu). Owner accounts are view only for an admin.
 - Email can't be changed here: remove and re-add someone who is waiting, or use `pnpm user:update`.
+
+### Password reset links
+For an account that already has a password: click the name on the Users page, then **Password reset link**.
+- The link is emailed to the account's address and works once, for **24 hours**. When it was emailed, nobody else sees it: the API doesn't return it.
+- Only if email isn't set up or the send failed is it shown once to the sender, to copy and pass on. Whoever holds it can sign in as that person, so the audit log records who made it.
+- Nothing changes until it's used: the current password keeps working. A newer link stops the older one.
+- Using it (`/accept-invite`, headed **Choose a new password**) sets the password, clears a lockout, signs out every other session and signs the person in. Name and role don't change.
+- An open link stops working if the account is turned off, its role changes, or its password is changed with `pnpm user:update`.
+- It takes the same access as giving the account's role (an admin can't reset an owner), and nobody can make one for their own account.
+- There's no "Forgot password" on the sign-in page: an owner or admin sends the link.
 
 ### Access section (staff profile; owner and admin only)
 - **No account:** **Invite to VitalHIS** asks for an email and a role, then sends the invite.
@@ -89,7 +100,7 @@ The email holds a link `…/accept-invite#token=…`.
 - The page reads the token, removes it from the address bar, and shows the invited email (read-only) with the staff member's name filled in.
 - The person sets their name and a password, entered twice, at least 8 characters.
 - **Create account** makes the account with the invited role, links it to the staff member, and signs them in.
-- A used, cancelled, replaced or expired link shows "This invite link can't be used".
+- A used, cancelled, replaced or expired link shows "This link can't be used".
 
 ### Admin (no billing)
 The role can manage people and roles, so hiding billing isn't enough on its own. The server also refuses every way to get it back:
@@ -128,9 +139,10 @@ Without `billing.read` (by default Admin (no billing), Schedulers and Therapists
 
 ## Data model (`apps/api/migrations/0014_roles_invites.sql`, `0015_role_permissions.sql`)
 - `roles`: adds `accountant` and `scheduler`. `staff` is now labelled Therapist.
-- `user_invites`: `staff_id`, `email` (lower-case), `role`, `token_hash` (SHA-256 of the link's token; the token itself isn't stored), `invited_by`, `expires_at` (7 days), `accepted_at` / `accepted_user_id`, `revoked_at`, timestamps.
+- `user_invites`: `staff_id`, `email` (lower-case), `role`, `token_hash` (SHA-256 of the link's token; the token itself isn't stored), `invited_by`, `expires_at` (7 days; 24 hours for a reset link), `accepted_at` / `accepted_user_id`, `revoked_at`, timestamps.
   - A staff member has at most one open invite.
 - Accepting an invite inserts into `users` and sets `staff.user_id`.
+- `0104_password_reset_links.sql`: `user_invites.purpose`, `setup` (invites and set-up links) or `reset` (a password reset link, always for a `user_id`).
 - `0059_users_page.sql`: `users.password_hash` may be null (no password chosen yet; sign-in is refused like a wrong password). `user_invites` points at either `staff_id` (an invite) or `user_id` (the set-up link of an account), never both, with at most one open link per account.
 - `0060_admin_no_billing.sql`: the `admin_no_billing` role with its permissions, and `billing.status` for every other role (they could all see billable before).
 - `staff.email` (`0040_staff_email.sql`, lower-case, nullable): the saved email to invite later. Workforce contact data, not PHI.
@@ -148,14 +160,14 @@ The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISS
 | PATCH | `/api/staff/:id/account` | `users.manage` | Body `{ role?, isActive? }`. 403 `self` for your own account, 403 `owner_only`. Turning an account off revokes its sessions. |
 | GET | `/api/users` | `users.manage` | `{ users: [{ id, name, email, role, status, lastLoginAt, staff, linkExpiresAt }], invites: [{ id, email, role, expiresAt, staff }] }`. `status` is `active`, `waiting` or `off`; `invites` are open staff invites. |
 | POST | `/api/users` | `users.manage` | Body `{ name, email, role }`. Returns 201 `{ user, emailSent, link }`. 409 `email_taken` / `already_invited`; 403 `owner_only`. |
-| POST | `/api/users/:id/link` | `users.manage` | A new set-up link; the old one stops. 201 like above. 409 `already_set_up` / `turned_off`. |
+| POST | `/api/users/:id/link` | `users.manage` | A new set-up link, or a password reset link once the account has a password; the old one stops. 201 `{ user, emailSent, link, reset }`; `link` is null for a reset link that was emailed. 403 `self` / `owner_only` / `more_access` / `billing_only`, 409 `turned_off`. |
 | PATCH | `/api/users/:id` | `users.manage` | Body `{ name?, role?, isActive? }`. Returns the user. 403 `self` / `owner_only`. |
 | PUT | `/api/auth/name` | signed in | Body `{ name }`, nothing else. Changes the caller's own name and returns the session. 400 for a blank name. Refused for API keys. |
 | DELETE | `/api/users/:id` | `users.manage` | Remove an account with no password yet (soft delete). 204; 409 `already_set_up`. |
 | GET | `/api/roles` | `users.manage` | `{ roles: [{ role, label, description, permissions, defaults, locked, accounts }] }`. |
 | PUT | `/api/roles` | `users.manage` | Body `{ grants: { scheduler?: [...], ... } }` replaces those roles' permissions (required ones are added). 403 `role_locked` for Owner, 403 `self_lockout` for removing `users.manage` from your own role, 403 `never_granted` / `billing_only` for billing ticks (see Admin (no billing)). Returns the roles. |
-| POST | `/api/invites/inspect` | public, rate limited | Body `{ token }`. Returns `{ email, name, expiresAt }`, or 404 `invite_invalid`. |
-| POST | `/api/invites/accept` | public, rate limited | Body `{ token, name, password }`. Creates the account and links it (or, for a set-up link, sets the password of the account), signs in (sets the session cookie) and returns the session. 404 `invite_invalid`, 409 `email_taken`. |
+| POST | `/api/invites/inspect` | public, rate limited | Body `{ token }`. Returns `{ email, name, expiresAt, reset }`, or 404 `invite_invalid`. |
+| POST | `/api/invites/accept` | public, rate limited | Body `{ token, name, password }`. Creates the account and links it (or, for a set-up or reset link, sets the password of the account; a reset ignores `name`), signs in (sets the session cookie) and returns the session. 404 `invite_invalid`, 409 `email_taken`. |
 
 The token travels only in POST bodies, never in a URL path or query. Error messages never repeat what was sent.
 
@@ -169,6 +181,8 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
   - `staff.email_saved` `{ cleared }` (never the address).
   - `invite.accepted`, together with `user.created` `{ role, via: 'invite' }`, `staff.updated` `{ changed: ['user'], via: 'invite' }` and `auth.login.succeeded` `{ via: 'invite' }`.
   - `invite.rejected` `{ reason }` for bad or expired links.
+  - `user.password_reset_requested` `{ inviteId, role, emailSent, replacedInvite }` (who made a reset link).
+  - `user.password_reset` `{ inviteId, sessionsRevoked }` (it was used), then `auth.login.succeeded` `{ via: 'password_reset' }`.
   - `user.role_changed` `{ from, to, staffId }` (no `staffId` from the Users page; the same for turning off and on).
   - `user.updated` `{ changed: ['name'] }` (plus `via: 'self'` for your own name) and `user.removed` `{ unlinkedStaffIds }`. Users page accounts also write `user.created` `{ role, via: 'app' }`, and `invite.created` / `invite.accepted` on the user.
   - `user.deactivated` `{ staffId, sessionsRevoked }`.
@@ -182,4 +196,4 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
 - By default Therapists see only their own sessions. To let them see everyone's, tick **See all sessions** for Therapist on Roles & access.
 - Roles themselves are fixed (Owner, Admin, Admin (no billing), Accountant, Scheduler, Therapist); only what they can do is editable. A new permission for a new feature needs a migration that grants it to the right roles.
 - The web app refreshes your own permissions when you save, and everyone else's within 5 minutes or on reload. The server applies changes at once either way.
-- There's no password reset by email yet. An owner can reset a password with `pnpm user:update`.
+- Nobody can reset their own forgotten password from the sign-in page. Someone who manages accounts sends a reset link; a sole owner locked out uses `pnpm user:update`.

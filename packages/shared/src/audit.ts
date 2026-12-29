@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = [
   'invite.revoked',
   'invite.accepted',
   'invite.rejected',
+  'user.password_reset_requested',
+  'user.password_reset',
   'audit.viewed',
   'access.denied',
   'appointments.viewed',
@@ -283,7 +285,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'staff.email_saved': 'Saved a staff email',
   'invite.revoked': 'Cancelled an invite',
   'invite.accepted': 'Accepted an invite',
-  'invite.rejected': 'Used an invalid invite link',
+  'invite.rejected': 'Used an invalid invite or reset link',
+  'user.password_reset_requested': 'Made a password reset link',
+  'user.password_reset': 'Reset their password with a link',
   'audit.viewed': 'Viewed audit log',
   'access.denied': 'Access denied',
   'appointments.viewed': 'Viewed appointments',
@@ -527,11 +531,25 @@ export type AuditListQuery = z.infer<typeof auditListQuerySchema>;
 /** Every column of the audit log filters and sorts. `when` is a clinic date, `record` is "type:id". */
 export const AUDIT_COLUMNS = ['when', 'user', 'event', 'result', 'record', 'ipAddress'] as const;
 export type AuditColumn = (typeof AUDIT_COLUMNS)[number];
-export type AuditFilterTree = FilterTree<AuditColumn>;
+export type AuditFilterTree = FilterTree<AuditFilterField>;
+
+/** What sort of thing an event is, for the tabs above the audit log. */
+export const AUDIT_KINDS = ['changes', 'views', 'access'] as const;
+export type AuditKind = (typeof AUDIT_KINDS)[number];
+export const AUDIT_KIND_LABELS: Record<AuditKind, string> = { changes: 'Changes', views: 'Views', access: 'Sign-ins & access' };
+
+const ACCESS_ACTION = /^(auth|access|user|invite|api_key|role)\./;
+/** Reading only: lists, previews, checks, searches, downloads and questions to the AI. */
+const VIEW_ACTION = /^ai_chat\.|(viewed|listed|previewed|checked|searched|exported)$/;
+export const auditKind = (action: AuditAction): AuditKind => (ACCESS_ACTION.test(action) ? 'access' : VIEW_ACTION.test(action) ? 'views' : 'changes');
+
+/** What the audit log filters on: every column, and the kind of event. */
+export const AUDIT_FILTER_FIELDS = [...AUDIT_COLUMNS, 'kind'] as const;
+export type AuditFilterField = (typeof AUDIT_FILTER_FIELDS)[number];
 
 /** Which events, in what order. A POST body, so emails in a filter never sit in a URL. */
 export const auditSearchSchema = z.object({
-  filter: filterTreeSchema(AUDIT_COLUMNS).optional(),
+  filter: filterTreeSchema(AUDIT_FILTER_FIELDS).optional(),
   /** Newest first when not given. */
   sort: z.object({ key: z.enum(AUDIT_COLUMNS), dir: z.enum(['asc', 'desc']) }).optional(),
 });

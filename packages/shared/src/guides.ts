@@ -378,6 +378,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'staff-profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
+        text: 'To go to someone else, click their name in the bar at the top and search. Picking a person opens their profile here, on the tab you are on. The icon beside a name opens that profile in a new browser tab instead. On a phone, use the arrows button beside the name.',
+        shot: { src: 'staff-profile-switcher.png', caption: 'Switching to another staff member.' },
+      },
+      {
         text: 'Overview starts with the Summary, their profile in a few sentences, and their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
         shot: { src: 'staff-profile-overview.png', caption: 'The Overview tab.' },
       },
@@ -799,6 +803,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'They haven’t chosen a password yet', shows: 'Waiting, and the date their link stops working. They can’t sign in until they use it.' },
       { when: 'Their link expired or got lost', shows: 'Click their name, then New set-up link. The old link stops working.' },
+      { when: 'They forgot their password', shows: 'Click their name, then Password reset link. See “Reset someone’s password”.' },
       { when: 'You typed the wrong email', shows: 'Click their name, then Remove, and add them again. Remove is only there until they choose a password.' },
       { when: 'Someone leaves', shows: 'Click their name, then Turn off account. They’re signed out right away and nothing is deleted.' },
       { when: 'A therapist isn’t connected', shows: 'An amber “Connect on Staff” in the list. They can sign in but see no sessions.' },
@@ -807,6 +812,39 @@ export const GUIDES: Guide[] = [
       { when: 'An admin opens an owner’s account', shows: 'They can look but not change it.' },
       { when: 'Someone should run the office but not see money', shows: 'Pick the Admin (no billing) role.' },
       { when: 'You want one role to do more or less', shows: 'Change it in Settings, Organization, Roles & access. It changes for everyone with that role.' },
+    ],
+  },
+  {
+    id: 'password-reset',
+    area: 'Admin',
+    title: 'Reset someone’s password',
+    summary:
+      'Someone forgot their password or can’t sign in. Send them a one-time link to choose a new one, from the Users page.',
+    who: 'Owners and admins (Manage accounts and access)',
+    needs: 'users.manage',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar, choose Organization, then Users. Click the person’s name, then Password reset link.',
+        shot: { src: 'reset-button.png', caption: 'An account that already has a password.' },
+      },
+      {
+        text: 'They get an email with the link. If the app couldn’t send it, copy the link shown and send it to them yourself, and only to them: whoever has it can sign in as that person.',
+        shot: { src: 'reset-link.png', caption: 'The link to copy when it couldn’t be emailed.' },
+      },
+      {
+        text: 'They open the link within 24 hours, type a new password twice and click Save new password. They’re signed in, and signed out everywhere else.',
+        shot: { src: 'reset-page.png', caption: 'The page the link opens.' },
+      },
+    ],
+    situations: [
+      { when: 'They haven’t used the link yet', shows: 'Their current password still works. Their account on Users says a password reset link is open.' },
+      { when: 'The link expired, got lost or was already used', shows: 'They see “This link can’t be used”. Send another: the older one stops working.' },
+      { when: 'They were locked out after wrong passwords', shows: 'Saving a new password unlocks the account.' },
+      { when: 'You turn their account off or change their role before they use it', shows: 'The link stops working. Send a new one.' },
+      { when: 'The account is turned off', shows: 'There’s no reset link. Turn the account back on first.' },
+      { when: 'They never chose a password', shows: 'The button is New set-up link instead.' },
+      { when: 'It’s your own password', shows: 'You can’t send yourself a link. Ask an owner or someone else who manages accounts.' },
+      { when: 'An admin opens an owner’s account', shows: 'No reset link: only an owner can send one to an owner.' },
     ],
   },
   {
@@ -1356,14 +1394,14 @@ export const GUIDES: Guide[] = [
     area: 'Calendar and sessions',
     title: 'See your own sessions on My calendar',
     summary:
-      'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to filter or look up first.',
+      'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to look up first.',
     who: 'Therapists (accounts that see only their own sessions)',
     needs: ['appointments.read_own', 'users.manage'],
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
-        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the time, the client, the service and the room. Each day says how many sessions you have and for how long.',
-        shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week. On Monday three clients share the same time.' },
+        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week.' },
       },
       {
         text: 'Look at the line above the calendar for the session you are in now and the next one. Click a name to open it.',
@@ -1388,7 +1426,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session has a red outline', shows: 'It is in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and tell the scheduling team.' },
       { when: 'A session is cancelled', shows: 'It stays on the calendar, crossed out and marked Cancelled. It is never shown as the next one.' },
       { when: 'Nothing is left this week', shows: '“No more sessions this week”, with a link to the next one.' },
-      { when: 'You have sessions in more than one discipline or location', shows: 'A Filter button for them.' },
+      { when: 'You only want to see some of your sessions', shows: 'Click Filter: by client, status, location and more. Only what your own sessions differ in is listed.' },
       { when: 'The page says your account isn’t linked to Clockify yet', shows: 'No sessions. Ask an owner or admin to link it.' },
     ],
   },
@@ -1805,7 +1843,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you. Find someone in the Staff view fills in the day shown.',
+        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you.',
         shot: { src: 'slot-finder-from-client-view.png', caption: 'Find a therapist under a client short of their goal (6 of 9 h).' },
       },
       {
@@ -1907,7 +1945,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cover-can-take.png', caption: 'One person can take the 9 AM session: the family asks for her.' },
       },
       {
-        text: 'When nobody is free, Dyad options suggests ways two clients could share one therapist, if both are set to Yes. Open Almost fits to see the one thing in each person’s way, or take the session yourself.',
+        text: 'When nobody is free, Dyad options suggests ways two clients could share one therapist, if both are set to Yes. Almost fits is open then, with the one thing in each person’s way. Open Not a good match to see everyone else and why. Or take the session yourself.',
         shot: { src: 'cover-nobody.png', caption: 'Nobody is free in the afternoon: one dyad would cover it, and three almost fit.' },
       },
       {
@@ -1923,7 +1961,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'Someone has covered this client before', shows: '“Covered them 3 times, last Dec 8” beside their name: the family already knows them.' },
       { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
-      { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists. If none can, cancel the session and tell the family.' },
+      { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists under Can take it. Others who are free are under Almost fits, with “Client keeps their therapist”: ask the family first. If they’d rather not, cancel the session.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
       { when: 'The client isn’t set to Yes for dyads', shows: 'A line saying so. Nobody is asked to take them together with another client, though someone can still be freed by pairing two other clients.' },
@@ -2160,7 +2198,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Flag a client who needs notice or keeps their therapist',
     summary:
-      'Give notice before a change reminds you to tell the family. On each service you can list the client’s therapists and switch on Only them, which rules everyone else out for that service: sick-day cover suggests nobody else.',
+      'Give notice before a change reminds you to tell the family. On each service you can list the client’s therapists and switch on Only them, so nobody else is suggested for that service. Sick-day cover still shows who else is free, in case the family agrees.',
     who: 'Scheduling team, admins and owners (edit clients)',
     needs: 'clients.edit',
     steps: [
@@ -2175,7 +2213,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
       },
       {
-        text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, cancel the session yourself.',
+        text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, Almost fits shows who else is free: ask the family, or cancel the session yourself.',
         shot: { src: 'flags-cover.png', caption: 'A flagged client’s session on the Sick-day cover page.' },
       },
     ],
@@ -2315,6 +2353,36 @@ export const GUIDES: Guide[] = [
       { when: 'The owner says no', shows: 'Decline: it’s kept under Past and declined with who declined it, and no longer shows on the calendars.' },
       { when: 'The owner said yes days ago, by email', shows: 'Pick Already approved and enter that day in Approved on (optional). Left empty, it’s the day you approve it in the app.' },
       { when: 'You book a session on a day with a request waiting', shows: 'The session form says “Therapist asked for this day off… check with the team before booking”. You can still save.' },
+    ],
+  },
+  {
+    id: 'audit-log',
+    area: 'Admin',
+    title: 'Find something in the audit log',
+    summary: 'The audit log records every sign-in and every time protected records are viewed or changed. The tabs and the Filter button narrow it to what you’re looking for.',
+    who: 'Owners and admins only',
+    needs: ['audit.read', 'settings.access'],
+    steps: [
+      {
+        text: 'Open Settings, then Organization, then Audit log. The newest events are on top.',
+        shot: { src: 'audit-log.png', caption: 'The audit log with its tabs and Filter button.' },
+      },
+      {
+        text: 'Pick a tab. Changes: something was added, edited, sent or removed. Views: something was only looked at, searched or downloaded. Sign-ins & access: signing in and out, accounts, invites and roles.',
+        shot: { src: 'audit-log-changes.png', caption: 'Only the changes.' },
+      },
+      {
+        text: 'To narrow it more, click Filter and pick When, User, Event, Result, Record or IP address.',
+        shot: { src: 'audit-log-filter.png', caption: 'What the audit log filters on.' },
+      },
+      { text: 'Each filter shows as a chip. Click the chip to change it, or its X to remove it. The tabs and filters stay on top as you scroll.' },
+    ],
+    situations: [
+      { when: 'You want to know who changed something', shows: 'Click Changes, then filter When to the days you have in mind.' },
+      { when: 'You want what one person did', shows: 'Filter User and type part of their email. It works together with the tab.' },
+      { when: 'Nothing matches', shows: '“No events match these filters”, with a button that clears the filters and goes back to All.' },
+      { when: 'You click Export', shows: 'The file can hold every event that matches the tab and the filters, up to 10,000.' },
+      { when: 'You want to delete old events', shows: 'You can’t: the log can’t be edited or deleted by anyone.' },
     ],
   },
   {
@@ -2490,6 +2558,54 @@ export const GUIDES: Guide[] = [
       { when: 'The week was duplicated in Clockify and coverage came along', shows: 'The warning “Coverage again” on that session. Give it back to the usual therapist, or leave it if the cover carries on.' },
       { when: 'An older session has the Coverage tag', shows: 'Coverage. The tag isn’t needed on new sessions.' },
       { when: 'A session was booked in Clockify without a type', shows: 'Not set. Pick one when you edit it.' },
+    ],
+  },
+  {
+    id: 'filter-calendar',
+    area: 'Calendar and sessions',
+    title: 'Show only some sessions on the calendar',
+    summary:
+      'Filter narrows any calendar to the sessions you want to see: one location, only recurring sessions, only cancelled ones, and so on. Advanced combines conditions, and Views keeps the ones you use often. They are in the same place on the Schedule, Staff view and Client view.',
+    who: 'Anyone who can see the calendar',
+    needs: ['appointments.read', 'appointments.read_own'],
+    steps: [
+      {
+        text: 'Open Calendar and click Filter, next to the search box (or press F). Pick what to filter by: location, session type, status, setting, discipline, service, staff, client or room.',
+        shot: { src: 'calendar-filter-fields.png', caption: 'What you can filter by.' },
+      },
+      {
+        text: 'Tick one or more values. The number beside each is how many sessions have it in the dates shown. Tick two locations to see both; add another field to narrow it further.',
+        shot: { src: 'calendar-filter-values.png', caption: 'One location ticked.' },
+      },
+      {
+        text: 'Each filter shows as a chip under the toolbar. Click the chip to change it, its × to remove it, or Clear all to see everything again. In Staff view and Client view, only the people with a matching session stay listed.',
+        shot: { src: 'calendar-filter-chips.png', caption: 'Staff view, filtered to one location.' },
+      },
+      {
+        text: 'For more than ticking values, click Advanced (or press Shift and F). Add condition picks a field and how to compare it, such as “is not”. All means every condition must be true, Any means one is enough, and Add group makes a set of its own. Nothing changes until you click the blue Show button.',
+        shot: { src: 'calendar-advanced.png', caption: 'Everything that isn’t at one location.' },
+      },
+      {
+        text: 'To use the same filters again, click Views (or press V), then Save current view, and give it a name. Click the name to get it back. The star makes it the one the calendar opens with; the bin deletes it.',
+        shot: { src: 'calendar-views.png', caption: 'A saved view, on now.' },
+      },
+      {
+        text: 'On a phone, Filter opens from the bottom of the screen. Tick what you want, then tap the blue Show button. Advanced, Views and the other switches are under Options.',
+        shot: { src: 'calendar-filter-phone.png', caption: 'Filtering on a phone.' },
+      },
+      { text: 'Click Key, on the right above the calendar, to see what the outlines, symbols and shading mean.' },
+    ],
+    situations: [
+      { when: 'A field isn’t in the list', shows: 'All the sessions shown are the same in it, so there is nothing to choose. Look at a longer range, or clear another filter.' },
+      { when: 'Not set', shows: 'The sessions with nothing in that field, for example no room.' },
+      { when: 'You filter by status Cancelled', shows: 'Only the cancelled sessions. The totals say 0 sessions and how many are cancelled, because cancelled sessions add no hours.' },
+      { when: 'You filter Staff view or Client view by a person’s name', shows: 'They stay listed even with no sessions that week.' },
+      { when: 'You want the clients whose weekly goal isn’t met', shows: 'Client view: Filter, then Weekly goal. Only for those who plan the schedule.' },
+      { when: 'A filter is on', shows: 'The totals say (filtered) and count only what is shown. Weekly goals and hours goals still count every session.' },
+      { when: 'You leave the page', shows: 'The filters are cleared, unless you saved them under Views. A view with the star is on again when you come back.' },
+      { when: 'You save a view', shows: 'It keeps the filters, Day or Week (or Month, Agenda), and the Only with sessions switch. It doesn’t keep the dates or what you typed in the search. Only you see your views, and the Schedule, Staff view and Client view each have their own.' },
+      { when: 'You use Filter while an advanced filter is on', shows: 'The new choice replaces the advanced filter.' },
+      { when: 'You’re on a client’s or therapist’s Schedule tab, or on Recurring sessions', shows: 'Filter and Advanced work the same there. Views are only for the booked sessions on the Calendar pages.' },
     ],
   },
   {
@@ -3094,7 +3210,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
       },
       {
-        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Options holds the other filters, and Key explains the colours.',
+        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Filter opens from the bottom of the screen, Options holds Advanced, Views and the other switches, and Key explains the colours.',
         shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
       },
       {

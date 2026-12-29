@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import type { FastifyBaseLogger } from 'fastify';
 import pg from 'pg';
-import type { ChatLiveEvent } from '@vitalhis/shared';
+import { CHAT_PAUSED_EVENT, type ChatLiveEvent } from '@vitalhis/shared';
 import { sessionOverSql } from '../auth/sessions.ts';
 import type { Config } from '../config.ts';
 import type { Db, DbClient } from '../db/pool.ts';
@@ -16,7 +16,7 @@ const CHANNEL = 'vitalhis_chat';
 const BEAT_MS = 25_000;
 const RETRY_MS = 3_000;
 const CONNECT_TIMEOUT_MS = 10_000;
-/** Tabs one person can have live at once; the oldest is dropped. */
+/** Tabs one person can have live at once; the oldest is paused until someone looks at it again. */
 const MAX_PER_USER = 10;
 
 /** `alsoUserIds`: people to tell who aren't in the chat (any more). Sent when the transaction commits. */
@@ -130,7 +130,12 @@ export function createChatLive({ config, db, log }: { config: Config; db: Db; lo
     async connect(userId: string, tokenHash: string, res: ServerResponse) {
       if (res.destroyed) return;
       const mine = [...connections].filter((c) => c.userId === userId);
-      if (mine.length >= MAX_PER_USER) drop(mine[0]!);
+      if (mine.length >= MAX_PER_USER) {
+        // Told first, so it doesn't come straight back and push out another tab, round and round, each
+        // time reading (and auditing) its chats again. A named event: tabs still on an older version ignore it.
+        send(mine[0]!, `event: ${CHAT_PAUSED_EVENT}\ndata: {}\n\n`);
+        drop(mine[0]!);
+      }
       const c: Connection = { userId, tokenHash, res };
       connections.add(c);
       res.on('close', () => connections.delete(c));

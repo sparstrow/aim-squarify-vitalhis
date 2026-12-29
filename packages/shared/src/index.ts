@@ -19,6 +19,8 @@ export * from './services.ts';
 export * from './calendar.ts';
 export * from './session-drag.ts';
 export * from './table-filter.ts';
+export * from './evaluate-filter.ts';
+export * from './calendar-filter.ts';
 export * from './table-views.ts';
 export * from './assistant.ts';
 export * from './service-locations.ts';

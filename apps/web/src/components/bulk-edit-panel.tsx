@@ -293,7 +293,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
           </div>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
+        <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
           {save.data ? (
             <Results result={save.data} rows={rows} />
           ) : (

@@ -24,7 +24,7 @@ The sidebar can be **pinned** (15rem, labels shown) or **collapsed** to an icon 
 | POST | `/api/auth/logout` | Signed in | Revokes the session, clears the cookie. |
 | GET | `/api/auth/session` | Signed in | Current user, permissions, idle timeout. Also keeps the session alive. |
 | GET | `/api/audit-events?limit&before` | `audit.read` | Newest first, keyset pagination by id. |
-| POST | `/api/audit-events/query` | `audit.read` | The Audit log page: `{ page, limit, upTo?, filter?, sort?, dir? }`, filtered and sorted on any column. `upTo` fixes the newest event so pages don't shift as new ones are written. POST keeps filter values out of URLs. Audited with count, page and filter field names. |
+| POST | `/api/audit-events/query` | `audit.read` | The Audit log page: `{ page, limit, upTo?, filter?, sort?, dir? }`, filtered and sorted on any column. `kind` (`changes`, `views`, `access`: the tabs above the log, sorted out by `auditKind` in `packages/shared/src/audit.ts`) can be filtered on too. `upTo` fixes the newest event so pages don't shift as new ones are written. POST keeps filter values out of URLs. Audited with count, page and filter field names. |
 | GET | `/api/health` | Public | `ok` or `unavailable`, nothing else. |
 
 All POST/PUT/PATCH/DELETE requests must send `x-vitalhis-csrf: 1`. Every response is `cache-control: no-store`. Errors are `{ error: { code, message } }` and never echo submitted values.
@@ -37,7 +37,7 @@ All POST/PUT/PATCH/DELETE requests must send `x-vitalhis-csrf: 1`. Every respons
 - **Transport:** in production the API refuses to start unless `COOKIE_SECURE=true` and `DATABASE_SSL=verify`.
 
 ## Notes
-- Accounts are created by invite from a staff profile (see [access](../access/README.md)), or with `pnpm user:create`. No self-service password reset yet; an owner resets it.
+- Accounts are created by invite from a staff profile (see [access](../access/README.md)), or with `pnpm user:create`. A forgotten password is reset with a link from the Users page (see [access](../access/README.md)).
 - Change an account's email and password with `pnpm user:update --from old@clinic.ca --email new@clinic.ca`. The new password is typed at a hidden prompt (or `VITALHIS_NEW_USER_PASSWORD`), never an argument. It clears any lockout, signs out all of that account's sessions, and writes a `user.credentials_changed` audit event (no email or password in it).
 - Database is plain Postgres, so it can move from Supabase to AWS RDS by changing `DATABASE_URL` (and `DATABASE_SSL_CA`).
-- Not yet built: MFA, password reset, user management UI, audit retention policy (HIPAA expects 6 years).
+- Not yet built: MFA, self-service "Forgot password", audit retention policy (HIPAA expects 6 years).

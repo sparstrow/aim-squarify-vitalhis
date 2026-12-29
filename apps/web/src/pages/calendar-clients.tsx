@@ -1,18 +1,17 @@
 import { useMemo, useRef, useState } from 'react';
 import { useStoredSwitch } from '@/lib/stored-switch';
 import { addDays, addWeeks, format, subWeeks } from 'date-fns';
-import { CalendarSearch, Link2Off, TriangleAlert, Users } from 'lucide-react';
+import { CalendarSearch, Link2Off, SearchX, TriangleAlert, Users } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
-import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession, type ClientAway } from '@vitalhis/shared';
-import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { APPOINTMENT_READ_PERMISSIONS, calendarRowMatches, CARE_STATUS_LABELS, matchesCalendarFilter, type CalendarSession, type ClientAway, type GoalState } from '@vitalhis/shared';
+import { CalendarHeader, CalendarPage, CalendarStatus, CalendarToolbar, CalendarWithPane, KEY_LIST, ToolbarSwitch } from '@/components/calendar/calendar-chrome';
+import { CalendarAdvancedFilter, CalendarFilterButton, CalendarFilterChips, CalendarViews, useCalendarFilter, useCalendarFilterFields, useCalendarViews } from '@/components/calendar/calendar-filter';
 import { useSessionEdit } from '@/components/calendar/session-edit';
-import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
-import type { ClientDays } from '@/components/calendar/client-days';
+import { ClientDaysLegend, type ClientDays } from '@/components/calendar/client-days';
 import { ClosedDaysLegend } from '@/components/calendar/closed-days';
 import { OpenClientProfile } from '@/components/open-profile-button';
-import { PhoneMore } from '@/components/phone-more';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
@@ -22,22 +21,17 @@ import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
-import { counted, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { cancelledNote, counted, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
-const ALL = 'all';
-const NONE = 'none';
 const NO_CLIENT_ID = 'no-client';
-/** Goal filter (with schedule.plan): every client, those not on their goal, those with no goal. */
-type GoalFilter = 'all' | 'off' | 'none';
+const NO_SESSIONS: readonly CalendarSession[] = [];
 
 /** "Dec 7 – 13, 2026", "Nov 30 – Dec 6, 2026" or "Dec 28, 2026 – Jan 3, 2027". */
 function weekHeading(start: Date): string {
@@ -63,13 +57,22 @@ export function ClientViewPage() {
   const [search, setSearch] = useState('');
   // Off until the user turns it on; their last choice is remembered in this browser.
   const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyClientsWithSessions');
-  const [discipline, setDiscipline] = useState(ALL);
+  const filter = useCalendarFilter();
+  const views = useCalendarViews({
+    table: 'calendar_clients',
+    filter,
+    display: { onlyWithSessions },
+    onDisplay: (d) => {
+      if (d.onlyWithSessions !== undefined) setOnlyWithSessions(d.onlyWithSessions);
+    },
+    enabled: allowed,
+  });
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const canPlan = useCan('schedule.plan');
   const canOpenClient = useCan('clients.read');
-  const [goalFilter, setGoalFilter] = useState<GoalFilter>('all');
+  const phone = usePhone();
   const navigate = useNavigate();
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
@@ -128,6 +131,9 @@ export function ClientViewPage() {
       onPrev: () => step(subWeeks(date, 1)),
       onNext: () => step(addWeeks(date, 1)),
       onFocusSearch: () => searchRef.current?.focus(),
+      onOpenFilter: () => filter.openMenu(),
+      onOpenAdvanced: () => filter.setAdvancedOpen(true),
+      onOpenViews: () => views.setOpen(true),
       // Already a week view; D / M / A open the Schedule.
       views: { w: () => {} },
     },
@@ -136,7 +142,12 @@ export function ClientViewPage() {
 
   const rows = useMemo(() => {
     if (!data || !viewSessions) return [] as MatrixRow[];
-    const sessions = viewSessions.filter((s) => discipline === ALL || (discipline === NONE ? s.disciplineId === null : s.disciplineId === discipline));
+    const goalOf = (clientId: string | null): GoalState | undefined => {
+      if (!clientId) return undefined;
+      const goals = goalsByClient.get(clientId) ?? [];
+      return !goals.length ? 'none' : goals.some((i) => i.progress.status !== 'met') ? 'off' : 'met';
+    };
+    const sessions = viewSessions.filter((s) => matchesCalendarFilter(s, filter.value, canPlan ? goalOf : undefined));
     const byClient = new Map<string, CalendarSession[]>();
     const noClient: CalendarSession[] = [];
     for (const s of sessions) {
@@ -163,11 +174,7 @@ export function ClientViewPage() {
     for (const a of data.clientAway) awayByClient.set(a.clientId, [...(awayByClient.get(a.clientId) ?? []), a]);
     const all: MatrixRow[] = data.clients
       .filter((c) => !q || c.name.toLowerCase().includes(q))
-      .filter((c) => {
-        if (!goalsOn || goalFilter === 'all') return true;
-        const items = goalsByClient.get(c.id) ?? [];
-        return goalFilter === 'none' ? items.length === 0 : items.some((i) => i.progress.status !== 'met');
-      })
+      .filter((c) => calendarRowMatches(filter.value, { kind: 'client', id: c.id, shown: byClient.get(c.id)?.length ?? 0, goal: goalsOn ? goalOf(c.id) : undefined }))
       .map((c) => {
         const list = byClient.get(c.id) ?? [];
         const items = goalsByClient.get(c.id) ?? [];
@@ -199,18 +206,23 @@ export function ClientViewPage() {
           client: { lastDay: c.lastDay, away: awayByClient.get(c.id) ?? [] },
         };
       });
-    if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
+    if (noClient.length && (!q || 'no client'.includes(q)) && calendarRowMatches(filter.value, { kind: 'client', id: '', shown: noClient.length })) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
     // Listed with no sessions too: a goal this week (the one to book), time off, or a last day this week.
     const marked = (c?: ClientDays) => !!c && (c.away.length > 0 || (!!c.lastDay && c.lastDay >= from && c.lastDay < to));
     return onlyWithSessions ? all.filter((r) => r.sessions.length || marked(r.client) || (goalsOn && goalsByClient.has(r.id))) : all;
-  }, [data, viewSessions, discipline, search, onlyWithSessions, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open, from, to, navigate]);
+  }, [data, viewSessions, filter.value, search, onlyWithSessions, canPlan, canOpenClient, goalsByClient, agreed.open, from, to, navigate]);
+
+  const filterFields = useCalendarFilterFields(filter, viewSessions ?? NO_SESSIONS, data, { rows: 'client', goals: canPlan });
 
   if (!allowed) return <NoAccess />;
 
   const shownSessions = rows.flatMap((r) => r.sessions);
-  const filtered = search.trim() !== '' || discipline !== ALL || goalFilter !== 'all';
+  const filtered = search.trim() !== '' || filter.active;
   const offGoal = canPlan ? rows.filter((r) => goalsByClient.get(r.id)?.some((i) => i.progress.status !== 'met')).length : 0;
-  const clearSearch = () => setSearch('');
+  const clearNarrowing = () => {
+    setSearch('');
+    filter.clear();
+  };
 
   const body = () => {
     if (query.isError) return <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
@@ -223,17 +235,10 @@ export function ClientViewPage() {
       );
     }
     if (!rows.length) {
-      if (goalFilter !== 'all' && canPlan) {
+      if (filtered) {
         return (
-          <EmptyState icon={<Users />} title={goalFilter === 'off' ? 'Every goal is met' : 'Every client has a goal'} action={<Button variant="outline" size="sm" onClick={() => setGoalFilter('all')}>Show all clients</Button>}>
-            {goalFilter === 'off' ? 'No client shown is short of or over their weekly goal this week.' : 'Every client shown has a weekly goal this week.'}
-          </EmptyState>
-        );
-      }
-      if (search.trim()) {
-        return (
-          <EmptyState icon={<Users />} title="No clients match" action={<Button variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>}>
-            Nothing in this week matches that name. Try a different spelling.
+          <EmptyState icon={<SearchX />} title="No clients match" action={<Button variant="outline" size="sm" onClick={clearNarrowing}>Clear search and filters</Button>}>
+            Nobody matches the search or filters this week.
           </EmptyState>
         );
       }
@@ -249,7 +254,7 @@ export function ClientViewPage() {
             ) : undefined
           }
         >
-          {discipline !== ALL ? 'No sessions in this discipline for the week shown.' : 'Sessions synced from Clockify for the week shown will appear here.'}
+          Sessions synced from Clockify for the week shown will appear here.
         </EmptyState>
       );
     }
@@ -268,113 +273,95 @@ export function ClientViewPage() {
 
   if (canPlan && showRecurring) {
     return (
-      <>
-        <CalendarHeader description="Each client’s usual week, from the recurring sessions. Click one for details." />
-        <ClinicRecurring by="client" head={<ShowingSelect recurring onChange={setShowRecurring} />} />
-      </>
+      <CalendarPage>
+        <ClinicRecurring by="client" showing={<ShowingSelect recurring onChange={setShowRecurring} />} />
+      </CalendarPage>
     );
   }
+  const draftSwitch = canPlan && <DraftSwitch on={draftMode} onChange={setDraftMode} />;
+  const showing = canPlan && <ShowingSelect recurring={false} onChange={setShowRecurring} />;
   return (
-    <>
-      <CalendarHeader description="Each client’s sessions for the week, from Clockify. Click a session for details." />
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <CalendarToolbar
-          heading={weekHeading(start)}
-          date={date}
-          onDateChange={step}
-          onPrev={() => step(subWeeks(date, 1))}
-          onNext={() => step(addWeeks(date, 1))}
-          onToday={() => step(new Date())}
-          stepLabel="week"
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search clients"
-          searchRef={searchRef}
-        >
-          {canPlan && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
-          <PhoneMore label="Options">
-            <div className="flex items-center gap-1 max-md:w-full md:contents">
-              <Select value={discipline} onValueChange={setDiscipline}>
-                <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Discipline">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All disciplines</SelectItem>
-                  {data?.disciplines.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={NONE}>No discipline</SelectItem>
-                </SelectContent>
-              </Select>
-              <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter"><span className="sr-only">Discipline filter</span></HelpTarget>
-            </div>
-            {canPlan && (
-              <div className="flex items-center gap-1 max-md:w-full md:contents">
-                <Select value={goalFilter} onValueChange={(v) => setGoalFilter(v as GoalFilter)}>
-                  <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Goals">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All goals</SelectItem>
-                    <SelectItem value="off">Goal not met</SelectItem>
-                    <SelectItem value="none">No goal</SelectItem>
-                  </SelectContent>
-                </Select>
-                <HelpTarget help={CALENDAR_HELP.goalsFilter} label="the goals filter"><span className="sr-only">Goals filter</span></HelpTarget>
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
-              <HelpTarget help={CALENDAR_HELP.onlyClients}>
-                <Label htmlFor="only-with-sessions" className="text-xs font-normal">
-                  Only clients with sessions
-                </Label>
-              </HelpTarget>
-            </div>
-            {canPlan && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
-          </PhoneMore>
-          {booking.button}
-        </CalendarToolbar>
-        {booking.sheet}
-        {agreed.sheet}
-        {draftOn && (
-          <DraftBar listBy="client" weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ date: from })} />
+    <CalendarPage>
+      <CalendarHeader
+        showing={
+          canPlan && (
+            <>
+              {showing}
+              {draftSwitch}
+            </>
+          )
+        }
+      >
+        {!query.isError && (
+          <CalendarStatus
+            disciplines={data?.disciplines ?? []}
+            draft={draftOn && !!draftData?.week}
+            summary={
+              data &&
+              (linked ? (
+                <HelpTarget help={CALENDAR_HELP.clientSummary}>
+                  {countLabel(rows.length, 'client', 'clients')} · {countLabel(counted(shownSessions).length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))}
+                  {cancelledNote(shownSessions)}
+                  {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft && s.unsaved !== 'was').length, 'draft', 'drafts')}`}
+                  {draftOn && shownSessions.some((s) => s.warnings?.length) && ` · ${shownSessions.filter((s) => s.warnings?.length).length} to check`}
+                  {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
+                  {filtered && ' (filtered)'}
+                </HelpTarget>
+              ) : (
+                <span />
+              ))
+            }
+            marks={
+              data && (
+                <>
+                  <ClientDaysLegend className={KEY_LIST} />
+                  {data.closed.length > 0 && <ClosedDaysLegend />}
+                </>
+              )
+            }
+          />
         )}
-        <DraftSessionSheet weekStart={from} defaults={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
+      </CalendarHeader>
+      <CalendarToolbar
+        nav={{ heading: weekHeading(start), date, onDateChange: step, onPrev: () => step(subWeeks(date, 1)), onNext: () => step(addWeeks(date, 1)), onToday: () => step(new Date()), stepLabel: 'week' }}
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search clients"
+        searchRef={searchRef}
+        filter={<CalendarFilterButton filter={filter} fields={filterFields} shown={countLabel(rows.length, 'client', 'clients')} />}
+        tools={
+          <>
+            <CalendarAdvancedFilter filter={filter} fields={filterFields} noun="clients" />
+            <CalendarViews views={views} />
+          </>
+        }
+        options={
+          <>
+            <ToolbarSwitch label="Only clients with sessions" help={CALENDAR_HELP.onlyClients} checked={onlyWithSessions} onChange={setOnlyWithSessions} />
+            {phone && draftSwitch}
+          </>
+        }
+        showing={phone && showing}
+        action={booking.button}
+      />
+      <CalendarFilterChips filter={filter} fields={filterFields} />
+      {booking.sheet}
+      {agreed.sheet}
+      {draftOn && (
+        <DraftBar listBy="client" weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ date: from })} />
+      )}
+      <DraftSessionSheet weekStart={from} defaults={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
-        {data?.truncated && (
-          <Alert>
-            <TriangleAlert />
-            <AlertDescription>This week has more sessions than can be shown, so some are left out.</AlertDescription>
-          </Alert>
-        )}
+      {data?.truncated && (
+        <Alert>
+          <TriangleAlert />
+          <AlertDescription>This week has more sessions than can be shown, so some are left out.</AlertDescription>
+        </Alert>
+      )}
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 md:gap-y-1">
-          <PhoneMore label="Key" className="max-md:order-last">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <DisciplineLegend disciplines={data?.disciplines ?? []} draft={draftOn && !!draftData?.week} />
-              {data && data.closed.length > 0 && <ClosedDaysLegend />}
-            </div>
-          </PhoneMore>
-          {data && linked && (
-            <p className="text-xs text-muted-foreground tabular-nums max-md:order-first" aria-live="polite">
-              <HelpTarget help={CALENDAR_HELP.clientSummary}>
-                {countLabel(rows.length, 'client', 'clients')} · {countLabel(counted(shownSessions).length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
-                {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft && s.unsaved !== 'was').length, 'draft', 'drafts')}`}
-                {draftOn && shownSessions.some((s) => s.warnings?.length) && ` · ${shownSessions.filter((s) => s.warnings?.length).length} to check`}
-                {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
-                {filtered && ' (filtered)'}
-              </HelpTarget>
-            </p>
-          )}
-        </div>
-
-        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
-          {body()}
-        </CalendarWithPane>
-      </div>
-    </>
+      <CalendarWithPane page openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} edit={edit}>
+        {body()}
+      </CalendarWithPane>
+    </CalendarPage>
   );
 }

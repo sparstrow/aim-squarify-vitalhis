@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   AMOUNT_PROBLEM_LABELS,
   AUDIT_ACTION_LABELS,
+  AUDIT_KINDS,
   can,
   canAll,
   canAny,
@@ -368,11 +369,12 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
     add(
       'audit_log',
       'Who did what in the app and when, newest first, 50 at a time. It never says what a value was before or after.',
-      z.object({ from: dateInput.nullish(), to: dateInput.nullish(), person: nameInput('Part of the person’s email'), page: z.number().int().min(1).max(200).nullish() }),
+      z.object({ from: dateInput.nullish(), to: dateInput.nullish(), person: nameInput('Part of the person’s email'), kind: z.enum(AUDIT_KINDS).nullish().describe('changes, views (only looked at) or access (sign-ins, accounts and roles)'), page: z.number().int().min(1).max(200).nullish() }),
       async (i) => {
         const items: AuditFilterTree['items'] = [];
         if (i.from || i.to) items.push({ field: 'when', op: 'between', values: [i.from ?? '2000-01-01', i.to ?? '2999-12-31'] });
         if (i.person) items.push({ field: 'user', op: 'contains', values: [i.person] });
+        if (i.kind) items.push({ field: 'kind', op: 'is', values: [i.kind] });
         const r = await read<AuditQueryResponse>('POST /api/audit-events/query', { ...(items.length ? { filter: { match: 'all', items } } : {}), page: i.page ?? 1 });
         return {
           source: { label: 'Audit log', to: '/settings/audit-log' },

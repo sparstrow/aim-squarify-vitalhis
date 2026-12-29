@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
 import { hashPassword } from '../auth/password.ts';
+import { revokeResetLinks } from './invites.ts';
 
 export const credentialsSchema = z.object({
   /** Current email of the account to change. */
@@ -33,6 +34,7 @@ export async function changeCredentials(
     );
     const row = rows[0];
     if (!row) return false;
+    await revokeResetLinks(tx, row.id);
     const { rowCount } = await tx.query(
       `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
       [row.id],

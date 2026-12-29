@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, ListFilter, Search } from 'lucide-react';
 import {
+  emptyFilterTree,
   extractQuickFilters,
   flattenFilterConditions,
   isSimpleFilterTree,
@@ -14,9 +15,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 import { RANGE_BOUNDS } from './range';
 import type { FilterFieldDef } from './types';
+
+/** A phone's list gets its own search from this many values. */
+const PHONE_SEARCH_FROM = 8;
 
 const hasList = (f: FilterFieldDef) => f.kind === 'enum' || f.kind === 'boolean';
 
@@ -76,6 +82,7 @@ export function FilterMenu<F extends string>({
   onOpenChange: controlledOnOpenChange,
   initialField,
   disabled,
+  sheetDone,
 }: {
   fields: FilterFieldDef<F>[];
   value: FilterTree<F>;
@@ -84,10 +91,13 @@ export function FilterMenu<F extends string>({
   onOpenChange?: (open: boolean) => void;
   initialField?: F | null;
   disabled?: boolean;
+  /** On a phone, open as a sheet from the bottom with this on its button ("Show 12 sessions") instead of a dropdown. */
+  sheetDone?: string;
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
+  const sheet = usePhone() && sheetDone !== undefined;
 
   const [activeFieldKey, setActiveFieldKey] = useState<F | null>(null);
   const [valueSearch, setValueSearch] = useState('');
@@ -120,140 +130,172 @@ export function FilterMenu<F extends string>({
     onChange(setQuickFilterValues(value, field, next));
   };
 
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant={simple && activeFieldCount > 0 ? 'secondary' : 'outline'}
-          size="sm"
-          disabled={disabled}
-          className="h-8 gap-1.5"
-          title="Filter (F)"
-        >
-          <ListFilter className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          <span>Filter</span>
-          {simple && activeFieldCount > 0 && (
-            <Badge variant="secondary" className="h-4 min-w-4 rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
-              {activeFieldCount}
-            </Badge>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-0">
-        {!activeField ? (
-          <Command>
-            <CommandInput placeholder="Filter by field…" />
-            <CommandList>
-              <CommandEmpty>No matching fields.</CommandEmpty>
-              <CommandGroup heading={simple ? 'Fields' : 'Pick a field (replaces advanced filter)'}>
-                {fields.map((f) => {
-                  const Icon = f.icon;
-                  const condition = conditions.find((c) => c.field === f.key);
-                  const count = !condition ? 0 : condition.op === 'is' ? condition.values.length : 1;
-                  return (
-                    <CommandItem
-                      key={f.key}
-                      value={f.label}
-                      onSelect={() => {
-                        setActiveFieldKey(f.key);
-                        setValueSearch('');
-                      }}
-                      className="flex items-center gap-2"
-                    >
-                      {Icon && <Icon className="size-4 text-muted-foreground" aria-hidden="true" />}
-                      <span className="flex-1 truncate">{f.label}</span>
-                      {count > 0 && (
-                        <Badge variant="secondary" className="h-5 rounded-full px-1.5 text-[11px] font-medium tabular-nums">
-                          {count}
-                        </Badge>
-                      )}
-                      <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        ) : (
-          <div className="flex flex-col">
-            <div className="flex items-center gap-1.5 border-b px-2 py-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0"
-                onClick={() => {
-                  setActiveFieldKey(null);
+  const trigger = (
+    <Button
+      variant={simple && activeFieldCount > 0 ? 'secondary' : 'outline'}
+      size="sm"
+      disabled={disabled}
+      className="h-8 gap-1.5"
+      title="Filter (F)"
+    >
+      <ListFilter className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      <span>Filter</span>
+      {simple && activeFieldCount > 0 && (
+        <Badge variant="secondary" className="h-4 min-w-4 rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
+          {activeFieldCount}
+        </Badge>
+      )}
+    </Button>
+  );
+  const body = !activeField ? (
+    <Command className={cn(sheet && 'bg-transparent')}>
+      {!sheet && <CommandInput placeholder="Filter by field…" />}
+      <CommandList className={cn(sheet && 'max-h-none')}>
+        <CommandEmpty>No matching fields.</CommandEmpty>
+        <CommandGroup heading={simple ? 'Fields' : 'Pick a field (replaces advanced filter)'}>
+          {fields.map((f) => {
+            const Icon = f.icon;
+            const condition = conditions.find((c) => c.field === f.key);
+            const count = !condition ? 0 : condition.op === 'is' ? condition.values.length : 1;
+            return (
+              <CommandItem
+                key={f.key}
+                value={f.label}
+                onSelect={() => {
+                  setActiveFieldKey(f.key);
                   setValueSearch('');
                 }}
-                aria-label="Back to fields"
+                className={cn('flex items-center gap-2', sheet && 'min-h-12 text-base')}
               >
-                <ArrowLeft className="size-3.5" />
-              </Button>
-              <span className="truncate text-sm font-medium">{activeField.label}</span>
-              {activeValues.length > 0 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto h-6 px-1.5 text-xs text-muted-foreground"
-                  onClick={() => onChange(setQuickFilterValues(value, activeField.key, []))}
-                >
-                  Clear
-                </Button>
-              )}
-            </div>
-            {!hasList(activeField) ? (
-              <ValueForm
-                key={`${activeField.key}:${activeValues.join('|')}`}
-                field={activeField}
-                values={activeValues}
-                onApply={(op, next) => {
-                  onChange(setQuickFilterCondition(value, activeField.key, op, next));
-                  setOpen(false);
-                }}
-              />
-            ) : (
-              <>
-            <div className="relative border-b p-2">
-              <Search className="pointer-events-none absolute top-1/2 left-4 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                value={valueSearch}
-                onChange={(e) => setValueSearch(e.target.value)}
-                placeholder={`Search ${activeField.label.toLowerCase()}…`}
-                className="h-7 pl-7 text-xs"
-                autoFocus
-              />
-            </div>
-            <div className="max-h-60 overflow-y-auto p-1.5" role="group" aria-label={`Filter by ${activeField.label}`}>
-              {filteredOptions.length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">No matching values.</p>
-              ) : (
-                filteredOptions.map((o) => {
-                  const selected = (quickMap[activeField.key] ?? []).includes(o.value);
-                  const isEmpty = o.value === '';
-                  return (
-                    <label
-                      key={o.value || '__empty__'}
-                      className={cn(
-                        'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors duration-(--dur-instant) hover:bg-accent',
-                        selected && 'bg-accent/50',
-                      )}
-                    >
-                      <Checkbox checked={selected} onCheckedChange={() => toggleValue(activeField.key, o.value)} />
-                      <span className={cn('flex-1 truncate', isEmpty && 'italic text-muted-foreground')}>{o.label}</span>
-                      {o.count !== undefined && (
-                        <span className="text-xs text-muted-foreground tabular-nums">{o.count.toLocaleString()}</span>
-                      )}
-                    </label>
-                  );
-                })
-              )}
-            </div>
-              </>
-            )}
-          </div>
+                {Icon && <Icon className="size-4 text-muted-foreground" aria-hidden="true" />}
+                <span className="flex-1 truncate">{f.label}</span>
+                {count > 0 && (
+                  <Badge variant="secondary" className="h-5 rounded-full px-1.5 text-[11px] font-medium tabular-nums">
+                    {count}
+                  </Badge>
+                )}
+                <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  ) : (
+    <div className={cn('flex flex-col', sheet && 'min-h-0 flex-1')}>
+      <div className="flex items-center gap-1.5 border-b px-2 py-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={cn('shrink-0', sheet ? 'size-9' : 'size-6')}
+          onClick={() => {
+            setActiveFieldKey(null);
+            setValueSearch('');
+          }}
+          aria-label="Back to fields"
+        >
+          <ArrowLeft className="size-3.5" />
+        </Button>
+        <span className="truncate text-sm font-medium">{activeField.label}</span>
+        {activeValues.length > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={cn('ml-auto px-1.5 text-xs text-muted-foreground', sheet ? 'mr-8 h-9' : 'h-6')}
+            onClick={() => onChange(setQuickFilterValues(value, activeField.key, []))}
+          >
+            Clear
+          </Button>
         )}
+      </div>
+      {!hasList(activeField) ? (
+        <ValueForm
+          key={`${activeField.key}:${activeValues.join('|')}`}
+          field={activeField}
+          values={activeValues}
+          onApply={(op, next) => {
+            onChange(setQuickFilterCondition(value, activeField.key, op, next));
+            setOpen(false);
+          }}
+        />
+      ) : (
+        <>
+      {/* A short list on a phone needs no search. */}
+      {(!sheet || (activeField.options?.length ?? 0) > PHONE_SEARCH_FROM) && (
+        <div className="relative border-b p-2">
+          <Search className="pointer-events-none absolute top-1/2 left-4 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input
+            value={valueSearch}
+            onChange={(e) => setValueSearch(e.target.value)}
+            placeholder={`Search ${activeField.label.toLowerCase()}…`}
+            className="h-7 pl-7 text-xs"
+            autoFocus={!sheet}
+          />
+        </div>
+      )}
+      <div className={cn('overflow-y-auto p-1.5', sheet ? 'min-h-0 flex-1' : 'max-h-60')} role="group" aria-label={`Filter by ${activeField.label}`}>
+        {filteredOptions.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-foreground">No matching values.</p>
+        ) : (
+          filteredOptions.map((o) => {
+            const selected = (quickMap[activeField.key] ?? []).includes(o.value);
+            const isEmpty = o.value === '';
+            return (
+              <label
+                key={o.value || '__empty__'}
+                className={cn(
+                  'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors duration-(--dur-instant) hover:bg-accent',
+                  sheet && 'min-h-11 gap-3 text-base',
+                  selected && 'bg-accent/50',
+                )}
+              >
+                <Checkbox checked={selected} onCheckedChange={() => toggleValue(activeField.key, o.value)} />
+                <span className={cn('flex-1 truncate', isEmpty && 'italic text-muted-foreground')}>{o.label}</span>
+                {o.count !== undefined && (
+                  <span className="text-xs text-muted-foreground tabular-nums">{o.count.toLocaleString()}</span>
+                )}
+              </label>
+            );
+          })
+        )}
+      </div>
+        </>
+      )}
+    </div>
+  );
+
+  if (sheet) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        {/* No focus on open: a text box taking it would bring up the keyboard. */}
+        <SheetContent side="bottom" className="max-h-[85dvh] gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]" onOpenAutoFocus={(e) => e.preventDefault()}>
+          <SheetTitle className={cn('px-4 pt-4 pb-1', activeField && 'sr-only')}>Filter</SheetTitle>
+          <SheetDescription className="sr-only">Pick a field, then tick what to show.</SheetDescription>
+          <div className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto', activeField ? 'pt-2' : 'px-1')}>{body}</div>
+          <div className="flex gap-2 border-t p-3">
+            {activeFieldCount > 0 && (
+              <Button type="button" variant="outline" className="h-11" onClick={() => onChange(emptyFilterTree<F>())}>
+                Clear all
+              </Button>
+            )}
+            <SheetClose asChild>
+              <Button type="button" className="h-11 flex-1">
+                {sheetDone}
+              </Button>
+            </SheetClose>
+          </div>
+        </SheetContent>
+      </Sheet>
+    );
+  }
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-0">
+        {body}
       </PopoverContent>
     </Popover>
   );

@@ -438,4 +438,25 @@ describe('table views CRUD, ownership isolation, single default, and PHI-free au
     const { rows: reads } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'table_views.viewed' ORDER BY id DESC LIMIT 1`);
     expect(reads[0].metadata).toEqual({ table: 'appointments', count: 1 });
   });
+
+  it('keeps views for each calendar, for everyone who can open one', async () => {
+    const save = (headers: Record<string, string>, table: string, name: string) =>
+      t.app.inject({
+        method: 'POST',
+        url: '/api/table-views',
+        headers,
+        payload: { table, name, isDefault: true, config: { tab: 'day', onlyWithSessions: true, filter: { match: 'any', items: [{ field: 'location', op: 'is_not', values: ['North'] }] } } },
+      });
+    const list = async (headers: Record<string, string>, table: string) =>
+      (await t.app.inject({ method: 'GET', url: `/api/table-views?table=${table}`, headers })).json().views.map((v: { name: string }) => v.name);
+
+    for (const table of ['calendar_schedule', 'calendar_staff', 'calendar_clients']) expect((await save(headersA, table, `Mine ${table}`)).statusCode).toBe(201);
+    // A therapist sees only their own sessions, and saves views of their own calendar.
+    expect((await save(headersStaff, 'calendar_schedule', 'Theirs')).statusCode).toBe(201);
+
+    expect(await list(headersA, 'calendar_staff')).toEqual(['Mine calendar_staff']);
+    expect(await list(headersA, 'calendar_schedule')).toEqual(['Mine calendar_schedule']);
+    expect(await list(headersStaff, 'calendar_schedule')).toEqual(['Theirs']);
+    expect((await t.app.inject({ method: 'GET', url: '/api/table-views?table=calendar_staff', headers: CSRF })).statusCode).toBe(401);
+  });
 });

@@ -390,8 +390,7 @@ export function TimeColumns({
                   key={p.s.id}
                   session={p.s}
                   disciplines={disciplines}
-                  // Both ends: they are what is changing.
-                  fields={fields.map((f) => (f === 'time' ? 'range' : f))}
+                  fields={fields}
                   onOpen={onOpen}
                   compact={p.height < 34}
                   edges

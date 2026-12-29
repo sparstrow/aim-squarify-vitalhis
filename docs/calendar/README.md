@@ -1,37 +1,70 @@
 # Calendar
 
 ## Overview
-Three screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
+Three screens of sessions from Clockify, under **Calendar** in the sidebar. Links at the top switch between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
 
 Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
+
+**Session cards** (every calendar, and the recurring-sessions calendars) show the start and end time and how long the session lasts; Agenda rows show both too. A running timer has no end, so it shows its start only. On a narrow card the length drops under the times; on a narrow card placed by time it goes to the bottom, so a short block keeps the client's name. One-line cards (Month, very short blocks) show the start only when narrow, with the length last, so it is the first thing cut off.
 
 - **Schedule** (`/calendar`): Day / Week / Month / Agenda. The chosen view is kept in the browser (`localStorage`, the view name only).
   - **Week:** one column per day, with sessions placed by time. If a day needs more than 3 side-by-side lanes, it shows hourly blocks instead ("14 sessions", with a bar coloured by discipline). Clicking a block opens that day, scrolled to that hour. At this clinic's volume (about 80 sessions a day), side-by-side cards would be too thin to read.
   - **Day:** one column per staff member who has sessions that day, sorted by name, with "Unknown staff" last. A day with no sessions shows a single empty column.
   - **Month:** a grid of the weeks. Each day shows its first few sessions and "+N more", which opens the day.
   - **Agenda:** a list grouped by day.
-  - **Filter** popover: staff, discipline and location.
   - **Search box:** client, staff, service, location or room.
 - **Staff view** (`/calendar/staff`): Week or Day, kept in the browser.
   - **Week:** a matrix with one row per staff member and one column per day. Each row shows the session count and hours, plus an "Inactive" badge where it applies.
   - **Weekly hours goal** (scheduling assistant step 4): when the staff member has a min/max hours a week set (Weekly hours goal on their profile Overview), the row adds "Goal 20–30 h" with a tick when the week's hours are inside the range, grey "under" below it and amber "over" above it. Hours are their finished sessions that week, every service included; running timers add nothing. The calendar response carries `minWeekHours` / `maxWeekHours` on each staff row. Day mode doesn't show it.
   - **Day:** one time column per staff member.
-  - **Discipline** select: shows only that discipline's sessions (and, with Only staff with sessions on, only the staff who have them). Session counts follow the filter; the weekly hours goal still counts every session.
   - **Only staff with sessions** (off by default) hides people with nothing in the range. The last choice is kept in the browser (`localStorage`, a display preference only) and comes back next time.
   - The search box searches staff names.
   - With `staff.read`: an open-in-new-tab icon beside each name (Week and Day) opens the staff profile in a new tab.
 - **Client view** (`/calendar/clients`): a week matrix with one row per client in care.
   - Each row shows the session count, the hours, and an "On hold" / "Stopped service" badge where it applies.
   - A **No client** row collects sessions whose Clockify project isn't a known client.
-  - **Discipline** select.
   - **Only clients with sessions** is off by default; turn it on to shorten the list (there are about 300 clients in care). The last choice is kept in the browser and comes back next time.
   - With `clients.read`: an open-in-new-tab icon beside each name opens the client profile in a new tab, without the client in the URL (see [clients](../clients/README.md#client-profile-clientsprofile)).
-  - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and a **Goals** filter (All / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
+  - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and **Weekly goal** in the Filter (Goal met / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
   - The search box searches client names.
 - **A client's days** (Client view, and the client profile's Schedule tab): days after their **last day** are hatched and marked **Left**, and their time off is marked **Away** (see [client-time-off](../client-time-off/README.md)). A client whose last day falls in the range stays listed. `POST /api/calendar/query` returns each client's `lastDay`.
 - **Clinic holidays** (from [holidays](../holidays/README.md)): closed days or part-day closures for the whole clinic or a location are shown on the calendar.
 - **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens its form beside the calendar, not the session details, and it can be [dragged and duplicated](#moving-and-duplicating-sessions) like a booked one. Draft sessions with warnings (step 6) get the same red outline as booked sessions that clash, with the reasons in the tooltip, and the summary adds "· N to check". See [scheduling-assistant](../scheduling-assistant/README.md).
 - **New session from an empty cell** (Staff and Client week views): clicking the empty space in a cell (or its **+**, shown on hover and keyboard focus) opens **New session** with that day, 9:00 AM, and the row's therapist (Staff view) or client (Client view) filled in. In draft mode, when the week has a draft, it opens **Add a draft session** instead. Staff Day view's empty time slots do the same, at the clicked time. Needs `appointments.create` (or `schedule.plan` for drafts).
+
+### Toolbar
+Every calendar has the same toolbar (`CalendarToolbar`, `components/calendar/calendar-chrome.tsx`): the three screens, My calendar, the profiles' Schedule tabs and the clinic's usual week (**Recurring sessions**, without the dates). Always in this order:
+1. The dates: Today, back, forward, and the range, which opens a date picker.
+2. What narrows them: the search box, **Filter**, **Advanced**, **Views**, then that screen's own switch (Only staff with sessions).
+3. How it is shown: Day / Week / …, and New session.
+
+It goes by its own width, not the window's (a container query), so an open sidebar or a profile counts: one row where it all fits (the search box gives way first), else two. On a phone it is three rows (dates; search, Filter and **Options**, which folds the rest; the view and New session), and the year is left out of the dates when it is this year.
+
+**The grid gets the height.** On the three screens and My calendar there is one line above the toolbar (`CalendarHeader`): the links, Booked or Recurring sessions, **Draft** (Staff and Client view), the totals and the Key. There is no page heading: the top bar names the page. On a profile and on a phone, Booked or Recurring sessions and Draft are in the toolbar, and a profile has the totals under it.
+
+Only the grid and the pane beside it scroll, never the whole page, down to a window about 450px high (`CalendarPage`, and `page` on `CalendarWithPane`). Whatever scrolls inside a side pane must be `relative`: the hidden field of a dropdown is positioned absolutely, and would else hang out of the pane and give the page a scroll bar.
+
+The totals (`CalendarStatus`) say how many cancelled sessions are on screen (they leave them out), with the discipline colours beside them where there is room. **Key** explains the outlines, symbols and shading; the colours are in there too. The usual week has only the colours.
+
+### Filter
+One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`), the same one the tables use (`FilterMenu`), with a chip for each filter that is on:
+- **Fields:** Location, Session type (Recurring, One-time), Status (Draft included), Setting, Discipline, Service, Staff, Client and Room, plus Weekly goal in Client view (`schedule.plan`). A session with nothing in a field is under **Not set**.
+- Values ticked in one field match any of them; fields add up.
+- A field is offered only when the sessions on screen differ in it, or when it is already ticked. The number beside a value is how many sessions have it.
+- **Staff and Client view:** a filter leaves only the rows with a matching session. A person ticked by name stays listed with none.
+- Totals follow the filter and say "(filtered)". Weekly goals and hours goals always count every session.
+- It works in the browser on the sessions already loaded (`packages/shared/src/calendar-filter.ts`): no request, so no extra audit event.
+- It is kept in memory only, never in the URL or the browser's storage, because it can name a client. Leaving the page clears it, unless it is saved as a view.
+
+**Advanced** (Shift+F) is the tables' own sheet (`AdvancedFilterSheet`) on the same fields: match All or Any, one level of groups, and is / is not / contains / does not contain / is empty / is not empty. Fields whose value is an id or a code (staff, client, discipline, session type, setting, weekly goal) have no "contains". It is on every calendar, profiles and the usual week too.
+- In Staff and Client view a rule about the person (or the weekly goal) is judged on the row, so "Staff is not X" keeps the others with an empty week; a rule about sessions, "is not" included, needs a session that matches (`calendarRowMatches`).
+- An advanced filter shows as one chip that opens the sheet again.
+
+**Views** (V) saves the filter, the mode (Day / Week / Month / Agenda) and the Only with sessions switch under a name; never the dates, the search or Draft.
+- The tables' saved views ([table-toolkit](../table-toolkit/README.md)): `/api/table-views`, per person, on the server only, soft-deleted, audited without names or values. Table keys `calendar_schedule` (My calendar too), `calendar_staff` and `calendar_clients`; reading and saving them needs `appointments.read` or `appointments.read_own`, like the calendar itself.
+- The starred view is applied once when the page opens, except when it was opened on one session's day (a notification), so nothing hides that session. D / W / M / A from another calendar keeps the mode asked for and takes only the filter.
+- Not on profiles or the usual week.
+- On a phone it opens as a sheet from the bottom, with **Clear all** and a **Show N** button.
 
 ### Moving and duplicating sessions
 On every calendar of booked sessions, the client and staff profiles' Schedule tabs included:
@@ -51,16 +84,17 @@ What a therapist's account (`appointments.read_own` without `appointments.read`)
 - Each day's header has its session count and hours. The **weekly hours goal** (Week view) is beside the week's totals.
 - **Now and next**: the session under way and the next one (`NextUp`), worked out from the dates already loaded, so there is no extra read. Shown only when those dates include today. Cancelled sessions and ones marked as time off are left out.
 - Their own hours and time off are marked, with "Not working" in grey instead of red. An account linked to more than one Clockify user has no hours marked and no goal.
-- The key lists only what is on screen. **Filter** has no Staff list, and shows only when there is more than one discipline or location.
+- The key lists only what is on screen. **Filter** offers only the fields their own sessions differ in, so usually no Staff list.
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).
 
-**Colours.** Session chips are coloured by the discipline of their service (see [disciplines](../disciplines/README.md)). Services with no discipline are grey. A running timer (no end yet) has a dashed border. A session that is part of a recurring session (or an older booked series) has the **repeat symbol** in its top right corner, on every screen and on the Schedule tabs of the client and staff profiles (left out of cards too narrow for it, where the hover text says it; phones' month view shows dots only); in the Agenda it follows the client's name (see [recurring-appointments](../recurring-appointments/README.md)). A legend sits above each screen.
+**Colours.** Session chips are coloured by the discipline of their service (see [disciplines](../disciplines/README.md)). Services with no discipline are grey. A running timer (no end yet) has a dashed border. A session that is part of a recurring session (or an older booked series) has the **repeat symbol** in its top right corner, on every screen and on the Schedule tabs of the client and staff profiles (left out of cards too narrow for it, where the hover text says it; phones' month view shows dots only); in the Agenda it follows the client's name (see [recurring-appointments](../recurring-appointments/README.md)). The colours are on the line above each calendar, and **Key** explains the rest.
 
 **Keyboard.** These work on all three screens:
 - **T** jumps to today.
 - **← / →** step back or forward.
 - **/** focuses the search box.
+- **F** opens the Filter menu.
 - **D / W / M / A** switch to the Day, Week, Month or Agenda view (lower-case; Shift+D is the theme toggle). On Staff view D / W switch its own mode; a view the page doesn't have (M / A there, D / M / A on Client view) opens the Schedule in that view.
 - **Esc** closes the details pane.
 
@@ -71,7 +105,7 @@ All of them appear under "Calendar" in the shortcuts sheet (`?`).
 - An error state with **Retry**.
 - **No access** without an appointments-read permission.
 - "Your account isn't linked to Clockify yet" for a Staff-role account with no linked staff.
-- An empty range, or "No … match" with **Clear search**.
+- An empty range, or "No … match" with **Clear search and filters**.
 - A notice when the range has more than 5,000 sessions and some were left out.
 
 ## Data model
@@ -105,4 +139,4 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
 ## Notes
 - Times are shown in the browser's time zone, and weeks start on Monday.
 - Day columns cover 7 AM to 8 PM, widened to fit any session outside that.
-- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/session-drag.test.ts`.
+- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/calendar-filter.test.ts`, `apps/api/test/session-drag.test.ts`.
