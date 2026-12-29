@@ -61,6 +61,7 @@ import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
 import { ProfilePager } from '@/components/profile-pager';
 import { StaffSwitcher } from '@/components/staff-switcher';
+import { BarFact, ProfileBar } from '@/components/profile-bar';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 import { HelpTarget } from '@/components/help/help-target';
@@ -68,8 +69,8 @@ import { STAFF_HELP } from '@/components/staff-profile/help';
 import type { HelpEntry } from '@/components/help/types';
 
 /**
- * Staff profile (/staff/:id), laid out like the client profile: a compact header (who they are, with
- * the facts in a row under it), then tabs: Overview, Schedule (their sessions by day, week, month or
+ * Staff profile (/staff/:id), laid out like the client profile: one row on top (who they are, what
+ * limits booking them and how busy they are; the rest under All details), then tabs: Overview, Schedule (their sessions by day, week, month or
  * agenda), Availability (weekly hours they can work, per location), Services, Clients (their caseload
  * and the clients to avoid), Time off, Conversations and Access. Opened by double-clicking a row on the Staff page or "View profile" in its side pane.
  * The tab is in the URL (?tab=); a staff id is workforce data, not PHI.
@@ -137,16 +138,11 @@ function BackLink() {
 function ProfileSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading staff profile">
-      <Card>
-        <CardContent className="flex gap-4">
-          <Skeleton className="size-11 shrink-0 rounded-full max-md:hidden" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-6 w-56" />
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-10 w-full" />
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-9 shrink-0" />
+        <Skeleton className="size-8 shrink-0 rounded-full max-md:hidden" />
+        <Skeleton className="h-6 w-56 max-w-full" />
+      </div>
       <Skeleton className="h-9 w-full max-w-xl" />
       <Skeleton className="h-64 w-full" />
     </div>
@@ -171,6 +167,8 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
   // The Services tab opens one service's clients.
   const [clientsOf, setClientsOf] = useState<string | null>(null);
   const phone = usePhone();
+  /** All details, in the top row. */
+  const [details, setDetails] = useState(false);
   const tabs: { id: StaffProfileTab; label: string; count?: number }[] = [
     { id: 'overview', label: 'Overview' },
     ...(phone ? [{ id: 'details' as const, label: 'Details' }] : []),
@@ -189,12 +187,12 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
 
   return (
     <>
-      {phone ? <PhoneHeader member={member} canEdit={canEdit} /> : <ProfileHeader member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
-      <div className="sticky top-0 z-10 -mx-1 min-w-0 bg-background px-1 pt-1">
+      {phone ? <PhoneHeader member={member} canEdit={canEdit} /> : <ProfileHeader member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} open={details} onOpenChange={setDetails} />}
+      <div className="sticky top-0 z-10 -mx-1 min-w-0 bg-background px-1 pt-1 md:-mt-3">
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
       </div>
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab member={member} tabs={tabs.map((t) => t.id)} seesClients={seesClients} availabilityRead={availability} timeOffRead={timeOff} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab member={member} tabs={tabs.map((t) => t.id)} seesClients={seesClients} availabilityRead={availability} timeOffRead={timeOff} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} onDetails={() => (phone ? onTab('details') : setDetails(true))} />}
         {tab === 'details' && <DetailsTab member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'recurring' && <TherapistRecurringTab staffId={member.id} />}
@@ -235,20 +233,6 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
 
 // ─── Header ───
 
-function Fact({ icon, label, help, className, children }: { icon: ReactNode; label: string; help?: HelpEntry; className?: string; children: ReactNode }) {
-  return (
-    <div className={cn('flex min-w-0 items-start gap-2.5 bg-card px-5 py-3', className)}>
-      <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="flex min-h-4.5 items-center text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
-        <div className="mt-0.5 text-sm break-words">{children}</div>
-      </div>
-    </div>
-  );
-}
-
 /** Locations with hours, primary first and tagged, and the one they prefer when they can work anywhere. */
 export function LocationList({ availability }: { availability: Availability | undefined }) {
   if (!availability) return <Skeleton className="h-4 w-32" />;
@@ -278,7 +262,7 @@ export function LocationList({ availability }: { availability: Availability | un
 function staffFacts(member: StaffMember, availability: Availability | undefined): ProfileFact[] {
   const notSet = <span className="text-muted-foreground">Not set</span>;
   return [
-    { icon: <MapPin />, label: 'Locations', help: STAFF_HELP.locations, value: <LocationList availability={availability} /> },
+    { icon: <MapPin />, label: 'Locations', help: STAFF_HELP.locations, wide: true, value: <LocationList availability={availability} /> },
     { icon: <UserRound />, label: 'Gender', help: GENDER_HELP.gender, value: <GenderValue kind="staff" id={member.id} gender={member.gender} name={member.name} /> },
     {
       icon: <Building2 />,
@@ -337,24 +321,26 @@ function PhoneHeader({ member, canEdit }: { member: StaffMember; canEdit: boolea
   );
 }
 
-/** Phones only: what the header holds on a wider screen. */
-function DetailsTab({ member, availability, role, canEdit }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean }) {
-  const [editing, setEditing] = useState(false);
-  const facts: ProfileFact[] = [
+/** Everything about them that isn't on a tab: under All details, and on phones the Details tab. */
+function allFacts(member: StaffMember, availability: Availability | undefined, role: Role | undefined): ProfileFact[] {
+  return [
     ...(member.fullName && member.fullName !== member.name ? [{ icon: <Clock />, label: 'Clockify name', help: STAFF_HELP.fullName, value: member.name }] : []),
     ...staffFacts(member, availability),
     ...(role ? [{ icon: <ShieldCheck />, label: 'Role', value: ROLE_LABELS[role] }] : []),
-    {
-      icon: <CalendarDays />,
-      label: `Last ${STAFF_RECENT_DAYS} days`,
-      value: `${member.recentSessions.toLocaleString()} sessions · ${(member.recentSeconds / 3600).toFixed(1)} h`,
-    },
+    { icon: <CalendarDays />, label: `Last ${STAFF_RECENT_DAYS} days`, value: recentText(member) },
   ];
+}
+
+const recentText = (member: StaffMember) => `${member.recentSessions.toLocaleString()} ${member.recentSessions === 1 ? 'session' : 'sessions'} · ${(member.recentSeconds / 3600).toFixed(1)} h`;
+
+/** Phones only: what All details holds on a wider screen. */
+function DetailsTab({ member, availability, role, canEdit }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean }) {
+  const [editing, setEditing] = useState(false);
   return (
     <Card className="gap-3 py-3">
       <CardContent className="space-y-3 px-4">
         {member.statusNote && <p className="pt-1 text-sm text-muted-foreground italic">{member.statusNote}</p>}
-        <DetailRows facts={facts} />
+        <DetailRows facts={allFacts(member, availability, role)} />
         {canEdit && (
           <Button variant="outline" className="w-full" onClick={() => setEditing(true)}>
             <Pencil aria-hidden="true" />
@@ -367,84 +353,95 @@ function DetailsTab({ member, availability, role, canEdit }: { member: StaffMemb
   );
 }
 
-const SERVICE_CHIPS = 3;
+/** "Main Clinic", "Main Clinic +1": the primary first, as in LocationList. */
+function locationText(availability: Availability): string | null {
+  const blocks = availability.schedules.flatMap((s) => s.blocks);
+  const names = [...new Set(blocks.map((b) => b.location).filter((l): l is string => !!l))];
+  names.sort((a, b) => (a === availability.primaryLocation ? -1 : b === availability.primaryLocation ? 1 : a.localeCompare(b)));
+  if (!names.length) return blocks.length ? 'Any location' : null;
+  return names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]!;
+}
+
+/** One row: who they are, what limits booking them, how busy they are and where they work. */
+function ProfileHeader({ member, availability, role, canEdit, open, onOpenChange }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const endsSoon = useClinicSettings().data?.hoursEndSoonDays ?? 0;
+  const [editing, setEditing] = useState(false);
+  const services = notEnded(member.services, todayIso());
+  const where = availability && locationText(availability);
+  const facts: ProfileFact[] = [
+    ...allFacts(member, availability, role),
+    {
+      icon: <Stethoscope />,
+      label: 'Services',
+      wide: true,
+      value: services.length ? (
+        <span className="flex flex-wrap gap-1.5">
+          {services.map((s) => (
+            <ServiceChip key={s.id} title={s.name}>
+              {s.name}
+            </ServiceChip>
+          ))}
+        </span>
+      ) : (
+        <span className="text-muted-foreground">None yet</span>
+      ),
+    },
+  ];
+  return (
+    <>
+      <ProfileBar
+        back={<BackLink />}
+        initials={initials(member.name)}
+        details={facts}
+        open={open}
+        onOpenChange={onOpenChange}
+        actions={
+          canEdit && (
+            <Button variant="outline" size="sm" className="h-9" onClick={() => setEditing(true)}>
+              <Pencil aria-hidden="true" />
+              Edit details
+            </Button>
+          )
+        }
+      >
+        <HelpTarget help={STAFF_HELP.profile}>
+          <h1 className="min-w-0 text-lg leading-tight font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
+        </HelpTarget>
+        <StaffStatusMenu member={member} canEdit={canEdit} />
+        {hoursBadgeText(member, endsSoon) ? (
+          <HelpTarget help={STAFF_HELP.hoursBadge}>
+            <HoursBadge member={member} className="py-0.5 text-xs" />
+          </HelpTarget>
+        ) : null}
+        <StaffStatusBadges member={member} className="py-0.5 text-xs" />
+        {member.statusNote && (
+          <span className="max-w-64 truncate text-sm text-muted-foreground italic" title={member.statusNote}>
+            {member.statusNote}
+          </span>
+        )}
+        {member.jobTitle && <span className="max-w-56 truncate text-sm text-muted-foreground" title={member.jobTitle}>{member.jobTitle}</span>}
+        {/* A note or a booking limit matters more. */}
+        <BarFact from={member.statusNote || member.bookingStatus !== 'open' ? 'xl' : 'md'}>
+          <span className="font-medium tabular-nums">{recentText(member)}</span>
+          <span className="text-muted-foreground">in the last {STAFF_RECENT_DAYS} days</span>
+        </BarFact>
+        {where && (
+          <BarFact from="sm" title="Where they work">
+            <MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="font-medium">{where}</span>
+          </BarFact>
+        )}
+      </ProfileBar>
+      {editing && <DetailsDialog member={member} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
 
 function ServiceChip({ title, children }: { title: string; children: ReactNode }) {
   return (
     <span title={title} className="inline-flex max-w-56 items-center rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
       <span className="truncate">{children}</span>
     </span>
-  );
-}
-
-function ProfileHeader({ member, availability, role, canEdit }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean }) {
-  const endsSoon = useClinicSettings().data?.hoursEndSoonDays ?? 0;
-  const [editing, setEditing] = useState(false);
-  const services = notEnded(member.services, todayIso());
-  const more = services.slice(SERVICE_CHIPS);
-  return (
-    <Card className="@container gap-0 overflow-hidden py-0">
-      {/* Who they are, and what they offer. */}
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
-        <div className="flex min-w-0 items-center gap-4">
-          <BackLink />
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary" aria-hidden="true">
-            {initials(member.name)}
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <HelpTarget help={STAFF_HELP.profile}>
-                <h1 className="text-xl font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
-              </HelpTarget>
-              <StaffStatusMenu member={member} canEdit={canEdit} />
-              {hoursBadgeText(member, endsSoon) ? (
-                <HelpTarget help={STAFF_HELP.hoursBadge}>
-                  <HoursBadge member={member} className="py-0.5 text-xs" />
-                </HelpTarget>
-              ) : null}
-              <StaffStatusBadges member={member} className="py-0.5 text-xs" />
-              {role && (
-                <Badge variant="outline" className="font-normal">
-                  {ROLE_LABELS[role]}
-                </Badge>
-              )}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
-              {member.jobTitle && <span className="font-medium text-foreground/80">{member.jobTitle}</span>}
-              {member.fullName && member.fullName !== member.name && <HelpTarget help={STAFF_HELP.fullName}>Clockify name: {member.name}</HelpTarget>}
-              <span>
-                {member.recentSessions.toLocaleString()} sessions · {(member.recentSeconds / 3600).toFixed(1)} h in the last {STAFF_RECENT_DAYS} days
-              </span>
-            </div>
-            {member.statusNote && <p className="mt-0.5 text-sm text-muted-foreground italic">{member.statusNote}</p>}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end">
-          {services.slice(0, SERVICE_CHIPS).map((s) => (
-            <ServiceChip key={s.id} title={s.name}>
-              {s.name}
-            </ServiceChip>
-          ))}
-          {more.length > 0 && <ServiceChip title={more.map((s) => s.name).join(', ')}>{`+${more.length}`}</ServiceChip>}
-          {!services.length && <span className="text-xs text-muted-foreground">No services yet</span>}
-          {canEdit && (
-            <Button variant="outline" size="sm" className="@4xl:ml-1.5" onClick={() => setEditing(true)}>
-              <Pencil aria-hidden="true" />
-              Edit details
-            </Button>
-          )}
-        </div>
-      </div>
-      {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @7xl:grid-cols-7">
-        {staffFacts(member, availability).map((f, i) => (
-          <Fact key={f.label} icon={f.icon} label={f.label} help={f.help} className={i === 0 ? 'col-span-2 @7xl:col-span-1' : undefined}>
-            {f.value}
-          </Fact>
-        ))}
-      </div>
-      {editing && <DetailsDialog member={member} onClose={() => setEditing(false)} />}
-    </Card>
   );
 }
 
@@ -478,6 +475,7 @@ function OverviewTab({
   canEdit,
   canPlan,
   onTab,
+  onDetails,
 }: {
   member: StaffMember;
   tabs: readonly StaffProfileTab[];
@@ -488,11 +486,12 @@ function OverviewTab({
   canEdit: boolean;
   canPlan: boolean;
   onTab: (t: StaffProfileTab) => void;
+  /** Opens All details (phones: the Details tab). */
+  onDetails: () => void;
 }) {
   const availability = availabilityRead.data;
   const timeOff = timeOffRead.data;
   const [openId, setOpenId] = useState<string | null>(null);
-  const phone = usePhone();
   const from = weekStart(new Date());
   const week = useCalendar('profile', from, addDays(from, 7), seesSessions, member.id);
   const sessions = week.data?.sessions ?? [];
@@ -505,8 +504,7 @@ function OverviewTab({
   const missing = settings.isPending ? [] : staffMissing(member, { today: todayIso(), whereTheyWork });
   const toFill = (key: StaffMissing) => {
     if (key === 'services' || key === 'hours') onTab(key === 'hours' ? 'availability' : 'services');
-    // Gender is in the header, which phones have on Details.
-    if (key === 'gender' && phone) onTab('details');
+    if (key === 'gender') onDetails();
     openFill(key);
   };
   // For the summary; each is also read by a card or tab of this profile.

@@ -7,19 +7,18 @@ The last breadcrumb is the person's name. Clicking it lists all staff with a sea
 
 One page per staff member at `/staff/:id`. Open it by **double-clicking a row** on the Staff page, or with **View profile** in the Staff side pane. It needs `staff.read`; the back arrow returns to the list. Navigation is in place, not a new tab.
 
-**Header** (always visible), laid out like the client profile's:
-- Initials and name (the **full name** when set), with the **job title**, "Clockify name: …" and the sessions and hours in the last 30 days on the line under it. The status note shows in italics below.
+**Top row** (always visible, `ProfileBar`), the same as on a [client profile](../clients/README.md#client-profile-clientsprofile):
+- Initials and name (the **full name** when set).
 - Active/Inactive badge; with `staff.edit` it opens a menu to change it. An hours badge when their availability schedules run out (see Availability).
-- Status badges: **Starts Dec 1** (joined date still ahead), **Last day Dec 17** (red; **Left Dec 17** once passed), **No new clients**, **Not bookable**.
-- Role badge, shown only to owners and admins (`users.manage`).
-- On the right: the services they offer, three at a time, and **Edit details** (`staff.edit`).
-- A row of facts under it:
-  - Locations: the ones with availability, primary first and tagged PRIMARY.
+- Status badges: **Starts Dec 1** (joined date still ahead), **Last day Dec 17** (red; **Left Dec 17** once passed), **No new clients**, **Not bookable**, and the status note in italics.
+- Job title, sessions and hours in the last 30 days, and where they work (the primary location, **+n** for more). A narrow window leaves the last two out.
+- **Edit details** (`staff.edit`) and **All details**, which has:
+  - "Clockify name" when it differs, and Locations: the ones with availability, primary first and tagged PRIMARY.
   - **[Gender](../gender-rule/README.md)**, saved as soon as it's picked (`staff.edit`).
   - **At the clinic**: years since they joined, and since when.
   - **Experience**: years since their career started, and since when. It keeps counting each year.
-  - App account.
-  - First session and last session.
+  - App account, and their role (only for `users.manage`).
+  - First and last session, the last 30 days, and the services they offer.
 - On phones the facts and Edit details are on a **Details** tab.
 
 **Edit details** sets the **full name**, the job title, the date they joined the clinic, and their career start. Career start can be entered either as a year (month optional) or as **years of experience**; the dialog shows the other one as you type (6 years → "Career started around Dec 2020"). Either way a year and month are stored, so experience goes up on its own.
@@ -62,7 +61,7 @@ A small button (`OpenStaffProfile` / `OpenClientProfile`, `apps/web/src/componen
   - **New schedule** asks for the name and dates. The start defaults to the day after the latest end, and "Start with the hours of …" copies the selected schedule's hours.
   - **Edit dates** and **Delete schedule** act on the selected one. Delete asks first.
   - With unsaved hours, switching schedules is disabled until you save or discard.
-- **Staff page and profile header badge** (active staff only):
+- **Staff page and profile badge** (active staff only):
   - "Hours end Dec 31": the schedules run out within 21 days (setting **Hours end soon**) with nothing after (back-to-back schedules count as one stretch).
   - "No hours after Nov 30": the last schedule has ended and none covers today.
   - "No hours until Jan 5": none covers today, but one starts later.
@@ -76,7 +75,7 @@ A small button (`OpenStaffProfile` / `OpenClientProfile`, `apps/web/src/componen
 - **Add location:** choose from the locations seen on Clockify sessions in the last year (the session location field), or "Any location". It then opens Monday's hours.
 - **Location is checked:** a session at a location their hours that day don't name (when the hours name one) is flagged "Works at Brampton then" in the booking list, the session form and the calendars' red outline. "Any location" hours match everywhere. Booking fills Location from where their hours put them, else the primary location.
 - **Primary location:** one per person, across schedules. The first named location given hours becomes primary. The primary must have hours in some schedule; deleting the last hours there clears it.
-- **Preferred location:** hours at "Any location" have a **Prefers** picker (or *No preference*). It is the same primary location, so it can then be any location seen on sessions in the last year. Booking fills it in; sessions elsewhere aren't flagged. The header shows "Any location, prefers Mississauga".
+- **Preferred location:** hours at "Any location" have a **Prefers** picker (or *No preference*). It is the same primary location, so it can then be any location seen on sessions in the last year. Booking fills it in; sessions elsewhere aren't flagged. All details shows "Any location, prefers Mississauga".
 - **States:**
   - Empty: "No availability set", with **Add hours** for editors. Saving then creates an ongoing schedule.
   - A schedule with no hours: "No hours in this schedule".

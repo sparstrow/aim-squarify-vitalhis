@@ -4,6 +4,17 @@ const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso));
 
+const shortDateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/** "Today, 9:00 AM", "Tomorrow, 9:00 AM", "Thu, Dec 31, 9:00 AM"; another year says so. */
+export function formatWhen(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const days = daysApart(now.toISOString(), iso);
+  const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : (Math.abs(days) > 180 ? dateFmt : shortDateFmt).format(d);
+  return `${day}, ${timeFmt.format(d)}`;
+}
+
 export const formatTime = (iso: string) => timeFmt.format(new Date(iso));
 
 /** Whole calendar days (local) between two instants: 1 when a session ends the next day. */

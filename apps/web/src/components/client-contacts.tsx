@@ -28,7 +28,7 @@ import { useCan } from '@/lib/session';
 
 /**
  * Parents and contacts of a client: who the clinic writes to (name, relationship, email, phone). Shown in the
- * client pane and, `compact`, in the profile's header beside the client's name (on phones, its Details tab). Seeing them needs clients.read; changing them, clients.edit.
+ * client pane and, `compact`, under All details on their profile (on phones, its Details tab); the first one is in the profile's top row too (`MainContact`). Seeing them needs clients.read; changing them, clients.edit.
  * The Clients search matches their names and emails.
  */
 
@@ -97,7 +97,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
                 )}
                 {c.phone && (
                   <div className={cn('flex items-center gap-1', !compact && 'mt-0.5')}>
-                    <a href={`tel:${c.phone.replace(/(x|ext).*$/i, '').replace(/[^+0-9]/g, '')}`} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
+                    <a href={telHref(c.phone)} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
                       {c.phone}
                     </a>
                     <Button variant="ghost" size="icon" className={cn('size-6 shrink-0 text-muted-foreground', compact && 'max-md:-my-1.5')} onClick={() => copy(c.phone!, 'phone number')} aria-label={`Copy ${c.name}’s phone number`} title="Copy phone number">
@@ -124,6 +124,49 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
       {editing && <ContactDialog clientId={clientId} clientName={clientName} editing={editing} onClose={() => setEditing(null)} />}
       {removing && <RemoveContactDialog clientId={clientId} contact={removing} onClose={() => setRemoving(null)} />}
     </section>
+  );
+}
+
+const telHref = (phone: string) => `tel:${phone.replace(/(x|ext).*$/i, '').replace(/[^+0-9]/g, '')}`;
+
+/** The first contact in the profile's top row, to call or write to; the rest are under All details (`onMore`). */
+export function MainContact({ clientId, onMore, short }: { clientId: string; onMore: () => void; /** Little room: the first name only. */ short?: boolean }) {
+  const list = useQuery({ queryKey: contactsKey(clientId), queryFn: () => api<ClientContactsResponse>(`/clients/${clientId}/contacts`) });
+  if (list.isError) return null;
+  if (!list.data) return <Skeleton className="h-4 w-32" />;
+  const [first, ...more] = list.data.contacts;
+  if (!first)
+    return (
+      <Button variant="link" size="sm" className="h-auto p-0 font-normal text-muted-foreground" onClick={onMore}>
+        No contacts yet
+      </Button>
+    );
+  return (
+    <>
+      <span className="min-w-0 truncate font-medium" title={[first.name, first.relationship].filter(Boolean).join(', ')}>
+        {short ? first.name.split(/\s+/)[0] : first.name}
+      </span>
+      {!short && first.relationship && <span className="text-muted-foreground">{first.relationship}</span>}
+      {first.phone && (
+        <Button asChild variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground">
+          <a href={telHref(first.phone)} aria-label={`Call ${first.name}`} title={`Call ${first.phone}`}>
+            <Phone className="size-3.5" aria-hidden="true" />
+          </a>
+        </Button>
+      )}
+      {first.email && (
+        <Button asChild variant="ghost" size="icon" className="-ml-1.5 size-7 shrink-0 text-muted-foreground">
+          <a href={`mailto:${first.email}`} aria-label={`Email ${first.name}`} title={`Email ${first.email}`}>
+            <Mail className="size-3.5" aria-hidden="true" />
+          </a>
+        </Button>
+      )}
+      {more.length > 0 && (
+        <Button variant="link" size="sm" className="h-auto p-0 font-normal" onClick={onMore} aria-label={`${more.length} more ${more.length === 1 ? 'contact' : 'contacts'}`} title={more.map((c) => c.name).join(', ')}>
+          +{more.length}
+        </Button>
+      )}
+    </>
   );
 }
 

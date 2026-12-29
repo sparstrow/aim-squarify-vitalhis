@@ -318,7 +318,7 @@ export function CalendarWithPane({ page, openId, onClose, onOpen, edit, children
     if (hidden > 0) scroller.scrollBy({ left: hidden + 8, behavior: 'smooth' });
   }, [editing]);
   // The form needs height for its fields, but a calendar page must not get longer than the screen.
-  const height = page ? 'md:min-h-64' : editing ? 'md:min-h-[34rem]' : 'md:min-h-104';
+  const height = page ? 'md:min-h-64' : editing ? 'md:min-h-[34rem]' : 'md:min-h-92';
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.
   return (

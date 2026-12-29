@@ -11,13 +11,17 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has one row on top and a row of tabs. The top row says who they are and, in chips, what is switched on for them; All details has the rest. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     needs: 'clients.read',
     steps: [
       {
-        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The card at the top has their status (click it to change it), parents and contacts, date of birth with their age, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
-        shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
+        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The top row has their status (click it to change it), age, next and last session, and their first contact, with buttons to call or email them. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab.',
+        shot: { src: 'profile-header.png', caption: 'The top row, and the tabs.' },
+      },
+      {
+        text: 'Click All details, on the right, for everything else: gender, date of birth, start date, last day, services, and all parents and contacts. The pencils change a date, and Add puts in another contact. Click anywhere else to close it.',
+        shot: { src: 'profile-all-details.png', caption: 'All details, open.' },
       },
       {
         text: 'Overview starts with the Summary: the profile in a few sentences. Click a line to open the tab it comes from. Under it, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
@@ -55,7 +59,8 @@ export const GUIDES: Guide[] = [
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
       { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
       { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
-      { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. Prev and Next are arrows beside the name. The tab bar stays at the top as you scroll.' },
+      { when: 'The window is narrow, or many flags are on', shows: 'The top row leaves out the last session, the contact or the age. They are always under All details.' },
+      { when: 'On a phone', shows: 'The top has the name, status and flags. Everything under All details is on a Details tab instead. Prev and Next are arrows beside the name. The tab bar stays at the top as you scroll.' },
     ],
   },
   {
@@ -117,7 +122,7 @@ export const GUIDES: Guide[] = [
         text: 'Open Clients. Parent name and Parent email sit beside each child. “+1” means there is one more parent: click the client to see them all.',
       },
       {
-        text: 'To add a parent, click the client. In the pane (or in the card at the top of their profile), find Parents and contacts and click Add.',
+        text: 'To add a parent, click the client. In the pane (or under All details on their profile), find Parents and contacts and click Add.',
         shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
       },
       {
@@ -125,7 +130,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'contacts-form.png', caption: 'Add a parent or contact: name, relationship, email and phone number.' },
       },
       {
-        text: 'They’re listed under Parents and contacts. Click an email to write to them or a phone number to call it, or use the copy button beside it.',
+        text: 'They’re listed under Parents and contacts, and the first one is in the top row of the profile too. Click an email to write to them or a phone number to call it, or use the copy button beside it.',
         shot: { src: 'contacts-list.png', caption: 'Two parents, each with an email and a phone number.' },
       },
       {
@@ -416,13 +421,13 @@ export const GUIDES: Guide[] = [
     area: 'Staff',
     title: 'Find your way around a staff profile',
     summary:
-      'A staff profile is laid out like a client’s: a short header and a row of tabs. The header says who they are, Overview what needs a look, and each of the other tabs holds one thing: their sessions, hours, services, clients, time off, chats and app access.',
+      'A staff profile is laid out like a client’s: one row on top and a row of tabs. The top row says who they are, Overview what needs a look, and each of the other tabs holds one thing: their sessions, hours, services, clients, time off, chats and app access.',
     who: 'Anyone who can read staff (some tabs need more access)',
     needs: 'staff.read',
     steps: [
       {
-        text: 'Open Staff and tap a card, or in List view double-click a row. The card at the top has their status (click it to change it), job title, any badge such as No new clients, and the services they offer. The row under it has their locations, gender, time at the clinic, experience, app account, and first and last session. Edit details changes their name, job title, dates and booking.',
-        shot: { src: 'staff-profile-header.png', caption: 'The card at the top, and the tabs.' },
+        text: 'Open Staff and tap a card, or in List view double-click a row. The top row has their status (click it to change it), any badge such as No new clients, job title, sessions in the last 30 days and where they work. All details has the rest: gender, time at the clinic, experience, app account, first and last session, and the services they offer. Edit details changes their name, job title, dates and booking.',
+        shot: { src: 'staff-profile-header.png', caption: 'The top row, and the tabs.' },
       },
       {
         text: 'To go to someone else, click their name in the bar at the top and search. Picking a person opens their profile here, on the tab you are on. The icon beside a name opens that profile in a new browser tab instead. On a phone, use the arrows button beside the name.',
@@ -446,7 +451,7 @@ export const GUIDES: Guide[] = [
       { when: 'You can’t use Team chat', shows: 'No Conversations tab.' },
       { when: 'You don’t manage accounts', shows: 'No Access tab.' },
       { when: 'Nothing is missing', shows: 'No Missing information card.' },
-      { when: 'On a phone', shows: 'A shorter top with the name, status and badges. The rest of the top card, with Gender and Edit details, is on a Details tab.' },
+      { when: 'On a phone', shows: 'A shorter top with the name, status and badges. What is under All details, and Edit details, are on a Details tab.' },
     ],
   },
   {
@@ -726,7 +731,7 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click the pencil beside Last day in the top card.',
+        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click All details, then the pencil beside Last day.',
         shot: { src: 'client-last-day-field.png', caption: 'The Last day field under Status.' },
       },
       {
@@ -762,8 +767,8 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile. Date of birth is in the top card, with their age today beside it. On a phone it’s on the Details tab, and it’s also in the pane on the Clients page.',
-        shot: { src: 'date-of-birth-card.png', caption: 'The date of birth and age in the top card.' },
+        text: 'Open the client’s profile. Their age today is in the top row. Click All details for the date of birth. On a phone it’s on the Details tab, and it’s also in the pane on the Clients page.',
+        shot: { src: 'date-of-birth-card.png', caption: 'The date of birth and age, under All details.' },
       },
       {
         text: 'Click the pencil beside it and pick the date. The pop-up shows the age it gives, so a wrong year is easy to spot. Click Save.',
@@ -791,7 +796,7 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile and click the pencil beside Start date in the top card (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
+        text: 'Open the client’s profile and click All details, then the pencil beside Start date (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
         shot: { src: 'client-start-date.png', caption: 'Setting a start date.' },
       },
       {
@@ -2153,8 +2158,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'gender-rule-setting.png', caption: 'The switch, the sessions to fix and the people still to fill in.' },
       },
       {
-        text: 'Set the gender on the client’s profile (at the top) or the staff profile (also at the top). For many clients at once, tick them in the Clients list and choose Edit, Gender.',
-        shot: { src: 'gender-rule-client.png', caption: 'Gender at the top of the client’s profile.' },
+        text: 'Set the gender on the client’s or therapist’s profile, under All details. For many clients at once, tick them in the Clients list and choose Edit, Gender.',
+        shot: { src: 'gender-rule-client.png', caption: 'Gender, under All details on the client’s profile.' },
       },
       {
         text: 'If the change affects sessions ahead, a pop-up lists them first: booked ones (with those starting soon called out), drafts and recurring sessions. Keep the booked ones and change the therapists one by one, or delete them from Clockify. Nothing changes until you press Save.',
