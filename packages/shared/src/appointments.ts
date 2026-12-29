@@ -374,8 +374,8 @@ export const editOptionsSchema = z.object({
 });
 export type EditOptions = z.infer<typeof editOptionsSchema>;
 export const serviceOptionsSchema = z.object({
-  /** `usualLocation`: where this client has the service (locations per service), when set. */
-  services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.optional() })),
+  /** `usualLocation`: where this client has the service; null = no fixed location, left out = no answer yet. */
+  services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.nullable().optional() })),
   /**
    * Ids (from `services`) of the services the client takes on their profile. Null when the client has
    * none recorded (or isn't in our records), so the picker doesn't narrow by client.

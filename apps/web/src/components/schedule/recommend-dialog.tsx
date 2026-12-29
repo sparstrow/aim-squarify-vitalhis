@@ -48,6 +48,7 @@ const REASON_TEXT: Record<UnsolvedReason, string> = {
   nobody_free: 'No therapist who fits is free in the times the client can come.',
   only_them: 'Only certain therapists may see this client, and none of them is free.',
   time_off_pending: 'The time off isn’t approved yet. Decide it first, on Time off.',
+  other_location: 'It isn’t where the client usually has this service. The place isn’t changed by itself: move the session, or change the service’s location on the client.',
   grouping: 'The time itself works, so it isn’t changed for siblings or therapy days alone. Review it and fix it by hand if needed.',
   two_at_once: 'The client has two therapists at once, and neither is an assistant or supervision. Check if that’s on purpose.',
   recurring_first: 'This is an agreed recurring session, so it stays. The other session has to move, and there’s no place for it.',

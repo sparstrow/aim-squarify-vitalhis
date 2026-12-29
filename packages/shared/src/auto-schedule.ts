@@ -76,6 +76,8 @@ export const UNSOLVED_REASONS = [
   'grouping',
   /** The client has two therapists at once, and neither is an assistant or supervision. */
   'two_at_once',
+  /** It isn't where the client usually has the service: a person decides whether to move it or change the service's location. */
+  'other_location',
   /** It's as agreed in its recurring session: what is in its way has to move. */
   'recurring_first',
   /** The client is away, but said so too late to cancel it for them without asking. */

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, clientServiceStaffInputSchema, isAssistantService } from '@vitalhis/shared';
+import { can, clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, clientServiceStaffInputSchema, isAssistantService, serviceLocationPreviewInputSchema } from '@vitalhis/shared';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -9,6 +9,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { findClient, loadSchedule } from '../lib/agreed-schedule.ts';
+import { moveToServiceLocation, previewServiceLocation } from '../lib/service-locations.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
 
@@ -33,7 +34,8 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       | 'client.assistant_services_updated'
       | 'client.preferred_assistant_added'
       | 'client.preferred_assistant_removed'
-      | 'client.service_locations_updated',
+      | 'client.service_locations_updated'
+      | 'client.service_locations_checked',
     clientId: string,
     metadata: Record<string, unknown>,
   ) => writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
@@ -242,8 +244,8 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     return withTransaction(db, async (tx) => {
       const rules = await loadNameRules(tx);
       const client = await findClient(tx, config, id, true);
-      const { rows: taken } = await tx.query<{ id: string; name: string; location_id: string | null }>(
-        `SELECT sv.id, sv.name, cs.location_id
+      const { rows: taken } = await tx.query<{ id: string; name: string; location_id: string | null; no_fixed_location: boolean }>(
+        `SELECT sv.id, sv.name, cs.location_id, cs.no_fixed_location
            FROM client_services cs
            JOIN services sv ON sv.id = cs.service_id
           WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND sv.kind = 'client'`,
@@ -258,20 +260,46 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
         }
       }
       const wanted = [...new Set(input.locations.flatMap((l) => (l.locationId ? [l.locationId] : [])))];
+      const places = new Map<string, string>();
       if (wanted.length) {
-        const { rowCount } = await tx.query(`SELECT 1 FROM locations WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [wanted]);
-        if (rowCount !== wanted.length) throw new HttpError(404, 'not_found', 'This location no longer exists. Reload the page.');
+        const { rows } = await tx.query<{ id: string; value: string }>(`SELECT id, clockify_value AS value FROM locations WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [wanted]);
+        for (const l of rows) places.set(l.id, l.value);
+        if (places.size !== wanted.length) throw new HttpError(404, 'not_found', 'This location no longer exists. Reload the page.');
       }
-      const changed = input.locations.filter((l) => services.get(l.serviceId)!.location_id !== l.locationId);
+      const changed = input.locations.filter((l) => {
+        const was = services.get(l.serviceId)!;
+        return was.location_id !== l.locationId || was.no_fixed_location !== (l.locationId === null);
+      });
       for (const l of changed) {
-        await tx.query(`UPDATE client_services SET location_id = $3 WHERE client_id = $1 AND service_id = $2`, [id, l.serviceId, l.locationId]);
+        await tx.query(`UPDATE client_services SET location_id = $3::uuid, no_fixed_location = $3::uuid IS NULL WHERE client_id = $1 AND service_id = $2`, [id, l.serviceId, l.locationId]);
       }
-      const flag = await tx.query(`UPDATE clients SET per_service_locations = $2 WHERE id = $1 AND per_service_locations <> $2`, [id, input.enabled]);
-      if (changed.length || flag.rowCount) {
-        await audit(req, tx, 'client.service_locations_updated', id, { enabled: input.enabled, serviceIds: changed.map((l) => l.serviceId) });
+      // Looked up again now: a session added since the pop-up was opened moves too.
+      const moved = { standing: 0, drafts: 0 };
+      for (const l of input.move ? input.locations : []) {
+        if (!l.locationId) continue;
+        const n = await moveToServiceLocation(tx, config.timeZone, id, l.serviceId, places.get(l.locationId)!, req.auth!.user.id);
+        moved.standing += n.standing;
+        moved.drafts += n.drafts;
+      }
+      if (changed.length || moved.standing || moved.drafts) {
+        await audit(req, tx, 'client.service_locations_updated', id, { serviceIds: changed.map((l) => l.serviceId), ...(input.move ? { standingMoved: moved.standing, draftsMoved: moved.drafts } : {}) });
       }
       return loadSchedule(tx, config, client);
     });
+  });
+
+  /** Before saving a service's location: the sessions still to come that are somewhere else. Counts, and the booked ones' ids for who may move them. */
+  app.post('/api/clients/:id/service-locations/preview', { preHandler: plan }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { serviceId, locationId } = serviceLocationPreviewInputSchema.parse(req.body);
+    await findClient(db, config, id);
+    const { rowCount: takes } = await db.query(`SELECT 1 FROM client_services WHERE client_id = $1 AND service_id = $2 AND deleted_at IS NULL`, [id, serviceId]);
+    if (!takes) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
+    const { rows } = await db.query<{ value: string }>(`SELECT clockify_value AS value FROM locations WHERE id = $1 AND deleted_at IS NULL`, [locationId]);
+    if (!rows[0]) throw new HttpError(404, 'not_found', 'This location no longer exists. Reload the page.');
+    const plans = await previewServiceLocation(db, config.timeZone, id, serviceId, rows[0].value, can(req.auth!.user.permissions, 'appointments.edit') && !!config.clockify.locationFieldId);
+    await audit(req, db, 'client.service_locations_checked', id, { serviceId, standing: plans.standing, drafts: plans.drafts, booked: plans.booked });
+    return plans;
   });
 
   /** A therapist assistant the family prefers: active, in the client's workspace, not on their avoid list. */

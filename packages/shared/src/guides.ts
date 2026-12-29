@@ -91,7 +91,7 @@ export const GUIDES: Guide[] = [
       { when: 'A weekly goal, recurring session or availability has ended', shows: 'It counts as missing again. One that starts later counts as filled in.' },
       { when: 'A parent is saved without an email', shows: 'Parent email is missing. Clicking it opens that parent to add the address.' },
       { when: 'The client has no services', shows: 'Weekly goal and Recurring sessions say “Add a service first.”' },
-      { when: 'Different locations per service is on and one has no location', shows: 'Service location is missing.' },
+      { when: 'A service they take at the clinic has no location', shows: 'Service location is missing. Clicking it opens that service to pick one, or No fixed location.' },
       { when: 'A service they take has no therapist picked', shows: '“Therapist for a service” is missing. Clicking it opens that service to pick one. The Summary names each service.' },
       { when: 'A recurring session has no location or no room', shows: '“Recurring session location” or “Recurring session room” is missing. Clicking it opens that session. Its card says “No location yet” or “No room yet”, and the Summary says how many.' },
       { when: 'The session is in-home, online, in the community or at school, or its location has no rooms', shows: 'No room is asked for. Sessions away from the clinic aren’t asked for a location either.' },
@@ -299,27 +299,38 @@ export const GUIDES: Guide[] = [
   {
     id: 'service-locations',
     area: 'Clients',
-    title: 'Set a different location for each service',
+    title: 'Set where a client has each service',
     summary:
-      'For a client who has some services at one clinic and some at another. Booking then fills in the right location for the service and warns you if you pick a different one.',
+      'Each service a client takes has a location. It’s the one place a session’s location comes from: every form fills it in, and warns you if you pick a different one.',
     who: 'Owners, admins and schedulers',
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, switch on Different locations per service. A pop-up asks where they have each one: pick a location, or No fixed location for in-home and online. Click Switch on. To change one later, click the pencil on the service.',
-        shot: { src: 'locations-client.png', caption: 'Every service needs an answer before it switches on.' },
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, each row shows its location. No location yet with a Use button means their recurring sessions are all at that clinic: click it to check and save it.',
+        shot: { src: 'locations-client.png', caption: 'A service with no location yet, and the suggestion.' },
       },
       {
-        text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New recurring sessions fill it in the same way.',
+        text: 'To pick or change one, click the pencil on the service. Choose a location, or No fixed location for in-home and online, and save.',
+      },
+      {
+        text: 'If sessions are still planned somewhere else, they’re listed first: recurring sessions, drafts and booked ones. Choose Move them, or Keep them where they are.',
+        shot: { src: 'locations-move.png', caption: 'Changing the clinic asks what to do with the sessions already planned.' },
+      },
+      {
+        text: 'Book as usual. Once the client and service are picked, the location is filled in. The list shows the client’s location first, then Other locations. If you pick another, a warning names the usual clinic; you can still save.',
         shot: { src: 'locations-booking.png', caption: 'A different location picked, with the warning.' },
       },
     ],
     situations: [
-      { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
-      { when: 'The switch is on and you add a service', shows: 'The pop-up asks for its location too. Add service stays off until you pick one, or No fixed location.' },
-      { when: 'A recurring session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
+      { when: 'The client takes only one service', shows: 'New session picks it for you, and fills in its location.' },
+      { when: 'The service has no location yet', shows: 'The location follows the therapist’s hours at that time. Service location is in the client’s missing information.' },
+      { when: 'The service has No fixed location', shows: 'The location stays blank.' },
+      { when: 'You picked the location yourself', shows: 'It stays, unless you change the client or service.' },
+      { when: 'You open a session that already exists', shows: 'It keeps its own location. It’s filled in again only if you change its client or service.' },
+      { when: 'You move the sessions to another clinic', shows: 'Their rooms are cleared, so pick new ones. Sessions whose therapist works elsewhere then get a warning.' },
+      { when: 'A session is somewhere else', shows: 'It is marked to check, naming the usual clinic: recurring, draft and booked ones still to come.' },
       { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
-      { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },
+      { when: 'You want to change the price', shows: 'A location here doesn’t change the client’s rates.' },
     ],
   },
   {

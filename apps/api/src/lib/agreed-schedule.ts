@@ -35,7 +35,7 @@ import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadAgreedMissing } from './client-missing.ts';
-import { loadServiceLocations } from './service-locations.ts';
+import { loadServiceLocations, loadUsualLocations } from './service-locations.ts';
 import { loadServiceHolds, serviceOffAhead } from './service-hold.ts';
 import { loadOffers, serviceDatesSql } from './staff-offers.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
@@ -232,17 +232,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     [clientIds],
   );
   const needsAssistant = new Set(flagged.rows.map((r) => `${r.client_id}|${r.service_id}`));
-  // Where each client usually has a service (only clients with locations per service on).
-  const places = await q.query<{ client_id: string; service_id: string; name: string; value: string }>(
-    `SELECT cs.client_id, cs.service_id, l.name, l.clockify_value AS value
-       FROM clients c
-       JOIN client_services cs ON cs.client_id = c.id AND cs.deleted_at IS NULL
-       JOIN services s ON s.id = cs.service_id AND s.kind = 'client'
-       JOIN locations l ON l.id = cs.location_id AND l.deleted_at IS NULL
-      WHERE c.id = ANY($1::uuid[]) AND c.per_service_locations`,
-    [clientIds],
-  );
-  const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
+  const usual = await loadUsualLocations(q, clientIds);
   // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
   const settings = await loadClinicSettings(q);
   const travelGap = settings.travelGapMinutes;
@@ -352,7 +342,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         );
         if (!covered) warnings.push({ kind: 'needs_assistant' });
       }
-      const home = isAssistantService(r.service_name, rules) ? undefined : usual.get(`${r.client_id}|${r.service_id}`);
+      const home = usual.get(`${r.client_id}|${r.service_id}`);
       if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
       if (off) {
@@ -405,7 +395,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   );
   const assistantServiceIds = assistantServices.rows.map((r) => r.service_id);
   const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);
-  const serviceLocations = await loadServiceLocations(q, client.id);
+  const serviceLocations = await loadServiceLocations(q, client.id, clinicToday(config.timeZone));
   const standing = await loadStanding(q, config, [client]);
   const staff = await q.query<{
     id: string;

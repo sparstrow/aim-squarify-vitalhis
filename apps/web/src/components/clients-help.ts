@@ -119,7 +119,7 @@ export const CLIENTS_HELP = {
   },
   servicesTaken: {
     title: 'Services',
-    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them. With schedule access each row also shows its location (when different locations per service is on), its therapists and whether it needs a therapist assistant. Click the pencil to change them.',
+    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them. With schedule access each row also shows its location (which fills in their sessions), its therapists and whether it needs a therapist assistant. Click the pencil to change them.',
     note: 'Internal services (admin and similar staff time) aren’t offered. Kept in VitalHIS only; Clockify isn’t changed.',
   },
   serviceSymbols: {

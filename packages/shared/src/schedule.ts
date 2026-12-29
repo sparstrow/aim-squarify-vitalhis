@@ -2,7 +2,7 @@ import type { ClinicSettings } from './clinic-settings.ts';
 import { z } from 'zod';
 import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
-import { agreedServiceLocationsSchema } from './service-locations.ts';
+import { agreedServiceLocationsSchema, otherLocationWarningSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
@@ -346,8 +346,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
   z.object({ kind: z.literal('needs_assistant') }),
-  /** Not where the client usually has this service (locations per service); `location` is its name. */
-  z.object({ kind: z.literal('other_location'), location: z.string() }),
+  otherLocationWarningSchema,
   clientAwayWarningSchema,
   serviceHeldWarningSchema,
   serviceEndedWarningSchema,
@@ -419,6 +418,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 export const agreedMissingSchema = z.object({
   /** Services they take with no therapist picked. */
   therapistServiceIds: z.array(z.string().uuid()),
+  /** Services they take with no answer to where they have it. */
+  locationServiceIds: z.array(z.string().uuid()),
   /** Recurring sessions with no location, and with no room. */
   locationStandingIds: z.array(z.string().uuid()),
   roomStandingIds: z.array(z.string().uuid()),
@@ -433,7 +434,7 @@ export const agreedScheduleSchema = z.object({
   clientStartDate: z.string().nullable(),
   /** Therapist assistant: which services need one, and who the family prefers. */
   assistant: agreedAssistantSchema,
-  /** Where the client has each service, when they differ. */
+  /** Where the client has each service. */
   serviceLocations: agreedServiceLocationsSchema,
   clientId: z.string().uuid(),
   /** The client's Clockify project (for the room picker's checks). */
@@ -615,6 +616,7 @@ export const draftWarningSchema = z.union([
   clientExcludedWarningSchema,
   genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
+  otherLocationWarningSchema,
   z.object({ kind: z.literal('dyad') }),
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),

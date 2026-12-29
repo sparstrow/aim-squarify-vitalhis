@@ -770,7 +770,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           client: [
             'A client added in Clockify appears with the status **New**.',
             'Add their **Date of birth**, parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
-            '**Agreed schedule**: pick a therapist for each service and set the weekly goals.',
+            '**Agreed schedule**: pick a location and a therapist for each service, and set the weekly goals.',
             '**Availability**: add when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
           ],
@@ -783,7 +783,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Set **Status** to **Active**.',
             ],
             schedule: [
-              'On **Weekly recurring sessions**, click **New recurring session** and add each weekly session, with its location and room.',
+              'On **Weekly recurring sessions**, click **New recurring session** and add each weekly session. The location is filled in from the service; pick the room.',
             ],
             app: 'The weekly job books the coming weeks, never before the start date.',
           },
@@ -816,7 +816,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         label: 'Regular session changes',
         title: 'A regular session changes',
         who: 'Scheduling team, admins and owners. Make the change on the first session it affects, then answer the question.',
-        guides: ['standing-sessions', 'edit-made-sessions'],
+        guides: ['standing-sessions', 'edit-made-sessions', 'service-locations'],
         first: {
           title: 'First, make the change once',
           schedule: [
@@ -852,6 +852,19 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Choose **This and following events**.',
             ],
             app: 'The recurring session changes from that date, so later weeks follow.',
+          },
+          {
+            when: 'The whole service moves to another clinic',
+            therapist: [
+              'Check that they work at the new clinic at those times.',
+            ],
+            client: [
+              '**Agreed schedule**: change the **Location** on the service. When sessions are listed, choose to move them.',
+            ],
+            schedule: [
+              'Pick a new room on each session that moved.',
+            ],
+            app: 'New sessions of that service are filled in with the new clinic. Sessions left at the old one are flagged.',
           },
           {
             when: 'It’s stopping',

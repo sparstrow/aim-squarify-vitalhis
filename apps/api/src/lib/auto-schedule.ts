@@ -26,6 +26,7 @@ import {
   type RecommendStrategy,
   type Unsolved,
   type UnsolvedReason,
+  type UsualLocation,
   type WorkSetting,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -41,6 +42,7 @@ import { draftToCheckRow, loadAgreedRows, loadDraftRows, type AgreedRow, type Dr
 import { fromMin, sessionLengths, windowsOn } from './schedule-proposals.ts';
 import { isoWeekday, toMin } from './slot-finder.ts';
 import { loadOffers } from './staff-offers.ts';
+import { loadUsualLocations } from './service-locations.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 
@@ -64,8 +66,8 @@ const SHORTEST = 30;
 const LEFT_TO_PEOPLE = new Set(['tell_family', 'coverage_again', 'time_off_undecided', 'not_time_off']);
 /** The time itself works; only its place among the family's other sessions doesn't. */
 const GROUPING = new Set(['sibling_apart', 'not_stacked', 'split_days']);
-/** Left as it is, and listed: only the family's other sessions are in the way, or the client has two therapists at once. */
-const MAYBE_FINE = new Set([...GROUPING, 'client_booked']);
+/** Left as it is, and listed: only the family's other sessions are in the way, the client has two therapists at once, or it's not their usual location. */
+const MAYBE_FINE = new Set([...GROUPING, 'client_booked', 'other_location']);
 /** The session can't happen at all: it's left out rather than moved. */
 const CANT_HAPPEN = new Set(['service_held', 'service_ended', 'client_left', 'client_on_hold']);
 
@@ -163,7 +165,7 @@ interface World {
   dropped: Set<string>;
   /** Clients away on a day of this week: a shorter week is expected. */
   awayThisWeek: Set<string>;
-  serviceLocation: Map<string, string>;
+  serviceLocation: Map<string, UsualLocation>;
   /** Minutes in Clockify this week, by therapist. */
   booked: Map<string, number>;
   groupAccounts: Set<string>;
@@ -267,12 +269,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     `SELECT DISTINCT client_id AS id FROM client_time_off WHERE deleted_at IS NULL AND starts_on <= $2::date AND ends_on >= $1::date AND client_id = ANY($3::uuid[])`,
     [weekStart, weekEnd, clientIds],
   );
-  const { rows: places } = await q.query<{ k: string; location: string }>(
-    `SELECT cs.client_id || '|' || cs.service_id AS k, l.clockify_value AS location
-       FROM client_services cs JOIN clients c ON c.id = cs.client_id AND c.per_service_locations JOIN locations l ON l.id = cs.location_id AND l.deleted_at IS NULL
-      WHERE cs.deleted_at IS NULL AND cs.client_id = ANY($1::uuid[])`,
-    [clientIds],
-  );
+  const places = await loadUsualLocations(q, clientIds);
   const windows = new Map<string, Awaited<ReturnType<typeof loadClientAvailability>>>();
   for (const w of await loadClientAvailability(q, clientIds)) windows.set(w.clientId, [...(windows.get(w.clientId) ?? []), w]);
 
@@ -323,7 +320,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     ],
     dropped: new Set([...dropped.map((d) => d.k), ...entries.flatMap((e) => (e.client_id && e.cancelled ? [`${e.client_id}|${e.date}|${fromMin(e.from)}`] : []))]),
     awayThisWeek: new Set(away.map((a) => a.id)),
-    serviceLocation: new Map(places.map((p) => [p.k, p.location])),
+    serviceLocation: places,
     booked,
     groupAccounts: new Set(settings.groupStaffIds),
     locations: await loadLocations(q),
@@ -698,7 +695,7 @@ class Plan {
     return times.length || paired || w.joins(s.serviceName) ? 'nobody_free' : 'no_client_times';
   }
   private asItIs(why: readonly DraftWarning[]): UnsolvedReason {
-    return why.some((x) => x.kind === 'client_booked') ? 'two_at_once' : 'grouping';
+    return why.some((x) => x.kind === 'client_booked') ? 'two_at_once' : why.some((x) => x.kind === 'other_location') ? 'other_location' : 'grouping';
   }
   private warningsOf(next: Session) {
     return this.w.check(next, [...this.sessions.filter((s) => s.id !== next.id), next], !this.asAgreed(next));
@@ -733,7 +730,7 @@ class Plan {
       ...this.sessions.filter((s) => s.clientId === c.id && s.serviceId === goal.serviceId).map((s) => ({ ...spanOf(s), location: s.location })),
       ...w.other.filter((o) => o.clientId === c.id && serviceKey(o.service) === serviceKey(goal.serviceName)),
     ];
-    const location = w.serviceLocation.get(`${c.id}|${goal.serviceId}`) ?? usual.find((u) => u.location)?.location ?? null;
+    const location = w.serviceLocation.get(`${c.id}|${goal.serviceId}`)?.value ?? usual.find((u) => u.location)?.location ?? null;
     let left = missing.length;
     for (const minutes of missing) {
       const blank: Session = {

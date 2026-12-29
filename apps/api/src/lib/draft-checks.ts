@@ -1,7 +1,8 @@
-import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, draftNotPublished, goTogether, groupingText, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, draftNotPublished, goTogether, groupingText, isAssistantService, isOtherLocation, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
+import { loadUsualLocations } from './service-locations.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { loadDyads } from './dyad.ts';
 import { groupSession, groupedIds, groupingOf, loadGrouping } from './client-grouping.ts';
@@ -272,6 +273,7 @@ export async function prepareDraftChecks(
   /** On the schedule, but nobody comes. */
   const wontHappen = (d: DraftToCheck) => !!holidayFor(d) || !!awayFor(d);
   const holds = await loadServiceHolds(q, clients);
+  const usual = await loadUsualLocations(q, clientIds);
   const notReceiving = await loadClientsNotReceiving(q, clientIds);
   const now = new Date();
   const offers = await loadOffers(q, staffIds);
@@ -381,6 +383,9 @@ export async function prepareDraftChecks(
     const closed = closedAt(closedDays, span, d.location);
     if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
     if (settings.checkClientAvailability && clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
+
+    const home = d.serviceId ? usual.get(`${d.clientId}|${d.serviceId}`) : undefined;
+    if (home && isOtherLocation(d.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
 
     const wrongSetting = settingMismatch(sessionSetting(d.serviceName, [], rules), d.workSettings);
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });

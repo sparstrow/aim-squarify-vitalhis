@@ -47,6 +47,7 @@ import {
   staffWeekHoursUpdateSchema,
   standingMinutesInWeek,
   isHolidayStatus,
+  isOtherLocation,
   startsWithAny,
   timeOffInputSchema,
   travelGapText,
@@ -90,6 +91,9 @@ import {
   type UpcomingWarnings,
   SLOT_FINDER_MAX_WEEKS,
   type TherapistPickResult,
+  usualLocationText,
+  type ServiceLocationPlans,
+  type UsualLocation,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -356,6 +360,9 @@ const servicesOf = (ctx: ToolContext, workspaceId: string, projectId: string, st
     'GET',
     `/api/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId)}&clientId=${encodeURIComponent(projectId)}${staffId ? `&staffId=${staffId}` : ''}`,
   );
+
+/** A session that isn't where the client usually has the service. */
+const placeReasons = (location: string | null | undefined, usual: UsualLocation | null | undefined) => (usual && isOtherLocation(location, usual.value) ? [usualLocationText(usual.name)] : []);
 
 async function settingOf(ctx: ToolContext, workspaceId: string, service: string | null, tagIds: string[]) {
   const [rules, options] = await Promise.all([loadNameRules(ctx.db), tagIds.length ? optionsOf(ctx, workspaceId) : null]);
@@ -673,7 +680,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'get_booking_options',
     title: 'Services, tags and statuses',
-    description: 'The services (serviceId), tags (tagId), session statuses and session types that can be picked for a client. Call it before booking a session or changing a service, tag, status or type.',
+    description: 'The services (serviceId), tags (tagId), session statuses and session types that can be picked for a client. usualLocation is where the client has the service (null = no fixed location, left out = not filled in yet). Call it before booking a session or changing a service, tag, status or type.',
     needs: ['clients.read', 'appointments.read'],
     readOnly: true,
     input: z.object({ clientId: id }),
@@ -681,7 +688,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const { workspaceId, projectId } = await projectOf(ctx, clientId);
       const [o, s] = await Promise.all([optionsOf(ctx, workspaceId), servicesOf(ctx, workspaceId, projectId)]);
       return {
-        services: s.services.map((x) => ({ serviceId: x.id, name: x.name, clientTakesIt: s.clientTakes ? s.clientTakes.includes(x.id) : null })),
+        services: s.services.map((x) => ({ serviceId: x.id, name: x.name, clientTakesIt: s.clientTakes ? s.clientTakes.includes(x.id) : null, ...(x.usualLocation === undefined ? {} : { usualLocation: x.usualLocation?.value ?? null }) })),
         tags: o.tags.map((t) => ({ tagId: t.id, name: t.name })),
         statuses: o.statuses,
         defaultStatus: o.defaultStatus,
@@ -756,7 +763,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       staffId: id,
       serviceId: optionId.describe('From get_booking_options'),
       sessions: z.array(z.object({ date: day, start: clock, end: clock })).min(1).max(MAX_SESSIONS_PER_BOOKING),
-      location: place.optional(),
+      location: place.optional().describe('Leave out for the service’s usualLocation in get_booking_options'),
       room: place.optional(),
       tagIds: z.array(optionId).max(20).optional(),
       billable: z.boolean().optional().describe('Leave out for billable. Needs access to billable.'),
@@ -769,13 +776,15 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const { workspaceId, projectId } = await projectOf(ctx, a.clientId);
       const tagIds = a.tagIds ?? [];
       const { services } = await servicesOf(ctx, workspaceId, projectId, a.staffId);
-      const service = services.find((s) => s.id === a.serviceId)?.name;
+      const picked = services.find((s) => s.id === a.serviceId);
+      const service = picked?.name;
       if (!service) throw new ToolError('Pick a service for this client from get_booking_options.');
       const setting = await settingOf(ctx, workspaceId, service, tagIds);
       const sessions = await Promise.all(a.sessions.map((s) => times(ctx, s.date, s.start, s.end)));
+      const location = a.location ?? picked!.usualLocation?.value ?? null;
       const check = await call<AvailabilityCheckMany>(ctx, 'POST', '/api/staff-availability/check-many', {
         staffId: a.staffId,
-        location: a.location ?? null,
+        location,
         projectId,
         setting,
         service,
@@ -785,6 +794,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ...pairReasons(check),
         ...(check.bookingNote === 'not_bookable' ? ['The therapist doesn’t take sessions'] : []),
         ...(check.bookingNote === 'new_client' ? ['The therapist takes no new clients'] : []),
+        ...(asHoliday ? [] : placeReasons(location, picked!.usualLocation)),
         // A holiday on a closed day: nobody comes, so nothing else about the time matters.
         ...check.results.flatMap((r, i) => (asHoliday && r.closed ? [] : timeReasons(r)).map((w) => `${a.sessions[i]!.date} ${a.sessions[i]!.start}: ${w}`)),
       ];
@@ -800,7 +810,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         projectId,
         taskId: a.serviceId,
         tagIds,
-        location: a.location ?? null,
+        location,
         room: a.room ?? null,
         ...(a.billable === undefined ? {} : { billable: a.billable }),
         ...(a.status === undefined ? {} : { status: a.status }),
@@ -811,6 +821,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         saved: r.created > 0,
         ...(r.created ? despite(warnings) : {}),
         created: r.created,
+        ...(!a.location && location ? { location } : {}),
         skipped: r.skipped,
         failed: r.failed,
         sessions: r.results.map((x, i) => ({ ...a.sessions[i]!, result: x.status, ...(x.id ? { sessionId: x.id } : {}), ...(x.message ? { why: x.message } : {}) })),
@@ -858,10 +869,13 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const moves = ['date', 'start', 'end', 'serviceId', 'location'].some((k) => changes[k as keyof typeof changes] !== undefined);
       if (moves) {
         let service = now.serviceName;
-        if (a.serviceId) {
+        let usual: UsualLocation | null | undefined;
+        if (a.serviceId || a.location !== undefined) {
           const { services } = await servicesOf(ctx, now.workspaceId, now.projectId);
-          service = services.find((s) => s.id === a.serviceId)?.name ?? null;
-          if (!service) throw new ToolError('Pick a service for this client from get_booking_options.');
+          const picked = services.find((s) => s.id === taskId);
+          usual = picked?.usualLocation;
+          if (a.serviceId) service = picked?.name ?? null;
+          if (a.serviceId && !service) throw new ToolError('Pick a service for this client from get_booking_options.');
         }
         const check = await call<AvailabilityCheck>(ctx, 'POST', '/api/staff-availability/check', {
           appointmentId: sessionId,
@@ -871,7 +885,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           projectId: now.projectId,
           service,
         });
-        warnings = [...pairReasons(check), ...timeReasons(check), ...(check.notice ? [NOTICE_TEXT] : [])];
+        warnings = [...pairReasons(check), ...timeReasons(check), ...placeReasons(location, usual), ...(check.notice ? [NOTICE_TEXT] : [])];
         const ask = askFirst('change_session', a, warnings);
         if (ask) return ask;
       }
@@ -1189,16 +1203,22 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       'Adds a session that repeats every week to a client’s agreed schedule. The clinic’s automatic job can then book it week after week. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code.',
     needs: PLAN,
     readOnly: false,
-    input: z.object({ clientId: id, ...standingInput, location: standingInput.location.optional(), room: standingInput.room.optional(), endsOn: standingInput.endsOn.optional(), saveAnyway }),
+    input: z.object({ clientId: id, ...standingInput, location: standingInput.location.optional().describe('Leave out for where the client has the service (serviceLocations in client_schedule)'), room: standingInput.room.optional(), endsOn: standingInput.endsOn.optional(), saveAnyway }),
     run: async (ctx, a) => {
       const { clientId, saveAnyway: _code, ...s } = a;
       const url = `/api/clients/${clientId}/standing-sessions`;
-      const body = { ...s, location: s.location ?? null, room: s.room ?? null, endsOn: s.endsOn ?? null };
+      let location = s.location;
+      if (location === undefined) {
+        const { services, options } = (await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`)).serviceLocations;
+        const at = services.find((x) => x.serviceId === s.serviceId)?.locationId;
+        location = options.find((o) => o.id === at)?.clockifyValue ?? null;
+      }
+      const body = { ...s, location, room: s.room ?? null, endsOn: s.endsOn ?? null };
       const { warnings } = await call<{ warnings: string[] }>(ctx, 'POST', `${url}?preview=true`, body);
       const ask = askFirst('add_standing_session', a, warnings);
       if (ask) return ask;
       await call(ctx, 'POST', `${url}${warnings.length ? '' : '?onlyIfClear=true'}`, body);
-      return { saved: true, ...despite(warnings) };
+      return { saved: true, ...despite(warnings), ...(s.location === undefined && location ? { location } : {}) };
     },
   }),
   tool({
@@ -1362,17 +1382,18 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_client_service',
     title: 'Change the services a client takes',
     description:
-      'One service at a time. add: they start taking it. pause: from a day (today if left out; sessions before it stay) until a day, or with no return date until someone resumes it. For a service with an open pause it changes that pause’s dates. resume: the first day back of the pause that’s open or ahead; the day the pause starts takes a pause off that never happened. Earlier pauses stay as history (get_client). end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. Show the person the change and get their yes first. If sessions are still planned that a pause, end or removal affects, nothing is saved.',
+      'One service at a time. add: they start taking it. pause: from a day (today if left out; sessions before it stay) until a day, or with no return date until someone resumes it. For a service with an open pause it changes that pause’s dates. resume: the first day back of the pause that’s open or ahead; the day the pause starts takes a pause off that never happened. Earlier pauses stay as history (get_client). end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. location: where they have it, which fills in the location of their sessions (send location, or null for in-home and online: no fixed location); do it after add. Show the person the change and get their yes first. If sessions are still planned that a pause, end, removal or new location affects, nothing is saved.',
     needs: ['clients.read', 'clients.edit', 'schedule.plan'],
     readOnly: false,
     input: z.object({
       clientId: id,
       serviceId: id.describe('From get_client, or service_list in view to add one (not the one from get_booking_options)'),
-      action: z.enum(['add', 'pause', 'resume', 'end', 'restart', 'remove']),
+      action: z.enum(['add', 'pause', 'resume', 'end', 'restart', 'remove', 'location']),
       from: day.optional().describe('pause: its first day. Left out: today, or the day the open pause already starts.'),
       date: day.optional().describe('pause: the day they expect to be back, left out when not known. resume: the first day back, today if left out. end: the last day.'),
+      location: place.nullable().optional().describe('location only. From list_locations; null = no fixed location'),
     }),
-    run: async (ctx, { clientId, serviceId, action, from, date }) => {
+    run: async (ctx, { clientId, serviceId, action, from, date, location }) => {
       const now = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
       const mine = now.services.find((s) => s.id === serviceId);
       const ids = now.services.map((s) => s.id);
@@ -1388,6 +1409,24 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       };
       const today = clinicToday(ctx.config.timeZone);
 
+      if (action === 'location') {
+        if (!mine) throw new ToolError('This client doesn’t take this service.');
+        if (location === undefined) throw new ToolError('Send the location, or null for no fixed location.');
+        const { options } = (await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`)).serviceLocations;
+        const at = location === null ? null : options.find((o) => !isOtherLocation(location, o.clockifyValue));
+        if (at === undefined) throw new ToolError('Pick a location from list_locations.');
+        if (at) {
+          const p = await call<ServiceLocationPlans>(ctx, 'POST', `/api/clients/${clientId}/service-locations/preview`, { serviceId, locationId: at.id });
+          const warnings = [
+            p.booked > 0 && `Booked sessions of this service somewhere else: ${p.booked}`,
+            p.drafts > 0 && `Draft sessions of this service somewhere else: ${p.drafts}`,
+            p.standing > 0 && `Recurring sessions of this service somewhere else: ${p.standing}`,
+          ].filter((x): x is string => !!x);
+          if (warnings.length) return heldBack(warnings);
+        }
+        await call(ctx, 'PUT', `/api/clients/${clientId}/service-locations`, { locations: [{ serviceId, locationId: at?.id ?? null }] });
+        return { saved: true, serviceId, location: at?.clockifyValue ?? null };
+      }
       if (action === 'add') {
         if (mine) throw new ToolError(mine.endedOn ? 'They took this service before and it ended. Use restart.' : 'They already take this service.');
         const { services } = await call<ServicesResponse>(ctx, 'GET', '/api/services');
