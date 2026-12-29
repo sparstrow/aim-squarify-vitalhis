@@ -15,6 +15,11 @@ export const SCHEDULE_HELP = {
     title: 'Recurring sessions',
     body: 'The weekly sessions this therapist is normally booked for. Calendar is their usual week, one column per weekday with no dates, where a red outline is something to check. List shows the same ones day by day, with what to check written out.',
   },
+  clientRecurring: {
+    title: 'Weekly recurring sessions',
+    body: 'The regular weekly sessions that deliver the goal: day, time, therapist, length and place. Calendar is their usual week, one column per weekday with no dates, where a red outline is something to check. List shows the same ones with what to check written out, and the past ones.',
+    note: 'Each one is checked on its next date against the therapist’s hours, location, last day, booking status and other recurring sessions. Problems are warnings; they never stop a save.',
+  },
   therapistByService: {
     title: 'Therapist',
     body: 'Once a service is picked, only the therapists who offer it are listed (their Services offered on the Staff page). To pick someone else, such as a cover therapist, press Show all therapists at the bottom of the list.',
@@ -130,7 +135,7 @@ export const SCHEDULE_HELP = {
   },
   serviceWeek: {
     title: 'Each week',
-    body: 'What the recurring sessions below give of this service in the current week. Together, the services of a discipline make up its weekly goal: to change the split, change the recurring sessions.',
+    body: 'What the recurring sessions give of this service in the current week. Together, the services of a discipline make up its weekly goal: to change the split, change the recurring sessions.',
   },
   supervisionHours: {
     title: 'Supervision this month',

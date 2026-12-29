@@ -430,11 +430,11 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
               {s.clientName}, {s.kind === 'recurring' ? 'every week' : day(s.date)}, {time(s)}
             </span>
           </HelpTarget>
-          <OpenClientProfile clientId={s.clientId} name={s.clientName ?? ''} tab={s.kind === 'recurring' ? 'schedule' : undefined} />
+          <OpenClientProfile clientId={s.clientId} name={s.clientName ?? ''} tab={s.kind === 'recurring' ? 'recurring' : undefined} />
           {s.serviceName && <span className="text-muted-foreground">{s.serviceName}</span>}
         </p>
         {r?.notice && <p className="text-warning">This family wants to hear before a session is changed.</p>}
-        {s.kind === 'recurring' && <p className="text-muted-foreground">It repeats every week: change its therapist on the client’s profile, under Agreed schedule.</p>}
+        {s.kind === 'recurring' && <p className="text-muted-foreground">It repeats every week: change its therapist on the client’s profile, under Recurring sessions.</p>}
       </div>
       {covers.isError ? (
         <div className="p-3">

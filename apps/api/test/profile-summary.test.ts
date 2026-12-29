@@ -96,13 +96,14 @@ describe('client summary', () => {
     expect(text(lines).ahead).toBe(
       'Away now, until Mon, Dec 28. Away Wed, Dec 30, 2 PM to the end of the day. Alex Rivera stops ABA Direct - Clinic with them after Thu, Dec 31. Marcus Bell starts ABA Direct - Clinic with them on Fri, Jan 1, 2027. Their last day is Fri, Feb 26, 2027.',
     );
+    expect(run().find((l) => l.key === 'plan')!.tab).toBe('recurring');
     expect(text(lines).about).toContain('They take OT - Clinic. ABA Direct - Clinic is paused until Mon, Jan 11, 2027.');
   });
 
   it('says what needs a look, and links it only when one tab has it', () => {
     const check = { ...agreed, standing: [standing(1, { warnings: [{ kind: 'client_excluded' }] }), standing(3, { warnings: [{ kind: 'no_hours' }] })] };
     const one = run({ agreed: check }).find((l) => l.key === 'look')!;
-    expect(one).toMatchObject({ text: '1 recurring session needs checking.', tab: 'agreed', look: true });
+    expect(one).toMatchObject({ text: '1 recurring session needs checking.', tab: 'recurring', look: true });
     const all = run({
       agreed: check,
       client: { ...client, missing: ['therapistLeft', 'gender', 'dyad'], therapistLeft: [{ serviceId: 'ot', serviceName: 'OT - Clinic', staffId: 'd', staffName: 'Dana Whitfield', lastDay: '2026-12-18' }] },
@@ -117,8 +118,11 @@ describe('client summary', () => {
     const look = (missing: AgreedSchedule['missing'], x: Partial<ClientDetail> = {}) =>
       run({ agreed: { ...agreed, missing }, client: { ...client, missing: ['serviceTherapist', 'standingLocation', 'standingRoom'], ...x } }).find((l) => l.key === 'look')!;
     expect(look({ therapistServiceIds: ['ot'], locationServiceIds: [], locationStandingIds: ['s1'], roomStandingIds: ['s1', 's3', 's4'] })).toMatchObject({
-      text: 'No therapist is picked for OT - Clinic. 1 recurring session has no location or room. 2 recurring sessions have no room.', tab: 'agreed', look: true,
+      text: 'No therapist is picked for OT - Clinic. 1 recurring session has no location or room. 2 recurring sessions have no room.', tab: null, look: true,
     });
+    // One tab has it all: the line opens it.
+    expect(look({ therapistServiceIds: ['ot'], locationServiceIds: [], locationStandingIds: [], roomStandingIds: [] })).toMatchObject({ text: 'No therapist is picked for OT - Clinic.', tab: 'agreed' });
+    expect(look({ therapistServiceIds: [], locationServiceIds: [], locationStandingIds: ['s1'], roomStandingIds: [] })).toMatchObject({ text: '1 recurring session has no location.', tab: 'recurring' });
     expect(look({ therapistServiceIds: ['aba', 'ot'], locationServiceIds: [], locationStandingIds: ['s1'], roomStandingIds: [] }, { missing: ['serviceTherapist', 'standingLocation', 'gender'] })).toMatchObject({
       text: 'No therapist is picked for ABA Direct - Clinic and OT - Clinic. 1 recurring session has no location. Not filled in yet: gender.', tab: null,
     });

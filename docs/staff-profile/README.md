@@ -50,7 +50,7 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 ### Open a profile in a new tab
 A small button (`OpenStaffProfile` / `OpenClientProfile`, `apps/web/src/components/open-profile-button.tsx`) beside a therapist's or client's name opens their profile in a new browser tab, so the page stays as it is. It is on Appointment details, the draft session sheet, the calendars' name columns, the Appointments, Weekly recurring sessions, Clients, Staff, Users and Notes tables (and the Clients and Staff cards), Time off, Notifications, Slot Finder, Sick-day cover, Schedule Proposals, programs, and the lists on both profiles. **When a new screen shows a client's or therapist's name, put it there too.**
 - It shows only with `staff.read` (therapists) or `clients.read` (clients), and only when the name has a profile.
-- Some open on the tab that fits: a time off request on Time off, a proposal on Proposal, a caseload row on Agreed schedule.
+- Some open on the tab that fits: a time off request on Time off, a proposal on Proposal, a caseload row on Goals and Services.
 - A staff profile is a plain link. A client's goes through the [one-time hand-off](../clients/README.md#client-profile-clientsprofile), so no client id is in the URL.
 - `GET /api/appointments/:id`, `POST /api/appointments/query` and the session changes that return a session carry `clientId` and `staffId` for it (`apps/api/src/lib/session-people.ts`), each only for someone with the permission above. `POST /api/appointments/warnings/upcoming` carries both (`schedule.plan` needs both permissions).
 

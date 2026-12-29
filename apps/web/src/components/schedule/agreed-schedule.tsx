@@ -125,13 +125,14 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in cards
- * (the profile's Agreed schedule and Availability tabs): `plan` is `top` (the services and their weekly
- * goals) over the standing sessions; `availability` is when the client can come and the days they're away.
+ * (tabs of the profile): `plan` is `top` (Goals and Services: the services and their weekly goals);
+ * `recurring` is the standing sessions, as a list or as the `calendar` given, with `tools` beside its buttons;
+ * `availability` is when the client can come and the days they're away.
  * Goals and standing sessions are added and changed in a pop-up.
  */
-export type AgreedPart = 'plan' | 'availability';
+export type AgreedPart = 'plan' | 'recurring' | 'availability';
 
-export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clientId: string; defaultFrom?: string; part?: AgreedPart; top?: ReactNode }) {
+export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, calendar }: { clientId: string; defaultFrom?: string; part?: AgreedPart; top?: ReactNode; tools?: ReactNode; calendar?: ReactNode }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? clientId : null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -181,7 +182,10 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           clientId={clientId}
           schedule={data}
           standing={editing.mode === 'edit-standing' ? editing.standing : null}
-          onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
+          onSaved={(next) => {
+            saveAgreedSchedule(queryClient, clientId, next);
+            void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
+          }}
           onDone={close}
         />
       </DialogContent>
@@ -239,28 +243,32 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     </section>
   );
   const standing = (
-    <section className="space-y-3" aria-labelledby={`${clientId}-standing`}>
+    <section className={calendar ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-3'} aria-labelledby={`${clientId}-standing`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${clientId}-standing`} className="flex flex-wrap items-center gap-2 text-sm font-medium">
           <Repeat className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={SCHEDULE_HELP.standingSessions}>Recurring sessions</HelpTarget>
-          <StandingWarningsBadge standing={data.standing} />
+          <HelpTarget help={part ? SCHEDULE_HELP.clientRecurring : SCHEDULE_HELP.standingSessions}>Recurring sessions</HelpTarget>
+          {/* The calendar's totals say it. */}
+          {!calendar && <StandingWarningsBadge standing={data.standing} />}
         </h3>
         <div className="flex flex-wrap items-center gap-3">
-          <PastStandingSwitch standing={data.standing} on={showPastStanding} onChange={setShowPastStanding} />
+          {!calendar && <PastStandingSwitch standing={data.standing} on={showPastStanding} onChange={setShowPastStanding} />}
+          {tools}
           <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={!data.services.length}>
             <Plus aria-hidden="true" />
             Add
           </Button>
         </div>
       </div>
-      <StandingList
-        schedule={data}
-        showPast={showPastStanding}
-        onEdit={(row) => setEditing({ mode: 'edit-standing', standing: row })}
-        onDelete={(row) => removeStanding.mutate(row)}
-        deletingId={removeStanding.isPending ? (removeStanding.variables?.id ?? null) : null}
-      />
+      {calendar ?? (
+        <StandingList
+          schedule={data}
+          showPast={showPastStanding}
+          onEdit={(row) => setEditing({ mode: 'edit-standing', standing: row })}
+          onDelete={(row) => removeStanding.mutate(row)}
+          deletingId={removeStanding.isPending ? (removeStanding.variables?.id ?? null) : null}
+        />
+      )}
     </section>
   );
   const availability = <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={onSaved} />;
@@ -274,15 +282,16 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
       </Card>
     );
     return (
-      <div className="space-y-4">
+      <div className={part === 'recurring' && calendar ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
         {form}
         {madePrompt.element}
         {part === 'plan' ? (
           <>
             {top}
-            {card(standing, 'standing')}
             {note}
           </>
+        ) : part === 'recurring' ? (
+          calendar ? standing : card(standing, 'standing')
         ) : (
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 *:min-w-0">
             {card(availability, 'availability')}

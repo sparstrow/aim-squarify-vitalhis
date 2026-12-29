@@ -19,7 +19,7 @@ import { notEnded, type StaffMember } from './staff.ts';
  * A line with nothing to say is left out too.
  */
 
-export type ClientSummaryTab = 'schedule' | 'agreed' | 'availability' | 'preferences' | 'services';
+export type ClientSummaryTab = 'schedule' | 'agreed' | 'recurring' | 'availability' | 'preferences' | 'services';
 export type StaffSummaryTab = 'schedule' | 'recurring' | 'availability' | 'services' | 'clients' | 'timeoff';
 
 export interface SummaryLine<Tab extends string> {
@@ -229,8 +229,10 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
     ...noPlace,
     missingText(missing),
   );
-  // These two are fixed on one tab; the rest has its own card on Overview.
-  const lookTab = (toCheck > 0 || review > 0 || noTherapist.length > 0 || noPlace.length > 0) && !c.therapistLeft.length && !warnings?.sessions.length && !missing.length ? servicesTab : null;
+  // Services and recurring sessions each have a tab; the rest has its own card on Overview.
+  const ofServices = review > 0 || noTherapist.length > 0;
+  const ofRecurring = toCheck > 0 || noPlace.length > 0;
+  const lookTab = ofServices === ofRecurring || c.therapistLeft.length || warnings?.sessions.length || missing.length ? null : ofRecurring ? 'recurring' : servicesTab;
 
   return kept<ClientSummaryTab>([
     {
@@ -246,7 +248,7 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
         ...paused.map((p) => `${p.name} ${p.ahead ? `will be paused from ${dayText(p.from, today)}` : 'is paused'}${p.back ? ` until ${dayText(p.back, today)}` : ', with no date to restart'}.`),
       ),
     },
-    agreed && { key: 'plan', label: 'Usual week', tab: 'agreed', text: planText(agreed.standing, today) ?? (served ? 'No recurring sessions are entered.' : null) },
+    agreed && { key: 'plan', label: 'Usual week', tab: 'recurring', text: planText(agreed.standing, today) ?? (served ? 'No recurring sessions are entered.' : null) },
     { key: 'week', label: 'This week', tab: 'schedule', text: clientWeek(input) },
     {
       key: 'ahead',

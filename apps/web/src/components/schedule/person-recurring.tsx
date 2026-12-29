@@ -39,8 +39,8 @@ import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 /**
- * One therapist's or one client's recurring sessions on their profile: the therapist's own tab (a
- * calendar or a list) and the usual week on a client's Schedule tab. Both read the Weekly recurring sessions list, and a
+ * One therapist's or one client's recurring sessions on the Recurring sessions tab of their profile, as a
+ * calendar or a list (a client's list is the one on their agreed schedule). The calendars read the Weekly recurring sessions list, and a
  * click opens the same details, edit and remove as that page. schedule.plan only.
  *
  * `own`: a therapist's own (My calendar and the page itself), to look at only. `ClinicRecurring` and
@@ -188,7 +188,7 @@ export function RecurringList({ person, head }: { person: RecurringPerson; head?
                             </span>
                           ))}
                         </button>
-                        <OpenClientProfile clientId={s.clientId} name={s.clientName} tab="agreed" className="mt-2.5" />
+                        <OpenClientProfile clientId={s.clientId} name={s.clientName} tab="recurring" className="mt-2.5" />
                       </li>
                     ))}
                 </ul>
@@ -240,8 +240,8 @@ function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; di
   );
 }
 
-/** The Schedule tab's usual week: a column per weekday, no dates. */
-export function RecurringWeek({ person, head }: { person: RecurringPerson; head: ReactNode }) {
+/** One person's usual week: a column per weekday, no dates. */
+export function RecurringWeek({ person, head }: { person: RecurringPerson; head?: ReactNode }) {
   const fields: ChipField[] = ['time', 'clientId' in person ? 'staff' : 'client', 'service', 'room'];
   return (
     <RecurringFrame person={person} head={head}>
@@ -273,7 +273,7 @@ export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, col
   const people = new Map<string, MatrixRow & { minutes: number }>();
   for (const s of rows) {
     const [id, name] = by === 'staff' ? [s.staffId, s.staffName] : [s.clientId, s.clientName];
-    const row: MatrixRow & { minutes: number } = people.get(id) ?? { id, label: name, sessions: [], minutes: 0, action: by === 'staff' ? <OpenStaffProfile staffId={id} name={name} /> : <OpenClientProfile clientId={id} name={name} tab="agreed" /> };
+    const row: MatrixRow & { minutes: number } = people.get(id) ?? { id, label: name, sessions: [], minutes: 0, action: by === 'staff' ? <OpenStaffProfile staffId={id} name={name} /> : <OpenClientProfile clientId={id} name={name} tab="recurring" /> };
     row.sessions.push(toCalendar(s));
     row.minutes += s.minutes;
     people.set(id, row);
@@ -363,7 +363,7 @@ export function ClinicRecurring({ by: start, showing }: { by: RecurringBy; showi
             )
           }
         >
-          {narrowed ? 'Nothing matches the search or filters.' : 'Add them on Weekly recurring sessions, or on a client’s Agreed schedule.'}
+          {narrowed ? 'Nothing matches the search or filters.' : 'Add them on Weekly recurring sessions, or on the Recurring sessions tab of a client’s profile.'}
         </EmptyState>
       ) : (
         <div className="flex flex-1 gap-3 max-md:min-h-80 md:min-h-64 md:[contain:size]">

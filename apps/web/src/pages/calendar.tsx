@@ -167,8 +167,8 @@ export function SchedulePage() {
  * The Schedule body: toolbar, summary and the chosen view. With `staffId` or `clientId` (the Schedule
  * tab of a profile; a client's sessions are filtered in the browser) it shows only that person's
  * sessions, the Day view is a single column, and with `schedule.plan` the Draft switch adds their
- * sessions of the week's draft to the Day and Week views, and the Recurring sessions choice shows
- * their usual week instead. `own`: the reader sees only their own sessions (My calendar), so it is laid
+ * sessions of the week's draft to the Day and Week views. The Recurring sessions choice, not on a profile
+ * (it has a tab for them), shows the usual week instead. `own`: the reader sees only their own sessions (My calendar), so it is laid
  * out for one person: cards at every hour, times and places on them, and what is on now and next.
  */
 export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = false }: { staffId?: string; clientId?: string; lastDay?: string | null; own?: boolean }) {
@@ -235,8 +235,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
   const draftsToCalendar = useDraftsToCalendar();
   const canDraft = canPlan && single && !own;
-  // The usual week: a client's, one's own, or everyone's. A therapist profile has a tab for theirs.
-  const canRecurring = own || (canPlan && !staffId);
+  // The usual week: one's own, or everyone's. A profile has a tab for theirs.
+  const canRecurring = own || (canPlan && page);
   const recurring = canRecurring && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
@@ -322,8 +322,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
     if (!single) return <ClinicRecurring by="staff" showing={head} />;
     return (
       <>
-        {page && <CalendarHeader showing={head} />}
-        <RecurringWeek person={own ? { own: true } : { clientId: clientId! }} head={page && !phone ? undefined : head} />
+        <CalendarHeader showing={head} />
+        <RecurringWeek person={{ own: true }} head={phone ? head : undefined} />
       </>
     );
   }
@@ -488,7 +488,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
             </>
           }
           options={canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
-          showing={(!page || phone) && showing}
+          showing={phone && showing}
           modes={<CalendarModes modes={VIEWS} value={view} onChange={setView} />}
           action={booking.button}
         />

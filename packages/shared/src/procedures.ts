@@ -313,7 +313,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'Getting new clients',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: click the pencil on the service and add them as its therapist.',
+              '**Goals and Services**, **Services and weekly goals**: click the pencil on the service and add them as its therapist.',
             ],
             schedule: [
               'Add the client’s recurring sessions with them.',
@@ -361,7 +361,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'Give them to someone else',
             client: [
-              'Add the new therapist to the service under **Agreed schedule**.',
+              'Add the new therapist to the service under **Goals and Services**.',
             ],
             schedule: [
               'Find someone in **Slot Finder**.',
@@ -446,7 +446,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'If they lead a weekly group, open it under **Programs & events** and click **Change group** to pick a new lead.',
             ],
             client: [
-              'Each client’s **Agreed schedule** then shows both therapists with their dates.',
+              'Each client’s **Goals and Services** then shows both therapists with their dates.',
               'A red issue on **Overview** means nobody has taken over yet. Click **Choose who takes over**.',
             ],
             schedule: [
@@ -591,7 +591,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: open the **…** menu on the service and click **Pause**. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
+              '**Goals and Services**, **Services and weekly goals**: open the **…** menu on the service and click **Pause**. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
             ],
             schedule: [
               'Sessions before the first day on hold stay. The pop-up lists the ones planned from then until they’re back. Choose cancel for the client, delete, or keep.',
@@ -625,7 +625,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'The restart date moved',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: click **Change dates** under the service.',
+              '**Goals and Services**, **Services and weekly goals**: click **Change dates** under the service.',
             ],
             app: 'The reminder is set again for the new date.',
           },
@@ -642,7 +642,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: open the **…** menu on the service, click **End** and pick its last day.',
+              '**Goals and Services**, **Services and weekly goals**: open the **…** menu on the service, click **End** and pick its last day.',
             ],
             schedule: [
               'The pop-up lists what is planned after that day. Choose cancel, delete or keep.',
@@ -705,7 +705,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'No, needs someone else',
             client: [
-              'Add the new therapist to the service under **Agreed schedule**.',
+              'Add the new therapist to the service under **Goals and Services**.',
             ],
             schedule: [
               'Look for the slot in **Slot Finder**, then change the therapist and choose **This and following events**.',
@@ -725,7 +725,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'They prefer someone',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: click the pencil on the service and pick the therapist.',
+              '**Goals and Services**, **Services and weekly goals**: click the pencil on the service and pick the therapist.',
             ],
             app: 'That therapist is suggested first.',
           },
@@ -771,7 +771,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           client: [
             'A client added in Clockify appears with the status **New**.',
             'Add their **Date of birth**, parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
-            '**Agreed schedule**: click **Add goal** for each discipline the family agreed to, then **Add** in its block for each service, with a location and a therapist.',
+            '**Goals and Services**: click **Add goal** for each discipline the family agreed to, then **Add** in its block for each service, with a location and a therapist.',
             '**Availability**: add when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
           ],
@@ -846,7 +846,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'New therapist: check that they offer the service and work then.',
             ],
             client: [
-              'New therapist: add them to the service under **Agreed schedule**.',
+              'New therapist: add them to the service under **Goals and Services**.',
               'More or fewer hours: click the discipline’s goal, then **New goal from a date**.',
             ],
             schedule: [
@@ -860,7 +860,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Check that they work at the new clinic at those times.',
             ],
             client: [
-              '**Agreed schedule**: change the **Location** on the service. When sessions are listed, choose to move them.',
+              '**Goals and Services**: change the **Location** on the service. When sessions are listed, choose to move them.',
             ],
             schedule: [
               'Pick a new room on each session that moved.',

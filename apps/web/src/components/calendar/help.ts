@@ -95,7 +95,7 @@ export const CALENDAR_HELP = {
   clientAway: {
     title: 'Client away',
     body: 'Days or times the client is away. New drafts leave those sessions out.',
-    note: 'Time off is added on the client’s Agreed schedule.',
+    note: 'Time off is added on the Availability tab of the client’s profile.',
   },
   closed: {
     title: 'Clinic closed',
