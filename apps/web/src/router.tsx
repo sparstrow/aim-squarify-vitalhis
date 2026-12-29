@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { SessionResponse } from '@vitalhis/shared';
 import { Toaster } from '@/components/ui/sonner';
 import { AppShell } from '@/components/app-shell';
+import { ErrorPage } from '@/components/error-page';
 import { NotFound } from '@/components/states';
 import { forgetEverything, ownSessionsOnly, sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
@@ -63,7 +64,9 @@ const loginRoute = createRoute({
   }),
   beforeLoad: async ({ context }) => {
     // Already signed in: the page itself goes back to where this tab was.
-    if (!(await context.queryClient.ensureQueryData(sessionQuery))) forgetEverything(context.queryClient);
+    // Can't tell (server not answering): show the page anyway, signing in says what's wrong.
+    const session = await context.queryClient.ensureQueryData(sessionQuery).catch(() => null);
+    if (!session) forgetEverything(context.queryClient);
   },
   component: LoginPage,
 });
@@ -242,7 +245,7 @@ const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes',
 const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, invoicesRoute, amountsCheckRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, myNotificationSettingsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, signInSettingsRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, invoicesSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
-  return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });
+  return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent', defaultErrorComponent: ErrorPage });
 }
 
 declare module '@tanstack/react-router' {
