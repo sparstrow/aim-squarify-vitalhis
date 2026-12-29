@@ -2345,6 +2345,36 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'audit-log',
+    area: 'Admin',
+    title: 'Find something in the audit log',
+    summary: 'The audit log records every sign-in and every time protected records are viewed or changed. The tabs and the Filter button narrow it to what you’re looking for.',
+    who: 'Owners and admins only',
+    needs: ['audit.read', 'settings.access'],
+    steps: [
+      {
+        text: 'Open Settings, then Organization, then Audit log. The newest events are on top.',
+        shot: { src: 'audit-log.png', caption: 'The audit log with its tabs and Filter button.' },
+      },
+      {
+        text: 'Pick a tab. Changes: something was added, edited, sent or removed. Views: something was only looked at, searched or downloaded. Sign-ins & access: signing in and out, accounts, invites and roles.',
+        shot: { src: 'audit-log-changes.png', caption: 'Only the changes.' },
+      },
+      {
+        text: 'To narrow it more, click Filter and pick When, User, Event, Result, Record or IP address.',
+        shot: { src: 'audit-log-filter.png', caption: 'What the audit log filters on.' },
+      },
+      { text: 'Each filter shows as a chip. Click the chip to change it, or its X to remove it. The tabs and filters stay on top as you scroll.' },
+    ],
+    situations: [
+      { when: 'You want to know who changed something', shows: 'Click Changes, then filter When to the days you have in mind.' },
+      { when: 'You want what one person did', shows: 'Filter User and type part of their email. It works together with the tab.' },
+      { when: 'Nothing matches', shows: '“No events match these filters”, with a button that clears the filters and goes back to All.' },
+      { when: 'You click Export', shows: 'The file can hold every event that matches the tab and the filters, up to 10,000.' },
+      { when: 'You want to delete old events', shows: 'You can’t: the log can’t be edited or deleted by anyone.' },
+    ],
+  },
+  {
     id: 'find-settings',
     area: 'Admin',
     title: 'Find your way around Settings',

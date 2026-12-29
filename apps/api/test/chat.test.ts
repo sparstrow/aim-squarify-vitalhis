@@ -1142,6 +1142,37 @@ describe('live stream', () => {
     }
   });
 
+  it('pauses the oldest tab when an 11th opens, so it doesn’t come straight back and push out another', async () => {
+    const live = createChatLive({ config: t.config, db: t.db, log: t.app.log });
+    const tab = () => {
+      const res = Object.assign(new EventEmitter(), {
+        text: '',
+        ended: false,
+        write(chunk: string) {
+          res.text += chunk;
+          return true;
+        },
+        end() {
+          res.ended = true;
+          res.emit('close');
+          return res;
+        },
+      });
+      return res;
+    };
+    const tabs = Array.from({ length: 11 }, tab);
+    try {
+      for (const r of tabs.slice(0, 10)) await live.connect(acctId, 'token', r as unknown as ServerResponse);
+      expect(tabs.some((r) => r.ended)).toBe(false);
+      await live.connect(acctId, 'token', tabs[10] as unknown as ServerResponse);
+      expect(tabs[0]!.ended).toBe(true);
+      expect(tabs[0]!.text.endsWith('event: paused\ndata: {}\n\n')).toBe(true);
+      expect(tabs.slice(1).some((r) => r.ended || r.text.includes('paused'))).toBe(false);
+    } finally {
+      await live.close();
+    }
+  });
+
   it('closes a live connection via beat() after the session is revoked', async () => {
     // Sign in a dedicated session so revoking it does not affect shared headers.
     const freshHeaders = await signIn(t, ACCT.email, pw);
