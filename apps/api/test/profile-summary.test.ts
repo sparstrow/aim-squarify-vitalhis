@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clientSummary,
   staffSummary,
+  staffToCheck,
   type AgreedSchedule,
   type Availability,
   type CaseloadRow,
@@ -215,6 +216,20 @@ describe('staff summary', () => {
     expect(said.look).toBe('2 clients still need someone else before they leave. 3 sessions during their time off still need a decision. Not filled in yet: gender and weekly hours goal.');
     expect(said.mind).toBe('Never book with Hana Ito (HI). They prefer one location a day.');
     expect(lines.find((l) => l.key === 'look')!.look).toBe(true);
+  });
+
+  it('counts the same for the buttons beside the title', () => {
+    const input = {
+      member: { ...member, lastDay: '2027-01-29', services: [service('aba', 'ABA Direct - Clinic', { needsReview: true })] },
+      availability: { ...availability, requests: [{}] as Availability['requests'] },
+      timeOff: [off({ bookedSessions: 3 }), off({ id: 'd', status: 'declined', bookedSessions: 2 }), off({ id: 'o', startsOn: '2026-12-01', endsOn: '2026-12-02', bookedSessions: 1 })],
+      recurring: [{ id: 'r', weekday: 2, minutes: 90, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [{ kind: 'client_excluded' }] }] as unknown as StandingSession[],
+    };
+    const caseload = { rows: [row('c', 'Chloe Nguyen (CN)'), row('c', 'Chloe Nguyen (CN)', { serviceId: 'sup' }), row('k', 'Kai Bennett (KB)')] };
+    expect(staffToCheck({ ...input, caseload, today: TODAY })).toEqual({ orphans: 2, undecided: 3, recurring: 1, requests: 1, review: 1 });
+    expect(text(run({ ...input, caseload })).look).toBe('2 clients still need someone else before they leave. 1 recurring session needs checking. 3 sessions during their time off still need a decision. New working hours are waiting for approval. 1 service needs review.');
+    // What the reader can't see counts as nothing.
+    expect(staffToCheck({ member: input.member, availability: null, timeOff: null, recurring: null, caseload: null, today: TODAY })).toEqual({ orphans: 0, undecided: 0, recurring: 0, requests: 0, review: 1 });
   });
 
   it('keeps hours that differ by day to one sentence', () => {

@@ -2,13 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { addDays, format } from 'date-fns';
-import { ArrowLeft, Award, Building2, CalendarCheck, CalendarClock, CalendarDays, Clock, History, KeyRound, Loader2, MapPin, Pencil, ShieldCheck, Stethoscope, UserRound, UserX } from 'lucide-react';
+import { ArrowLeft, Award, Building2, CalendarCheck, CalendarDays, Clock, History, KeyRound, Loader2, MapPin, Pencil, ShieldCheck, Stethoscope, UserRound, UserX } from 'lucide-react';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   availabilityMinutes,
   ROLE_LABELS,
   staffMissing,
   staffSummary,
+  staffToCheck,
   STAFF_RECENT_DAYS,
   TIME_OFF_LABELS,
   yearsOfExperience,
@@ -43,7 +44,8 @@ import { GENDER_HELP } from '@/components/gender/help';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { AvoidListCard, avoidListQuery } from '@/components/exclusions/avoid-list-card';
 import { RecordChats, useRecordChats } from '@/components/chat/record-chats';
-import { NotesSection, notesQuery } from '@/components/notes/notes-section';
+import { notesQuery } from '@/components/notes/notes-section';
+import { NotesAndChats, OverviewColumns, ToCheckButtons } from '@/components/profile-overview';
 import { SummaryCard } from '@/components/profile-summary';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { caseloadQuery } from '@/components/caseload/switch-dialog';
@@ -450,20 +452,18 @@ function ServiceChip({ title, children }: { title: string; children: ReactNode }
 /** Underlined section tabs; ←/→ move between them (WAI-ARIA tabs pattern, automatic activation). */
 // ─── Overview ───
 
-/** One number in the strip on top of Overview; the gaps between them draw the lines, as in the header. */
-function Stat({ icon, value, label, help }: { icon: ReactNode; value: ReactNode; label: string; help?: HelpEntry }) {
+/** One number in the strip under the Summary; the gaps between them draw the lines, as in the header. */
+function Stat({ value, label, help }: { value: ReactNode; label: string; help?: HelpEntry }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 bg-card px-5 py-3 max-md:px-4">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary max-md:hidden [&>svg]:size-4" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <div className="text-lg leading-tight font-semibold tabular-nums">{value}</div>
-        <p className="text-xs text-muted-foreground">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
-      </div>
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 bg-card px-4 py-2 @xl:px-3">
+      <span className="font-semibold tabular-nums">{value}</span>
+      <span className="text-xs text-muted-foreground">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</span>
     </div>
   );
 }
+
+/** What to act on, then what never to forget, then their week, then who they are; as on a client. */
+const SUMMARY_ORDER = ['look', 'mind', 'week', 'ahead', 'plan', 'hours', 'clients', 'about', 'note'];
 
 function OverviewTab({
   member,
@@ -513,86 +513,101 @@ function OverviewTab({
   const avoid = useQuery({ ...avoidListQuery('staff', member.id), enabled: seesClients });
   const notes = useQuery(notesQuery('staff', member.id));
   const recurring = useQuery({ ...personRecurringQuery({ staffId: member.id }), enabled: canPlan });
-  const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+  // Phones have gender on the Details tab. The other two are filled in on this tab, in their own card.
+  const fillPlace = (key: StaffMissing) => ({ services: 'Services', hours: 'Availability', gender: tabs.includes('details') ? 'Details' : 'All details', weekHours: 'Set goal', workSettings: 'Set settings' })[key];
+  const check = staffToCheck({ member, availability: availability ?? null, timeOff: timeOff?.timeOff ?? null, recurring: recurring.data?.rows ?? null, caseload: caseload.data ?? null, today: todayIso() });
+  const loading = <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
     <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
-      <SummaryCard
-        reads={[availabilityRead, timeOffRead, week, recurring, caseload, warnings, avoid, notes, settings]}
-        tabs={tabs}
-        onTab={onTab}
-        lines={() =>
-          staffSummary({
-            member,
-            availability: availability ?? null,
-            timeOff: timeOff?.timeOff ?? null,
-            week: seesSessions ? (week.data?.sessions ?? null) : null,
-            recurring: recurring.data?.rows ?? null,
-            caseload: caseload.data ?? null,
-            warnings: warnings.data ?? null,
-            avoid: avoid.data?.exclusions ?? null,
-            notes: notes.data?.notes ?? null,
-            missing,
-            today: todayIso(),
-            warningWords: draftWarningText,
-          })
+      <OverviewColumns
+        summary={
+          <SummaryCard
+            first={SUMMARY_ORDER}
+            action={
+              <ToCheckButtons
+                onTab={onTab}
+                items={[
+                  { count: check.orphans, one: 'client needs someone else', many: 'clients need someone else', tab: 'clients' },
+                  { count: check.undecided, one: 'time off session to decide', many: 'time off sessions to decide', tab: 'timeoff' },
+                  { count: check.recurring, one: 'recurring session to check', many: 'recurring sessions to check', tab: 'recurring' },
+                  { count: check.requests, one: 'change of hours to approve', many: 'changes of hours to approve', tab: 'availability' },
+                  { count: check.review, one: 'service needs review', many: 'services need review', tab: 'services' },
+                ]}
+              />
+            }
+            reads={[availabilityRead, timeOffRead, week, recurring, caseload, warnings, avoid, notes, settings]}
+            tabs={tabs}
+            onTab={onTab}
+            lines={() =>
+              staffSummary({
+                member,
+                availability: availability ?? null,
+                timeOff: timeOff?.timeOff ?? null,
+                week: seesSessions ? (week.data?.sessions ?? null) : null,
+                recurring: recurring.data?.rows ?? null,
+                caseload: caseload.data ?? null,
+                warnings: warnings.data ?? null,
+                avoid: avoid.data?.exclusions ?? null,
+                notes: notes.data?.notes ?? null,
+                missing,
+                today: todayIso(),
+                warningWords: draftWarningText,
+              })
+            }
+          />
         }
-      />
-      <Card className="@container gap-0 overflow-hidden py-0">
-        <div className={cn('grid grid-cols-2 gap-px bg-border', seesSessions && '@3xl:grid-cols-4')}>
-        {seesSessions && <Stat icon={<Clock />} value={week.data ? today : week.isError ? '—' : loading} label="Sessions today" />}
-        {seesSessions && <Stat icon={<CalendarDays />} value={week.data ? sessions.length : week.isError ? '—' : loading} label="Sessions this week" />}
-        <Stat icon={<Stethoscope />} value={notEnded(member.services, todayIso()).length} label="Services offered" />
-        <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
-        </div>
-      </Card>
-      {canPlan && <UpcomingWarningsCard person={{ kind: 'staff', id: member.id }} openId={openId} onOpen={setOpenId} />}
-      {missing.length > 0 && <StaffMissingCard missing={missing} onFill={toFill} />}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
-        <div className="min-w-0 space-y-4">
-          <Card>
-            <CardContent className="max-md:px-4">
-              <NotesSection entityType="staff" entityId={member.id} recordName={member.fullName ?? member.name} />
-            </CardContent>
-          </Card>
-        </div>
-        <div className="min-w-0 space-y-4">
-          <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
-          <Card className="gap-3">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-sm">
-                <HelpTarget help={STAFF_HELP.upcomingTimeOff}>Upcoming time off</HelpTarget>
-              </CardTitle>
-              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onTab('timeoff')}>
-                See all
-              </Button>
-            </CardHeader>
-            <CardContent>
-              {!timeOff ? (
-                <Skeleton className="h-11 w-full" />
-              ) : upcoming.length === 0 ? (
-                <p className="text-sm text-muted-foreground">None planned.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {upcoming.slice(0, 5).map((t) => (
-                    <li key={t.id} className="rounded-md bg-muted/60 px-3 py-2 text-sm">
-                      <span className="flex flex-wrap items-center gap-2 font-medium">
-                        {TIME_OFF_LABELS[t.kind]}
-                        <TimeOffStatusBadge status={t.status} />
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {formatDay(t.startsOn)}
-                        {t.endsOn !== t.startsOn && ` – ${formatDay(t.endsOn)}`} · {timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-          {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
-        </div>
-      </div>
+        beside={
+          <>
+            {canPlan && <UpcomingWarningsCard person={{ kind: 'staff', id: member.id }} openId={openId} onOpen={setOpenId} />}
+            {missing.length > 0 && <StaffMissingCard missing={missing} onFill={toFill} where={fillPlace} />}
+            <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
+            <Card className="gap-2 py-3">
+              <CardHeader className="flex flex-row items-center justify-between px-4">
+                <CardTitle className="text-sm">
+                  <HelpTarget help={STAFF_HELP.upcomingTimeOff}>Upcoming time off</HelpTarget>
+                </CardTitle>
+                <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onTab('timeoff')}>
+                  See all
+                </Button>
+              </CardHeader>
+              <CardContent className="px-4">
+                {!timeOff ? (
+                  <Skeleton className="h-11 w-full" />
+                ) : upcoming.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">None planned.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {upcoming.slice(0, 5).map((t) => (
+                      <li key={t.id} className="rounded-md bg-muted/60 px-3 py-2 text-sm">
+                        <span className="flex flex-wrap items-center gap-2 font-medium">
+                          {TIME_OFF_LABELS[t.kind]}
+                          <TimeOffStatusBadge status={t.status} />
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {formatDay(t.startsOn)}
+                          {t.endsOn !== t.startsOn && ` – ${formatDay(t.endsOn)}`} · {timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+            {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
+          </>
+        }
+      >
+        <Card className="@container gap-0 overflow-hidden py-0">
+          <div className={cn('grid grid-cols-2 gap-px bg-border', seesSessions && '@xl:grid-cols-[auto_auto_auto_auto]')}>
+          {seesSessions && <Stat value={week.data ? today : week.isError ? '—' : loading} label="Sessions today" />}
+          {seesSessions && <Stat value={week.data ? sessions.length : week.isError ? '—' : loading} label="Sessions this week" />}
+          <Stat value={notEnded(member.services, todayIso()).length} label="Services offered" />
+          <Stat value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
+          </div>
+        </Card>
+        <NotesAndChats type="staff" id={member.id} name={member.fullName ?? member.name} />
+      </OverviewColumns>
     </OverviewWithAppointment>
   );
 }

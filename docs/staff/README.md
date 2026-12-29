@@ -22,7 +22,7 @@ What scheduling needs to know about a therapist and nobody has filled in, in one
 
 - Nothing counts as missing for people who are inactive, Not bookable or past their last day.
 - **Staff page:** columns **Missing info** (sorts by how many), **Availability** (weekdays of the hours in effect, or the next ones) and **Weekly hours goal**; Booking, Gender, Where they work, Job title, Joined the clinic and Last day under Display. Each has a filter except Job title. Cards show a "N missing" badge. All are in the Excel export.
-- **Profile, Overview tab:** the **Missing information** card; clicking an item opens the tab or pop-up where it's filled in (`apps/web/src/components/missing-info.tsx`).
+- **Profile, Overview tab:** the **Missing information** card lists each item with where it's filled in; clicking one opens the tab or pop-up where it's filled in (`apps/web/src/components/missing-info.tsx`).
 - Which things count is clinic policy, kept in code for now; it could become a setting.
 
 ## Where staff come from

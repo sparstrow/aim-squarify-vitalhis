@@ -434,7 +434,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'staff-profile-switcher.png', caption: 'Switching to another staff member.' },
       },
       {
-        text: 'Overview starts with the Summary, their profile in a few sentences, and their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
+        text: 'Overview starts with the Summary, their profile in a few sentences, with what needs a look first. Amber buttons beside the title appear when something is waiting, such as time off sessions to decide or recurring sessions to check: click one to go there. Beside the Summary (under it on a phone or a narrow window) are Upcoming appointment warnings, Missing information, their weekly hours goal, upcoming time off and, if the clinic uses it, where they work. Their week in numbers and the notes are under the Summary; on small screens, click the Notes line to open it.',
         shot: { src: 'staff-profile-overview.png', caption: 'The Overview tab.' },
       },
       {
@@ -529,7 +529,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'staff-missing-filter.png', caption: 'Only the people with no weekly hours goal.' },
       },
       {
-        text: 'Double-click someone. On Overview, Missing information lists each thing and why it matters.',
+        text: 'Double-click someone. On Overview, Missing information lists each thing and where it’s filled in. Point at one to read why it matters; on a phone that’s written under it.',
         shot: { src: 'staff-missing-overview.png', caption: 'Missing information on the Overview tab.' },
       },
       {
