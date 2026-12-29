@@ -46,6 +46,14 @@ Only the grid and the pane beside it scroll, never the whole page, down to a win
 
 The totals (`CalendarStatus`) say how many cancelled sessions are on screen (they leave them out), with the discipline colours beside them where there is room. **Key** explains the outlines, symbols and shading; the colours are in there too. The usual week has only the colours.
 
+### Hours shown
+Every calendar with hours down the side (`TimeColumns`: Schedule Day and Week, Staff view Day, My calendar, the profiles' Schedule tabs and one person's usual week) opens on the hours that have sessions, so none is below the screen while empty hours fill the top.
+- **Which hours:** the first to the last session shown, with a free hour on both sides where there is room, and at least 8 hours (`fittedHours`, `packages/shared/src/calendar-hours.ts`). With nothing booked, the full day.
+- **How tall:** the hours share the height there is, 40 to 80 pixels each. My calendar needs at least 48, and more where sessions are listed under each other. Below that the calendar scrolls.
+- **Full day** (`FullDayButton`, beside the Key, or beside the colours of a usual week) shows 7 AM to 8 PM, wider for a session outside it, at a fixed height. One choice for every calendar, kept in the browser.
+- **Out of sight:** "1 more below, 3 PM" or "6 more above, up to 10 AM" counts the sessions that can't be seen, whether the calendar or the page around it has to scroll. A click goes to the nearest.
+- The hours stay put during a drag, and are fitted again after the drop.
+
 ### Filter
 One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`), the same one the tables use (`FilterMenu`), with a chip for each filter that is on:
 - **Fields:** Location, Session type (Recurring, One-time), Status (Draft included), Setting, Discipline, Service, Staff, Client and Room, plus Weekly goal in Client view (`schedule.plan`). A session with nothing in a field is under **Not set**.
@@ -80,7 +88,7 @@ All of it lives in `components/calendar/session-edit.tsx` (`useSessionEdit`), on
 ### My calendar
 What a therapist's account (`appointments.read_own` without `appointments.read`) sees at `/calendar`. It is the Schedule laid out for one person (`own` on `ScheduleCalendar`):
 - No Schedule / Staff view / Client view links, since those compare people. `/calendar/staff` and `/calendar/clients` redirect to `/calendar`, and the command palette leaves them out.
-- **Week and Day** always show the sessions themselves, never hourly counts. Cards say the start and end, client, service, and location and room. Sessions at the same time are listed under each other when side by side would cut the names short (`stackLanes` on `TimeColumns`). It opens scrolled to the first session.
+- **Week and Day** always show the sessions themselves, never hourly counts. Cards say the start and end, client, service, and location and room. Sessions at the same time are listed under each other when side by side would cut the names short (`stackLanes` on `TimeColumns`).
 - Each day's header has its session count and hours. The **weekly hours goal** (Week view) is beside the week's totals.
 - **Now and next**: the session under way and the next one (`NextUp`), worked out from the dates already loaded, so there is no extra read. Shown only when those dates include today. Cancelled sessions and ones marked as time off are left out.
 - Their own hours and time off are marked, with "Not working" in grey instead of red. An account linked to more than one Clockify user has no hours marked and no goal.
@@ -134,9 +142,8 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
 - **Owner and admin** see every session.
 - **Staff-role accounts** (`appointments.read_own`) get only their linked staff's sessions. The staff list is only themselves, and the clients list is only clients from those sessions. These limits are applied on the server; [My calendar](#my-calendar) is only how it looks.
 - **Audit:** every query writes `calendar.viewed` on `clockify_time_entries` with `{ view, from, to, sessions, clients, staff, truncated, scope: 'all' | 'own' }`. It holds counts and dates only, never names.
-- Nothing about clients is stored in the browser. Only the chosen view name (`vitalhis.calendar.view`, `vitalhis.calendar.staffMode`) is kept in `localStorage`.
+- Nothing about clients is stored in the browser. Only the chosen view name (`vitalhis.calendar.view`, `vitalhis.calendar.staffMode`) and Full day (`vitalhis.calendar.fullDay`) are kept in `localStorage`.
 
 ## Notes
 - Times are shown in the browser's time zone, and weeks start on Monday.
-- Day columns cover 7 AM to 8 PM, widened to fit any session outside that.
-- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/calendar-filter.test.ts`, `apps/api/test/session-drag.test.ts`.
+- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/calendar-hours.test.ts`, `apps/api/test/calendar-filter.test.ts`, `apps/api/test/session-drag.test.ts`.

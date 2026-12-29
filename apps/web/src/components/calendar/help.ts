@@ -49,6 +49,11 @@ export const CALENDAR_HELP = {
     title: 'What the calendar shows',
     body: 'Booked sessions are what is in Clockify on the dates shown. Recurring sessions are the usual week, one column per weekday with no dates.',
   },
+  fullDay: {
+    title: 'Full day',
+    body: 'The calendar opens on the hours that have sessions, so none is out of sight. Full day shows 7 AM to 8 PM, for example to book a session in the evening.',
+    note: 'Your choice is remembered in this browser for every calendar. When something still doesn’t fit, a button on the calendar says how many are above or below.',
+  },
   weekSummary: {
     title: 'Totals for this range',
     body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. Cancelled sessions aren’t in the totals (how many are shown is said beside them), nor are the ones marked “Therapist time off”: the ones booked in their place are. It follows your search and filters.',

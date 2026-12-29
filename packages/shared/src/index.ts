@@ -18,6 +18,7 @@ export * from './my-notifications.ts';
 export * from './services.ts';
 export * from './calendar.ts';
 export * from './session-drag.ts';
+export * from './calendar-hours.ts';
 export * from './table-filter.ts';
 export * from './evaluate-filter.ts';
 export * from './calendar-filter.ts';

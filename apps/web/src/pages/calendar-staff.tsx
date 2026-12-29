@@ -488,6 +488,7 @@ export function StaffViewPage() {
           <CalendarStatus
             disciplines={data?.disciplines ?? []}
             draft={draftOn && !!draftData?.week}
+            hours={mode === 'day'}
             summary={
               data && (
                 <HelpTarget help={CALENDAR_HELP.weekSummary}>
