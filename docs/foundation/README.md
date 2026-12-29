@@ -32,6 +32,7 @@ All POST/PUT/PATCH/DELETE requests must send `x-vitalhis-csrf: 1`. Every respons
 ## Access & audit
 - **Roles:** owner and admin can read the audit log; staff can't. Add permissions in `rbac.ts` as features need them, and grant them in a migration.
 - **Sessions:** httpOnly, SameSite=Strict cookie (`__Host-vh_session` in production), cleared when the browser closes. Server idle timeout: a clinic setting, 15 min by default, 0 = off ([sign-in security](../settings/README.md#sign-in-security)); hard cap 12 h (`SESSION_MAX_HOURS`), except while the clinic has the timeout off. The client warns a minute before and signs out, sharing activity across tabs, and clears all cached data when the session ends. Signing in again brings each tab back to its page.
+- **A page that can't open** (`components/error-page.tsx`, the router's `defaultErrorComponent`) asks the server whether the sign-in still counts. Ended: goes to the sign-in page by itself. Server not answering: says so, tries again every 10 seconds and opens the page once it can. Otherwise: Try again or Go home. The error's text is never shown.
 - **Lockout:** 5 failed passwords locks the account for 15 min (`LOGIN_MAX_FAILURES`, `LOGIN_LOCKOUT_MINUTES`).
 - **Audited events:** sign-in succeeded/failed/locked, sign-out, session expired, user created, email/password changed, audit log viewed, access denied. Failed sign-ins for unknown accounts don't store the typed email.
 - **Transport:** in production the API refuses to start unless `COOKIE_SECURE=true` and `DATABASE_SSL=verify`.

@@ -15,8 +15,8 @@ import { forgetEverything, sessionQuery, useSession } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
 
 const REASONS = {
-  idle: 'You were signed out after a period of inactivity.',
-  expired: 'Your session ended. Please sign in again.',
+  idle: 'You were signed out after a period of inactivity, to keep client information safe. Sign in to go back to the page you were on.',
+  expired: 'Your session ended, so you were signed out to keep client information safe. Sign in to go back to the page you were on.',
   'signed-out': 'You’ve been signed out.',
 } as const;
 
