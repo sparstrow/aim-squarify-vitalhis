@@ -18,7 +18,7 @@ Toolbar controls (left to right):
 ## Data model (`apps/api/migrations/0007_table_views.sql`)
 | Table | Purpose |
 |---|---|
-| `table_views` | Per-user saved views (`id`, `user_id → users`, `table_key` in `'appointments' \| 'clients' \| 'services' \| 'standing_sessions'`, `name` 1–60 chars, `is_default`, `config` JSONB, `created_at`, `updated_at`, `deleted_at`). A partial unique index (`table_views_one_default_idx`) enforces at most one default view per `(user_id, table_key)` where `deleted_at IS NULL`. **Treated as PHI** (filter values can contain client names), so saved views live in Postgres only and are soft-deleted. |
+| `table_views` | Per-user saved views (`id`, `user_id → users`, `table_key` in `'appointments' \| 'clients' \| 'services' \| 'staff' \| 'standing_sessions' \| 'calendar_schedule' \| 'calendar_staff' \| 'calendar_clients'`, `name` 1–60 chars, `is_default`, `config` JSONB, `created_at`, `updated_at`, `deleted_at`). A partial unique index (`table_views_one_default_idx`) enforces at most one default view per `(user_id, table_key)` where `deleted_at IS NULL`. **Treated as PHI** (filter values can contain client names), so saved views live in Postgres only and are soft-deleted. |
 
 ### Shared filter tree (`packages/shared/src/table-filter.ts`)
 - Operators: `is`, `is_not`, `contains`, `not_contains`, `is_empty`, `is_not_empty`, `gt`, `lt`, `between`.
@@ -27,7 +27,7 @@ Toolbar controls (left to right):
 - `filterTree`: `{ match: 'all' | 'any', items: (condition | group)[] }` (max 20 items, one nesting level only).
 - `filterTreeSchema(fields)` restricts field names per table; unknown fields return `400`.
 - `apps/api/src/lib/filter-sql.ts` compiles a validated tree to parameterised Postgres SQL using a strict server-side column whitelist (case-insensitive text comparisons, `is_empty` matches `NULL` or `''`, `LIKE` wildcards escaped, all values bound as `$N`, plus `kind: 'custom'` predicate builders for relational `EXISTS`/`NOT EXISTS` filters such as client services).
-- `apps/web/src/components/data-table/evaluate-filter.ts` evaluates the same filter tree client-side for small in-memory tables (Services), mirroring the SQL compiler's semantics.
+- `packages/shared/src/evaluate-filter.ts` evaluates the same filter tree in the browser for small in-memory tables (Services, Staff, rooms) and the [calendars](../calendar/README.md#filter), mirroring the SQL compiler's semantics.
 
 ### Client-side preferences (`vitalhis.table.<key>`)
 `use-table-prefs.ts` persists only non-PHI display state in `localStorage`: `density`, visible `columns` order, `pinned` columns, `groupBy`, and `seen` (column keys already offered, so a column added to a table later shows up once for users with saved prefs instead of staying hidden). A column marked `optional` is offered under **Display** but not shown until someone ticks it. **Filter trees, search text and collapsed groups are never written to `localStorage`**: collapsed groups stay in memory because, grouped by client, their keys are client names.
@@ -35,7 +35,7 @@ Toolbar controls (left to right):
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/table-views?table=` | Table read (`appointments.read`, `clients.read`, `services.read`) | Lists the signed-in user's non-deleted views for `table`, default first. |
+| GET | `/api/table-views?table=` | Table read (`appointments.read`, `clients.read`, `services.read`, `staff.read`; `schedule.plan` for recurring sessions; `appointments.read` or `appointments.read_own` for the calendars) | Lists the signed-in user's non-deleted views for `table`, default first. |
 | POST | `/api/table-views` | Table read | Body: `{ table, name, isDefault?, config }`. `config` strictly rejects unknown keys (never search text). Setting `isDefault: true` clears any previous default for that `(user, table)` in the same transaction. |
 | PATCH | `/api/table-views/:id` | Table read | Body: `{ name?, isDefault?, config? }`. Own views only (`404` otherwise). |
 | DELETE | `/api/table-views/:id` | Table read | Soft-deletes the view (`deleted_at = now()`, `is_default = false`). Own views only (`404` otherwise). |

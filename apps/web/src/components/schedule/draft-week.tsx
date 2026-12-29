@@ -937,7 +937,7 @@ export function DraftSessionForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
+      <div className={cn('relative min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
         {source && (
           <SessionCard
             // A copy leaves the original where it is: only its own time.

@@ -478,7 +478,7 @@ export function AdvancedFilterSheet<F extends string>({
             {draft.items.length === 0 ? (
               <div className="rounded-lg border border-dashed px-4 py-8 text-center">
                 <p className="text-sm text-muted-foreground">No conditions yet.</p>
-                <p className="mt-1 text-xs text-muted-foreground">Add a condition or group below to narrow the table.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Add a condition or group below to narrow what is shown.</p>
               </div>
             ) : (
               <div className="space-y-2.5">

@@ -1,7 +1,7 @@
 # Calendar
 
 ## Overview
-Three screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
+Three screens of sessions from Clockify, under **Calendar** in the sidebar. Links at the top switch between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
 
 Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
 
@@ -35,12 +35,16 @@ Accounts that see only their own sessions (`appointments.read_own`) get one scre
 ### Toolbar
 Every calendar has the same toolbar (`CalendarToolbar`, `components/calendar/calendar-chrome.tsx`): the three screens, My calendar, the profiles' Schedule tabs and the clinic's usual week (**Recurring sessions**, without the dates). Always in this order:
 1. The dates: Today, back, forward, and the range, which opens a date picker.
-2. What narrows them: the search box, **Filter**, then that screen's own switches (Only staff with sessions, Draft, Find someone).
-3. What is shown and how: Booked or Recurring sessions, Day / Week / …, and New session.
+2. What narrows them: the search box, **Filter**, **Advanced**, **Views**, then that screen's own switch (Only staff with sessions).
+3. How it is shown: Day / Week / …, and New session.
 
-It goes by its own width, not the window's (a container query), so an open sidebar or a profile counts: one row where it all fits, else two (three on a narrow tablet in Staff view). On a phone it is three rows (dates; search, Filter and **Options**, which folds the switches; the view and New session), and the year is left out of the dates when it is this year.
+It goes by its own width, not the window's (a container query), so an open sidebar or a profile counts: one row where it all fits (the search box gives way first), else two. On a phone it is three rows (dates; search, Filter and **Options**, which folds the rest; the view and New session), and the year is left out of the dates when it is this year.
 
-The line below (`CalendarStatus`) has the totals on the left, with how many cancelled sessions are on screen (the totals leave them out), and the discipline colours on the right. **Key** explains the outlines, symbols and shading; on a phone the colours are in there too. The usual week has only the colours.
+**The grid gets the height.** On the three screens and My calendar there is one line above the toolbar (`CalendarHeader`): the links, Booked or Recurring sessions, **Draft** (Staff and Client view), the totals and the Key. There is no page heading: the top bar names the page. On a profile and on a phone, Booked or Recurring sessions and Draft are in the toolbar, and a profile has the totals under it.
+
+Only the grid and the pane beside it scroll, never the whole page, down to a window about 450px high (`CalendarPage`, and `page` on `CalendarWithPane`). Whatever scrolls inside a side pane must be `relative`: the hidden field of a dropdown is positioned absolutely, and would else hang out of the pane and give the page a scroll bar.
+
+The totals (`CalendarStatus`) say how many cancelled sessions are on screen (they leave them out), with the discipline colours beside them where there is room. **Key** explains the outlines, symbols and shading; the colours are in there too. The usual week has only the colours.
 
 ### Filter
 One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`), the same one the tables use (`FilterMenu`), with a chip for each filter that is on:
@@ -50,7 +54,16 @@ One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`
 - **Staff and Client view:** a filter leaves only the rows with a matching session. A person ticked by name stays listed with none.
 - Totals follow the filter and say "(filtered)". Weekly goals and hours goals always count every session.
 - It works in the browser on the sessions already loaded (`packages/shared/src/calendar-filter.ts`): no request, so no extra audit event.
-- It is kept in memory only, never in the URL or the browser's storage, because it can name a client. Leaving the page clears it.
+- It is kept in memory only, never in the URL or the browser's storage, because it can name a client. Leaving the page clears it, unless it is saved as a view.
+
+**Advanced** (Shift+F) is the tables' own sheet (`AdvancedFilterSheet`) on the same fields: match All or Any, one level of groups, and is / is not / contains / does not contain / is empty / is not empty. Fields whose value is an id or a code (staff, client, discipline, session type, setting, weekly goal) have no "contains". It is on every calendar, profiles and the usual week too.
+- In Staff and Client view a rule about the person (or the weekly goal) is judged on the row, so "Staff is not X" keeps the others with an empty week; a rule about sessions, "is not" included, needs a session that matches (`calendarRowMatches`).
+- An advanced filter shows as one chip that opens the sheet again.
+
+**Views** (V) saves the filter, the mode (Day / Week / Month / Agenda) and the Only with sessions switch under a name; never the dates, the search or Draft.
+- The tables' saved views ([table-toolkit](../table-toolkit/README.md)): `/api/table-views`, per person, on the server only, soft-deleted, audited without names or values. Table keys `calendar_schedule` (My calendar too), `calendar_staff` and `calendar_clients`; reading and saving them needs `appointments.read` or `appointments.read_own`, like the calendar itself.
+- The starred view is applied once when the page opens, except when it was opened on one session's day (a notification), so nothing hides that session. D / W / M / A from another calendar keeps the mode asked for and takes only the filter.
+- Not on profiles or the usual week.
 - On a phone it opens as a sheet from the bottom, with **Clear all** and a **Show N** button.
 
 ### Moving and duplicating sessions

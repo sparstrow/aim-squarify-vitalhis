@@ -330,7 +330,7 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
     const { done, unchanged, failed } = save.data;
     return (
       <>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+        <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
           <Alert>
             {failed ? <AlertTriangle /> : <CheckCircle2 />}
             <AlertTitle>{plural(done)} updated</AlertTitle>
@@ -351,7 +351,7 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
 
   return (
     <>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
+      <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         <FieldBlock id={ids} field="staff" on={on.staff} onToggle={toggle('staff')}>
           {options.isError ? (
             <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
