@@ -1,8 +1,8 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Loader2, Lock, MessageSquare, Pencil, Plus, Stethoscope, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Loader2, Lock, MessageSquare, Pencil, Plus, Stethoscope, Trash2, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { PREFERRED_NOTE_MAX, isAssistantService, sessionSetting, type AgreedSchedule, type AppointmentBulkResult, type ClientDetail, type ServiceLocationPlans, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
+import { PREFERRED_NOTE_MAX, isAssistantService, goalText, sessionSetting, type AgreedSchedule, type AppointmentBulkResult, type ClientDetail, type ClientGoal, type ServiceLocationPlans, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,8 +15,9 @@ import { Switch } from '@/components/ui/switch';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { HelpTarget } from '@/components/help/help-target';
 import { OpenStaffProfile, PROFILE_BUTTON_IN_BADGE } from '@/components/open-profile-button';
-import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
+import { GoalCard, GoalDialog, agreedScheduleKey, goalDates, isUpcoming, saveAgreedSchedule, splitGoals, useAgreedScheduleQuery, useRemoveGoal } from '@/components/schedule/agreed-schedule';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { StandingTally } from '@/components/schedule/standing-sessions';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
 import { dayText } from '@/components/caseload/switch-dialog';
 import { ServiceHoldLine } from '@/components/service-hold';
@@ -47,10 +48,24 @@ const keepDetail = (qc: QueryClient, next: ClientDetail) => {
   void qc.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
 };
 
+/** The services under their discipline, by name; the ones with none last. One group without a name when they aren't known. */
+function byDiscipline(services: ClientDetail['services'], schedule: AgreedSchedule | undefined) {
+  const names = new Map(schedule?.services.map((s) => [s.id, s.discipline]));
+  const groups = new Map<string | null, ClientDetail['services']>();
+  for (const s of services) {
+    const name = names.get(s.id) ?? null;
+    groups.set(name, [...(groups.get(name) ?? []), s]);
+  }
+  return [...groups]
+    .map(([name, list]) => ({ name, services: list }))
+    .sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : a.name.localeCompare(b.name)));
+}
+
 /**
  * The services a client takes: a row each with, for someone who can plan schedules, its location (what
- * fills in the location of their sessions), its therapists and whether it needs a therapist assistant.
- * The rows are for reading; adding one and changing one each open a pop-up that saves by itself.
+ * fills in the location of their sessions), its therapists, whether it needs a therapist assistant, and
+ * its weekly goal with what the recurring sessions give. Those rows are grouped by discipline.
+ * The rows are for reading; a service and a goal are each added and changed in a pop-up that saves by itself.
  */
 export function ClientServicesSection({ c }: { c: ClientDetail }) {
   const rules = useNameRules();
@@ -82,8 +97,15 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
     },
     onError: (err) => toast.error(err.message),
   });
+  const [goal, setGoal] = useState<{ goal: ClientGoal | null; serviceId: string } | null>(null);
+  const [showPast, setShowPast] = useState(false);
+  const removeGoal = useRemoveGoal(c.id);
+  const { current, past } = splitGoals(schedule?.goals ?? []);
+  // Still agreed, for a service that was taken off the client.
+  const loose = current.filter((g) => !c.services.some((s) => s.id === g.serviceId));
+  const groups = byDiscipline(c.services, schedule);
   const placed = schedule?.serviceLocations;
-  const cols = !schedule ? 'minmax(0,1fr) auto' : 'minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.6fr) 6rem 4.5rem';
+  const cols = !schedule ? 'minmax(0,1fr) auto' : 'minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) minmax(0,1.5fr) 4.5rem';
   const placeName = (id: string | null | undefined) => placed?.options.find((o) => o.id === id)?.name;
 
   return (
@@ -91,7 +113,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${ids}-title`} className="flex items-center gap-2 text-sm font-medium">
           <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services</HelpTarget>
+          <HelpTarget help={canPlan ? CLIENTS_HELP.servicesAndGoals : CLIENTS_HELP.servicesTaken}>{canPlan ? 'Services and weekly goals' : 'Services'}</HelpTarget>
         </h3>
         {canEdit && (
           <Button variant="outline" size="sm" className="h-7" data-fill="services" onClick={() => setDialog({ service: null })} disabled={canPlan && !schedule}>
@@ -116,7 +138,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
       ) : (
         <div className="overflow-hidden rounded-md border" style={{ '--cols': cols } as CSSProperties}>
           {schedule && (
-            <div className="hidden items-center gap-4 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground @2xl:grid @2xl:[grid-template-columns:var(--cols)]">
+            <div className="hidden items-center gap-4 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground @3xl:grid @3xl:[grid-template-columns:var(--cols)]">
               <span>Service</span>
               <span>
                 <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Location</HelpTarget>
@@ -125,109 +147,171 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                 <HelpTarget help={SCHEDULE_HELP.preferredStaff}>Therapists</HelpTarget>
               </span>
               <span>
-                <HelpTarget help={SCHEDULE_HELP.therapistAssistant}>Assistant</HelpTarget>
+                <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goal</HelpTarget>
               </span>
               <span />
             </div>
           )}
-          <ul className="divide-y">
-            {c.services.map((s) => {
-              // The assistant goes where the session is, so its own service has nothing to set.
-              const plain = isAssistantService(s.name, rules);
-              const team = schedule?.serviceStaff.filter((r) => r.serviceId === s.id) ?? [];
-              const noTherapist = !!schedule?.missing.therapistServiceIds.includes(s.id);
-              const only = team.some((r) => r.keep);
-              const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
-              const answer = placed?.services.find((x) => x.serviceId === s.id);
-              const suggested = placed?.suggested.find((x) => x.serviceId === s.id)?.locationId;
-              const noLocation = !!schedule?.missing.locationServiceIds.includes(s.id);
-              const removing = remove.isPending && remove.variables === s.id;
-              return (
-                <li
-                  key={s.id}
-                  className={cn('relative grid items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm @2xl:[grid-template-columns:var(--cols)]', s.needsReview && 'bg-warning/10')}
-                >
-                  <div className="min-w-0 @max-2xl:pr-18 max-md:pr-24">
-                    <span className="flex items-center gap-1.5 font-medium" title={serviceHint(s)}>
-                      <ServiceStateIcon service={s} />
-                      <span className="min-w-0 break-words">{s.name}</span>
-                    </span>
-                    {s.needsReview && (
-                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-amber-800 dark:text-warning">
-                        <HelpTarget help={CLIENTS_HELP.serviceReview}>Needs review</HelpTarget>
-                        {canEdit &&
-                          (['keep', 'remove'] as const).map((action) => (
-                            <Button key={action} size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={review.isPending} onClick={() => review.mutate({ serviceId: s.id, action })}>
-                              {action === 'keep' ? 'Keep' : 'Remove'}
+          {groups.map((group) => (
+            <div key={group.name ?? ''} className="border-t first:border-t-0">
+              {(groups.length > 1 || group.name) && <h4 className="border-b bg-muted/40 px-3 py-1.5 text-xs font-medium">{group.name ?? 'Other services'}</h4>}
+              <ul className="divide-y">
+                {group.services.map((s) => {
+                  // The assistant goes where the session is, so its own service has nothing to set.
+                  const plain = isAssistantService(s.name, rules);
+                  const team = schedule?.serviceStaff.filter((r) => r.serviceId === s.id) ?? [];
+                  const noTherapist = !!schedule?.missing.therapistServiceIds.includes(s.id);
+                  const only = team.some((r) => r.keep);
+                  const goals = current.filter((g) => g.serviceId === s.id).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+                  const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
+                  const answer = placed?.services.find((x) => x.serviceId === s.id);
+                  const suggested = placed?.suggested.find((x) => x.serviceId === s.id)?.locationId;
+                  const noLocation = !!schedule?.missing.locationServiceIds.includes(s.id);
+                  const removing = remove.isPending && remove.variables === s.id;
+                  return (
+                    <li
+                      key={s.id}
+                      className={cn('relative grid items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm @3xl:[grid-template-columns:var(--cols)]', s.needsReview && 'bg-warning/10')}
+                    >
+                      <div className="min-w-0 @max-3xl:pr-18 max-md:pr-24">
+                        <span className="flex items-center gap-1.5 font-medium" title={serviceHint(s)}>
+                          <ServiceStateIcon service={s} />
+                          <span className="min-w-0 break-words">{s.name}</span>
+                        </span>
+                        {s.needsReview && (
+                          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-amber-800 dark:text-warning">
+                            <HelpTarget help={CLIENTS_HELP.serviceReview}>Needs review</HelpTarget>
+                            {canEdit &&
+                              (['keep', 'remove'] as const).map((action) => (
+                                <Button key={action} size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={review.isPending} onClick={() => review.mutate({ serviceId: s.id, action })}>
+                                  {action === 'keep' ? 'Keep' : 'Remove'}
+                                </Button>
+                              ))}
+                          </span>
+                        )}
+                      </div>
+                      {/* Under the name when stacked; on its own line under the whole row when there are columns. */}
+                      {!plain && (
+                        <div className="min-w-0 @3xl:order-last @3xl:col-span-full">
+                          <ServiceHoldLine c={c} s={s} canEdit={canEdit} />
+                        </div>
+                      )}
+                      {schedule && (
+                        <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', (plain || !answer?.locationId) && 'text-muted-foreground')}>
+                          {plain ? 'Where the session is' : answer ? (placeName(answer.locationId) ?? 'No fixed location') : 'No location yet'}
+                          {!plain && !answer && suggested && !s.endedOn && (
+                            <Button size="sm" variant="outline" className="h-6 px-2 text-xs" title="Their recurring sessions are all there" onClick={() => setDialog({ service: s, suggested })}>
+                              Use {placeName(suggested)}
                             </Button>
+                          )}
+                        </div>
+                      )}
+                      {schedule && (
+                        <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', plain && '@max-3xl:hidden')}>
+                          {team.map((r) => (
+                            <Badge key={r.staffId} variant="secondary" className="font-normal" title={r.note ?? undefined}>
+                              {r.staffName}
+                              {datesText(r) && <span className="text-muted-foreground">{datesText(r)}</span>}
+                              {r.note && <MessageSquare aria-label={`Note: ${r.note}`} />}
+                              <OpenStaffProfile staffId={r.staffId} name={r.staffName} className={PROFILE_BUTTON_IN_BADGE} />
+                            </Badge>
                           ))}
-                      </span>
-                    )}
-                    {!plain && <ServiceHoldLine c={c} s={s} canEdit={canEdit} />}
-                  </div>
-                  {schedule && (
-                    <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', (plain || !answer?.locationId) && 'text-muted-foreground')}>
-                      {plain ? 'Where the session is' : answer ? (placeName(answer.locationId) ?? 'No fixed location') : 'No location yet'}
-                      {!plain && !answer && suggested && !s.endedOn && (
-                        <Button size="sm" variant="outline" className="h-6 px-2 text-xs" title="Their recurring sessions are all there" onClick={() => setDialog({ service: s, suggested })}>
-                          Use {placeName(suggested)}
-                        </Button>
+                          {only && (
+                            <Badge variant="outline" className="border-primary/40 font-normal text-primary">
+                              <Lock aria-hidden="true" />
+                              Only them
+                            </Badge>
+                          )}
+                          {!team.length && !plain && <span className="text-muted-foreground">{noTherapist ? 'No therapist picked yet' : 'Any therapist'}</span>}
+                          {assisted && (
+                            <Badge variant="outline" className="font-normal">
+                              <UserPlus aria-hidden="true" />
+                              Assistant needed
+                            </Badge>
+                          )}
+                        </div>
                       )}
-                    </div>
-                  )}
-                  {schedule && (
-                    <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', plain && '@max-2xl:hidden')}>
-                      {team.map((r) => (
-                        <Badge key={r.staffId} variant="secondary" className="font-normal" title={r.note ?? undefined}>
-                          {r.staffName}
-                          {datesText(r) && <span className="text-muted-foreground">{datesText(r)}</span>}
-                          {r.note && <MessageSquare aria-label={`Note: ${r.note}`} />}
-                          <OpenStaffProfile staffId={r.staffId} name={r.staffName} className={PROFILE_BUTTON_IN_BADGE} />
-                        </Badge>
-                      ))}
-                      {only && (
-                        <Badge variant="outline" className="border-primary/40 font-normal text-primary">
-                          <Lock aria-hidden="true" />
-                          Only them
-                        </Badge>
+                      {schedule && (
+                        <div className="min-w-0 space-y-1">
+                          {goals.map((g) => (
+                            <div key={g.id} className="space-y-0.5">
+                              <button
+                                type="button"
+                                className="group inline-flex max-w-full items-center gap-1.5 rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label={`Change the ${s.name} goal: ${goalText(g)}`}
+                                onClick={() => setGoal({ goal: g, serviceId: s.id })}
+                              >
+                                {goalText(g)}
+                                <Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+                              </button>
+                              {(isUpcoming(g) || g.endsOn) && <p className="text-xs text-muted-foreground">{goalDates(g)}</p>}
+                              {g.note && <p className="text-xs text-muted-foreground italic">{g.note}</p>}
+                              <StandingTally goal={g} standing={schedule.standing} />
+                            </div>
+                          ))}
+                          {!goals.length &&
+                            // Nobody agrees hours of the assistant's own service.
+                            !plain &&
+                            (s.endedOn && s.endedOn < todayIso() ? (
+                              <span className="text-muted-foreground">No goal</span>
+                            ) : (
+                              <Button size="sm" variant="outline" className="h-6 px-2 text-xs" data-fill="goal" aria-label={`Add a weekly goal for ${s.name}`} onClick={() => setGoal({ goal: null, serviceId: s.id })}>
+                                <Plus aria-hidden="true" />
+                                Add goal
+                              </Button>
+                            ))}
+                        </div>
                       )}
-                      {!team.length && !plain && <span className="text-muted-foreground">{noTherapist ? 'None picked yet' : 'Any therapist'}</span>}
-                    </div>
-                  )}
-                  {schedule && (
-                    <div className={cn(assisted ? 'text-foreground' : 'text-muted-foreground @max-2xl:hidden')}>
-                      {assisted ? (
-                        <>
-                          Needed<span className="@2xl:hidden">: therapist assistant</span>
-                        </>
-                      ) : (
-                        !plain && 'No'
-                      )}
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-1 @max-2xl:absolute @max-2xl:top-1.5 @max-2xl:right-2">
-                    {schedule && !plain && (
-                      <Button variant="ghost" size="icon" className="size-8" data-fill={[noTherapist && 'serviceTherapist', noLocation && 'serviceLocation'].filter(Boolean).join(' ') || undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                    )}
-                    {canEdit && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-muted-foreground hover:text-destructive"
-                        aria-label={`Remove ${s.name}`}
-                        disabled={remove.isPending}
-                        onClick={() => window.confirm(`Remove ${s.name} from this client?`) && remove.mutate(s.id)}
-                      >
-                        {removing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
+                      <div className="flex justify-end gap-1 @max-3xl:absolute @max-3xl:top-1.5 @max-3xl:right-2">
+                        {schedule && !plain && (
+                          <Button variant="ghost" size="icon" className="size-8" data-fill={[noTherapist && 'serviceTherapist', noLocation && 'serviceLocation'].filter(Boolean).join(' ') || undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        )}
+                        {canEdit && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-destructive"
+                            aria-label={`Remove ${s.name}`}
+                            disabled={remove.isPending}
+                            onClick={() => window.confirm(`Remove ${s.name} from this client?`) && remove.mutate(s.id)}
+                          >
+                            {removing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {loose.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-xs font-medium text-muted-foreground">Goals for services they don’t take any more</h4>
+          <ul className="space-y-2">
+            {loose.map((g) => (
+              <GoalCard key={g.id} goal={g} upcoming={isUpcoming(g)} onEdit={() => setGoal({ goal: g, serviceId: g.serviceId })} onDelete={() => removeGoal.mutate(g)} deleting={removeGoal.isPending && removeGoal.variables?.id === g.id} />
+            ))}
           </ul>
+        </div>
+      )}
+      {past.length > 0 && (
+        <div className="space-y-2">
+          <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
+            {showPast ? 'Hide' : 'Show'} past goals ({past.length})
+          </Button>
+          {showPast && (
+            <ul className="space-y-2 opacity-75">
+              {past.map((g) => (
+                <GoalCard key={g.id} goal={g} onEdit={() => setGoal({ goal: g, serviceId: g.serviceId })} onDelete={() => removeGoal.mutate(g)} deleting={removeGoal.isPending && removeGoal.variables?.id === g.id} />
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -239,6 +323,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
 
       <ServiceLegend />
 
+      {goal && schedule && <GoalDialog clientId={c.id} schedule={schedule} goal={goal.goal} serviceId={goal.serviceId} onClose={() => setGoal(null)} />}
       {dialog && <ServiceDialog c={c} schedule={schedule} service={dialog.service} suggested={dialog.suggested} onClose={() => setDialog(null)} />}
     </section>
   );

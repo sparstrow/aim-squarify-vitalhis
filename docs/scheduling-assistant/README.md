@@ -27,6 +27,7 @@ Each week's draft is built from them (step 5). Goals and recurring sessions are 
   - **Add goal** shows a form with a live summary ("6 h a week · 2 h sessions (3 a week)").
   - **Renewals:** adding a goal for a service that already has an ongoing one from an earlier date ends the old one the day before. The form says so ("The current ABA goal … will end on Feb 28").
   - **Remove** is for goals entered by mistake. To stop a goal, set an end date instead.
+- **On the client profile's Agreed schedule tab** the goals are in the [Services and weekly goals](../clients/README.md) card, each on its service's row. Clicking a goal opens the same form, with **Remove**, and **New goal from a date** for a renewal.
 - **Recurring sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
   - One card per recurring session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove. Past ones, with no date left before they end (`checkedOn` is null, the same rule as *Ended* on the [recurring sessions page](../standing-sessions/README.md)), are hidden. The **Show past (N)** switch beside **Add** lists them under the current ones, latest first, greyed with a dashed border and a **Past** badge. It's off each time the page opens, and isn't there when nothing is past.
   - Each current goal shows what its recurring sessions add up to: "✓ Recurring sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the recurring sessions that apply in the week the goal is in effect from today.
@@ -34,7 +35,7 @@ Each week's draft is built from them (step 5). Goals and recurring sessions are 
   - The form: service, therapist (only those who offer the picked service, with Show all therapists for anyone else; those not taking sessions are listed last), day, start, end and length (hours and minutes, typed; defaults to the goal's agreed length; changing the start or the length moves the end, changing the end changes the length), location and room (room space shown for the next date), from and until.
   - **Remove** is for mistakes; to stop one, set an end date.
 - **Clients page details pane and client profile Overview:** "N recurring sessions a week", with the "to check" badge.
-- **Clients page details pane:** an **Agreed schedule** section lists the current goals, with **Edit** (or **Add goal**) opening the same panel.
+- **Clients page details pane:** the goals are on the services' rows, as on the profile; the **Agreed schedule** section under them has **Edit**, opening the same panel.
 
 **Therapist weekly hours goal (step 4)**
 - **Min** and **max hours a week** per therapist, on the staff profile **Overview** (a **Weekly hours goal** card with its own Edit dialog, `staff.edit`; `PUT /api/staff/:id/week-hours`). The card also shows this week's booked hours against it. Stored on `staff` (`min_week_hours`, `max_week_hours`); not PHI. See [staff-profile](../staff-profile/README.md).
@@ -135,7 +136,7 @@ Recurring sessions may overlap: overlaps are warnings, not errors.
 ## API
 | Route | Permission | Does |
 |---|---|---|
-| `GET /api/clients/:id/agreed-schedule` | `schedule.plan` | The client's services taken, all live goals and recurring sessions (each with `checkedOn` and `warnings`), the therapists that can be picked, and the client's Clockify project id (for the room picker). Audited `client.goals_viewed` (goal and recurring session counts). |
+| `GET /api/clients/:id/agreed-schedule` | `schedule.plan` | The client's services taken (with their discipline's name), all live goals and recurring sessions (each with `checkedOn` and `warnings`), the therapists that can be picked, and the client's Clockify project id (for the room picker). Audited `client.goals_viewed` (goal and recurring session counts). |
 | `POST /api/clients/:id/goals` | `schedule.plan` | Add a goal (201). It ends an earlier ongoing goal for the same service the day before. The errors are listed below. |
 | `PUT /api/clients/:id/goals/:goalId` | `schedule.plan` | Change a goal. A service no longer taken may stay on the goal it was on. Overlaps give 409. |
 | `DELETE /api/clients/:id/goals/:goalId` | `schedule.plan` | Soft delete. |

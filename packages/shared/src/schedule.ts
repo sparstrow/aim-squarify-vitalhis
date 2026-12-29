@@ -439,8 +439,8 @@ export const agreedScheduleSchema = z.object({
   clientId: z.string().uuid(),
   /** The client's Clockify project (for the room picker's checks). */
   projectId: z.string(),
-  /** Services the client takes (client services only): the ones a goal or standing session can be for. */
-  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  /** Services the client takes (client services only): the ones a goal or standing session can be for, with their discipline's name (null = none). */
+  services: z.array(z.object({ id: z.string().uuid(), name: z.string(), discipline: z.string().nullable() })),
   /** Every goal, current and past, by service then start date (newest first). */
   goals: z.array(clientGoalSchema),
   /** Every standing session, current and past, by weekday then start time. */

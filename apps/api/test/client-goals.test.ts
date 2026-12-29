@@ -51,6 +51,8 @@ beforeAll(async () => {
     (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3) RETURNING id`, [WS, p, name])).rows[0]!.id;
   client = await cl('p1', 'Client One');
   other = await cl('p2', 'Client Two');
+  // OT has a discipline; Speech has none.
+  await t.db.query(`UPDATE services SET discipline_id = (SELECT id FROM disciplines WHERE name = 'OT' AND deleted_at IS NULL) WHERE id = $1`, [ot]);
   await t.db.query(`INSERT INTO client_services (client_id, service_id, source) SELECT $1, unnest($2::uuid[]), 'user'`, [client, [ot, speech, admin]]);
   await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [other, speech]);
 });
@@ -84,8 +86,8 @@ describe('client goals (agreed schedule)', () => {
       serviceStaff: [],
       missing: { therapistServiceIds: expect.toSatisfy((x: string[]) => x.length === 2 && x.includes(ot) && x.includes(speech)), locationServiceIds: expect.toSatisfy((x: string[]) => x.length === 2 && x.includes(ot) && x.includes(speech)), locationStandingIds: [], roomStandingIds: [] },
       services: [
-        { id: ot, name: 'OT - Clinic' },
-        { id: speech, name: 'Speech Therapy' },
+        { id: ot, name: 'OT - Clinic', discipline: 'OT' },
+        { id: speech, name: 'Speech Therapy', discipline: null },
       ],
       goals: [],
     });

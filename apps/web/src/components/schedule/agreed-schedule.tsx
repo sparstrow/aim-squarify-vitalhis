@@ -7,14 +7,12 @@ import {
   GOAL_NOTE_MAX,
   clientGoalInputSchema,
   goalText,
-  isAssistantService,
   type AgreedSchedule,
   type ClientGoal,
   type ClientGoalInput,
   type GoalUnit,
   type StandingSession,
 } from '@vitalhis/shared';
-import { useNameRules } from '@/lib/clinic-settings';
 import { PastStandingSwitch, StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
@@ -100,20 +98,36 @@ function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: s
   );
 }
 
+/** Remove a goal entered by mistake. */
+export function useRemoveGoal(clientId: string, onDone?: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (goal: ClientGoal) => api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'DELETE' }),
+    onSuccess: (next) => {
+      saveAgreedSchedule(queryClient, clientId, next);
+      void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
+      toast.success('Goal removed');
+      onDone?.();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+}
+export const confirmRemoveGoal = () => window.confirm('Remove this goal? Use an end date instead if the agreement just changed.');
+
+/** The client's goals that haven't ended, and the ones that have. */
+export function splitGoals(goals: readonly ClientGoal[]) {
+  const on = today();
+  return { current: goals.filter((g) => !isPast(g, on)), past: goals.filter((g) => isPast(g, on)) };
+}
+export const isUpcoming = (g: ClientGoal) => g.startsOn > today();
+
 type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'add-standing' } | { mode: 'edit-standing'; standing: StandingSession } | null;
 
-const FORM_TITLES: Record<NonNullable<Editing>['mode'], string> = {
-  add: 'Add a weekly goal',
-  edit: 'Change the weekly goal',
-  'add-standing': 'Add a recurring session',
-  'edit-standing': 'Change the recurring session',
-};
-
 /**
- * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
- * columns of cards (the profile's Agreed schedule and Availability tabs): `plan` is the goals and the
- * standing sessions; `availability` is when the client can come and the days they're away. `top` is a card shown
- * above the goals (the profile's services). Goals and standing sessions are added and changed in a pop-up.
+ * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in cards
+ * (the profile's Agreed schedule and Availability tabs): `plan` is `top` (the services and their weekly
+ * goals) over the standing sessions; `availability` is when the client can come and the days they're away.
+ * Goals and standing sessions are added and changed in a pop-up.
  */
 export type AgreedPart = 'plan' | 'availability';
 
@@ -125,15 +139,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const [showPastStanding, setShowPastStanding] = useState(false);
   const queryClient = useQueryClient();
 
-  const remove = useMutation({
-    mutationFn: (goal: ClientGoal) => api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'DELETE' }),
-    onSuccess: (next) => {
-      saveAgreedSchedule(queryClient, clientId, next);
-      void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
-      toast.success('Goal removed');
-    },
-    onError: (err) => toast.error(err.message),
-  });
+  const remove = useRemoveGoal(clientId);
   const canDeleteMade = useCanTouchMade('delete');
   const madePrompt = useMadePrompt();
   const removeStanding = useMutation({
@@ -160,34 +166,29 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   }
   const data = query.data;
   const close = () => setEditing(null);
-  const form = editing && (
+  const goalMode = editing?.mode === 'add' || editing?.mode === 'edit';
+  const form = editing && goalMode ? (
+    <GoalDialog clientId={clientId} schedule={data} goal={editing.mode === 'edit' ? editing.goal : null} defaultFrom={defaultFrom} onClose={close} />
+  ) : editing && (
     <Dialog open onOpenChange={(o) => !o && close()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
-          <DialogTitle>{FORM_TITLES[editing.mode]}</DialogTitle>
-          <DialogDescription>
-            {editing.mode === 'add' || editing.mode === 'edit' ? 'How much of a service the family agreed to each week.' : 'A session that happens every week at the same time.'}
-          </DialogDescription>
+          <DialogTitle>{editing.mode === 'edit-standing' ? 'Change the recurring session' : 'Add a recurring session'}</DialogTitle>
+          <DialogDescription>A session that happens every week at the same time.</DialogDescription>
         </DialogHeader>
-        {editing.mode === 'add-standing' || editing.mode === 'edit-standing' ? (
-          <StandingForm
-            inDialog
-            clientId={clientId}
-            schedule={data}
-            standing={editing.mode === 'edit-standing' ? editing.standing : null}
-            onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
-            onDone={close}
-          />
-        ) : (
-          <GoalForm clientId={clientId} schedule={data} goal={editing.mode === 'edit' ? editing.goal : null} defaultFrom={defaultFrom} onDone={close} />
-        )}
+        <StandingForm
+          inDialog
+          clientId={clientId}
+          schedule={data}
+          standing={editing.mode === 'edit-standing' ? editing.standing : null}
+          onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
+          onDone={close}
+        />
       </DialogContent>
     </Dialog>
   );
 
-  const on = today();
-  const current = data.goals.filter((g) => !isPast(g, on));
-  const past = data.goals.filter((g) => isPast(g, on));
+  const { current, past } = splitGoals(data.goals);
   const noServices = data.services.length === 0;
 
   const onSaved = (next: AgreedSchedule) => saveAgreedSchedule(queryClient, clientId, next);
@@ -216,7 +217,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
               key={g.id}
               goal={g}
               standing={data.standing}
-              upcoming={g.startsOn > on}
+              upcoming={isUpcoming(g)}
               onEdit={() => setEditing({ mode: 'edit', goal: g })}
               onDelete={() => remove.mutate(g)}
               deleting={remove.isPending && remove.variables?.id === g.id}
@@ -275,20 +276,22 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
         <CardContent className="max-md:px-4">{node}</CardContent>
       </Card>
     );
-    const columns = part === 'availability' ? [[card(availability, 'availability')], [card(timeOff, 'time-off')]] : [[card(goals, 'goals')], [card(standing, 'standing')]];
     return (
       <div className="space-y-4">
         {form}
         {madePrompt.element}
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          {columns.map((col, i) => (
-            <div key={i} className="min-w-0 space-y-4">
-              {i === 0 && top}
-              {col}
-            </div>
-          ))}
-        </div>
-        {part === 'plan' && note}
+        {part === 'plan' ? (
+          <>
+            {top}
+            {card(standing, 'standing')}
+            {note}
+          </>
+        ) : (
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 *:min-w-0">
+            {card(availability, 'availability')}
+            {card(timeOff, 'time-off')}
+          </div>
+        )}
       </div>
     );
   }
@@ -308,7 +311,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   );
 }
 
-function GoalCard({
+export function GoalCard({
   goal,
   standing,
   upcoming,
@@ -352,7 +355,7 @@ function GoalCard({
             size="icon"
             className="size-8 text-muted-foreground hover:text-destructive"
             disabled={deleting}
-            onClick={() => window.confirm('Remove this goal? Use an end date instead if the agreement just changed.') && onDelete()}
+            onClick={() => confirmRemoveGoal() && onDelete()}
             aria-label={`Remove the ${goal.serviceName} goal`}
           >
             {deleting ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
@@ -363,14 +366,42 @@ function GoalCard({
   );
 }
 
-function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; defaultFrom?: string; onDone: () => void }) {
+/** Add a weekly goal (`goal` null), for `serviceId` when it's known, or change one. */
+export function GoalDialog({ clientId, schedule, goal, serviceId, defaultFrom, onClose }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; serviceId?: string; defaultFrom?: string; onClose: () => void }) {
+  // From a goal: agree a new amount from a date, which ends this one the day before.
+  const [renew, setRenew] = useState(false);
+  const editing = renew ? null : goal;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
+          <DialogTitle>{editing ? 'Change the weekly goal' : renew ? 'New goal from a date' : 'Add a weekly goal'}</DialogTitle>
+          <DialogDescription>How much of a service the family agreed to each week.</DialogDescription>
+        </DialogHeader>
+        <GoalForm
+          key={String(renew)}
+          clientId={clientId}
+          schedule={schedule}
+          goal={editing}
+          like={renew ? goal : null}
+          serviceId={goal?.serviceId ?? serviceId}
+          defaultFrom={defaultFrom}
+          onRenew={editing && schedule.services.some((s) => s.id === editing.serviceId) ? () => setRenew(true) : undefined}
+          onDone={onClose}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function GoalForm({ clientId, schedule, goal, like, serviceId: forService, defaultFrom, onRenew, onDone }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; /** The goal a new one follows: starts with its unit and session length. */ like?: ClientGoal | null; serviceId?: string; defaultFrom?: string; onRenew?: () => void; onDone: () => void }) {
   const queryClient = useQueryClient();
   // A goal's service may no longer be taken; keep it selectable while editing that goal.
-  const services = goal && !schedule.services.some((s) => s.id === goal.serviceId) ? [...schedule.services, { id: goal.serviceId, name: goal.serviceName }] : schedule.services;
-  const [serviceId, setServiceId] = useState(goal?.serviceId ?? (services.length === 1 ? services[0]!.id : ''));
-  const [unit, setUnit] = useState<GoalUnit>(goal?.unit ?? 'hours');
+  const services = goal && !schedule.services.some((s) => s.id === goal.serviceId) ? [...schedule.services, { id: goal.serviceId, name: goal.serviceName, discipline: null }] : schedule.services;
+  const [serviceId, setServiceId] = useState(goal?.serviceId ?? forService ?? (services.length === 1 ? services[0]!.id : ''));
+  const [unit, setUnit] = useState<GoalUnit>((goal ?? like)?.unit ?? 'hours');
   const [amount, setAmount] = useState(goal ? String(goal.amount) : '');
-  const [length, setLength] = useState<number | null>(goal?.sessionMinutes ?? null);
+  const [length, setLength] = useState<number | null>((goal ?? like)?.sessionMinutes ?? null);
   const [startsOn, setStartsOn] = useState(goal?.startsOn ?? defaultFrom ?? today());
   const [endsOn, setEndsOn] = useState(goal?.endsOn ?? '');
   const [note, setNote] = useState(goal?.note ?? '');
@@ -407,6 +438,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
       onDone();
     },
   });
+  const remove = useRemoveGoal(clientId, onDone);
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (check.success && !save.isPending) save.mutate();
@@ -415,6 +447,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 max-md:px-4">
+        {onRenew && (
+          <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs">
+            Did the family agree to a different amount from a date?
+            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onRenew}>
+              New goal from a date
+            </Button>
+          </p>
+        )}
         <div className="space-y-2">
           <Label htmlFor="goal-service">Service</Label>
           <Combobox
@@ -518,10 +558,16 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
         )}
       </div>
       <div className="flex justify-end gap-2 border-t px-6 py-4 max-md:px-4">
+        {goal && (
+          <Button type="button" variant="ghost" className="mr-auto text-destructive hover:text-destructive" disabled={save.isPending || remove.isPending} onClick={() => confirmRemoveGoal() && remove.mutate(goal)}>
+            {remove.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+            Remove
+          </Button>
+        )}
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!check.success || save.isPending}>
+        <Button type="submit" disabled={!check.success || save.isPending || remove.isPending}>
           {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
           {goal ? 'Save goal' : 'Add goal'}
         </Button>
@@ -530,25 +576,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
   );
 }
 
-/** Clients page details pane: the client's current goals, with Edit opening the agreed schedule. Only with schedule.plan. */
+/** Clients page details pane, under the services: how many recurring sessions, and the way into the agreed schedule. Only with schedule.plan. */
 export function AgreedScheduleSection({ client }: { client: { id: string; name: string } }) {
-  const rules = useNameRules();
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? client.id : null);
   const agreed = useAgreedSchedule();
   if (!canPlan) return null;
   const on = today();
-  const current = query.data?.goals.filter((g) => !isPast(g, on)) ?? [];
   const standingNow = query.data?.standing.filter((x) => x.endsOn === null || x.endsOn >= on).length ?? 0;
-  const assistantServices =
-    query.data?.services.filter((s) => !isAssistantService(s.name, rules) && query.data!.assistant.serviceIds.includes(s.id)).map((s) => s.name) ?? [];
-  const places = query.data
-    ? query.data.serviceLocations.services.flatMap((x) => {
-        const service = query.data!.services.find((s) => s.id === x.serviceId)?.name;
-        const place = query.data!.serviceLocations.options.find((o) => o.id === x.locationId)?.name;
-        return service && place ? [`${service}: ${place}`] : [];
-      })
-    : [];
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -557,41 +592,20 @@ export function AgreedScheduleSection({ client }: { client: { id: string; name: 
           <HelpTarget help={SCHEDULE_HELP.agreedSchedule}>Agreed schedule</HelpTarget>
         </h3>
         <Button variant="outline" size="sm" className="h-7" onClick={() => agreed.open(client)} disabled={!query.data}>
-          {current.length || standingNow > 0 || assistantServices.length > 0 || places.length > 0 ? 'Edit' : 'Add goal'}
+          Edit
         </Button>
       </div>
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       ) : !query.data ? (
-        <Skeleton className="h-10 w-full" aria-label="Loading agreed schedule" />
-      ) : current.length ? (
-        <ul className="space-y-1">
-          {current.map((g) => (
-            <li key={g.id} className="text-sm">
-              <span className="font-medium">{g.serviceName}</span>
-              <span className="text-muted-foreground"> · {goalText(g)}</span>
-              {g.startsOn > on && <span className="text-xs text-muted-foreground"> · {goalDates(g)}</span>}
-            </li>
-          ))}
-        </ul>
+        <Skeleton className="h-5 w-full" aria-label="Loading agreed schedule" />
+      ) : standingNow > 0 ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          {standingNow} recurring {standingNow === 1 ? 'session' : 'sessions'} a week
+          <StandingWarningsBadge standing={query.data.standing} />
+        </p>
       ) : (
-        <p className="text-sm text-muted-foreground">No weekly goal yet.</p>
-      )}
-      {standingNow > 0 && (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          {standingNow} standing {standingNow === 1 ? 'session' : 'sessions'} a week
-          <StandingWarningsBadge standing={query.data!.standing} />
-        </p>
-      )}
-      {places.length > 0 && (
-        <p className="truncate text-xs text-muted-foreground" title={places.join(', ')}>
-          Locations: {places.join(', ')}
-        </p>
-      )}
-      {assistantServices.length > 0 && (
-        <p className="truncate text-xs text-muted-foreground" title={`Therapist assistant needed for ${assistantServices.join(', ')}`}>
-          Therapist assistant: {assistantServices.join(', ')}
-        </p>
+        <p className="text-sm text-muted-foreground">No recurring sessions yet.</p>
       )}
       {agreed.sheet}
     </section>

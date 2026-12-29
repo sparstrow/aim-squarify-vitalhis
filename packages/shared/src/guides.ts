@@ -24,7 +24,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
       },
       {
-        text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The recurring sessions are on the right. The amber number on the tab is how many recurring sessions need checking.',
+        text: 'Agreed schedule starts with Services and weekly goals, grouped by discipline: a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, its weekly goal, and how much of the goal the recurring sessions give. Add service and the pencil on a row open a pop-up. Click a goal to change it, or Add goal. The recurring sessions are in the card below. The amber number on the tab is how many recurring sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
@@ -219,7 +219,7 @@ export const GUIDES: Guide[] = [
     needs: 'appointments.create',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services and weekly goals, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
         shot: { src: 'assistant-client.png', caption: 'The assistant switch at the bottom of a service’s pop-up.' },
       },
       {
@@ -285,7 +285,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'duration-recurring.png', caption: 'A recurring session: day, start, end and length.' },
       },
       {
-        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Type it when the family agreed on one, or leave it empty when any length is fine.',
+        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Click the goal, or Add goal on the service’s row. Type the length when the family agreed on one, or leave it empty when any length is fine.',
         shot: { src: 'duration-goal.png', caption: 'A weekly goal of 9 h, in 3 h sessions.' },
       },
     ],
@@ -294,6 +294,39 @@ export const GUIDES: Guide[] = [
       { when: 'The duration is empty or zero', shows: 'The box turns red with “Enter how long it lasts”, and you can’t book or save until it’s filled in.' },
       { when: 'The end is before the start', shows: 'In New session and Edit it means the next day, and “Next day” shows under the End. A recurring or draft session must end by midnight and says so.' },
       { when: 'A recurring or draft session, or a weekly goal', shows: 'Lengths go in whole 5 minutes, up to 12 hours. Anything else shows what to change.' },
+    ],
+  },
+  {
+    id: 'weekly-goals',
+    area: 'Clients',
+    title: 'Set a client’s weekly goals',
+    summary:
+      'The weekly goal is how much of a service the family agreed to. It sits on the service’s row, next to where they have it and who with, and shows whether the recurring sessions give enough.',
+    who: 'Owners, admins and schedulers',
+    needs: 'schedule.plan',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Services and weekly goals lists each service under its discipline. Under each goal you see how much of it the recurring sessions give.',
+        shot: { src: 'goals-card.png', caption: 'OT has a goal, and the recurring sessions meet it. Speech has no goal yet.' },
+      },
+      {
+        text: 'Click Add goal on a service. Pick hours or sessions a week, type the amount, and the session length if one was agreed. Click Add goal.',
+      },
+      {
+        text: 'To correct a goal, click it, change it and click Save goal. When the family agrees to a different amount from a date, click New goal from a date instead: the old goal ends the day before and is kept.',
+        shot: { src: 'goals-change.png', caption: 'A goal opened from its row.' },
+      },
+      {
+        text: 'If the recurring sessions don’t give enough, click Add on the Recurring sessions card below. The location and length are filled in from the service and its goal.',
+      },
+    ],
+    situations: [
+      { when: 'The recurring sessions meet the goal', shows: 'A green tick, for example “Recurring sessions give 6 of 6 h”.' },
+      { when: 'A new goal starts later', shows: 'Both are on the row: the current one with its last day, and the next one with its first day.' },
+      { when: 'A goal has ended', shows: 'It’s under Show past goals, below the services.' },
+      { when: 'You want one total for ABA', shows: 'There isn’t one. Each goal is for one service, because supervision happens during another session and would count twice.' },
+      { when: 'The goal was a mistake', shows: 'Click it, then Remove. If the agreement just changed, use New goal from a date.' },
+      { when: 'You can’t plan schedules', shows: 'A Services tab with the services only, no goals.' },
     ],
   },
   {
@@ -306,7 +339,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, each row shows its location. No location yet with a Use button means their recurring sessions are all at that clinic: click it to check and save it.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services and weekly goals, each row shows its location. No location yet with a Use button means their recurring sessions are all at that clinic: click it to check and save it.',
         shot: { src: 'locations-client.png', caption: 'A service with no location yet, and the suggestion.' },
       },
       {
@@ -1720,7 +1753,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     prereqs: [
       { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
-      { text: 'Set the client’s weekly goals on the Agreed schedule tab: they say how many hours of each service to place.' },
+      { text: 'Set the client’s weekly goals on the Agreed schedule tab, with Add goal on each service’s row: they say how many hours of each service to place.' },
     ],
     steps: [
       {
@@ -1762,7 +1795,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Each service’s weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
@@ -1773,7 +1806,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-list.png', caption: 'Four weekly times, with Time off beside them.' },
       },
       {
-        text: 'On the Agreed schedule tab, under Services at the top, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
+        text: 'On the Agreed schedule tab, under Services and weekly goals, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
         shot: { src: 'client-availability-preferred.png', caption: 'A service’s therapists, with a note for each.' },
       },
       {
@@ -2209,7 +2242,7 @@ export const GUIDES: Guide[] = [
         text: 'Click Save on the card to keep it, or Cancel to put back what was there.',
       },
       {
-        text: 'Go to the Agreed schedule tab. Under Services, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
+        text: 'Go to the Agreed schedule tab. Under Services and weekly goals, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
         shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
       },
       {

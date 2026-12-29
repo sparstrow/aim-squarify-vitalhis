@@ -377,8 +377,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
 export async function loadSchedule(q: DbClient, config: Config, client: AgreedClient): Promise<AgreedSchedule> {
   // One query at a time: q may be a transaction's client.
   const rules = await loadNameRules(q);
-  const services = await q.query<{ id: string; name: string }>(
-    `SELECT s.id, s.name FROM client_services cs JOIN services s ON s.id = cs.service_id
+  const services = await q.query<{ id: string; name: string; discipline: string | null }>(
+    `SELECT s.id, s.name, d.name AS discipline FROM client_services cs JOIN services s ON s.id = cs.service_id
+        LEFT JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL
         WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'
         ORDER BY lower(s.name)`,
     [client.id],

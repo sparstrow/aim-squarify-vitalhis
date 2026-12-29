@@ -1,7 +1,7 @@
 # Location of a service
 
 ## Overview
-The client's **service** is the one place a session's location comes from. In the **Services** table (top of the profile's **Agreed schedule** tab, and the client details pane) every service has a **Location**: one of the clinic's, or **No fixed location** for in-home and online. Until one is picked it says *No location yet* and counts as missing information (**Service location**).
+The client's **service** is the one place a session's location comes from. In the **Services and weekly goals** table (top of the profile's **Agreed schedule** tab, and the client details pane) every service has a **Location**: one of the clinic's, or **No fixed location** for in-home and online. Until one is picked it says *No location yet* and counts as missing information (**Service location**).
 
 - **Every form fills it in** once the client and service are picked: new session, edit session, recurring session and draft session.
   1. The service's location. *No fixed location* leaves it blank on purpose.
