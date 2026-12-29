@@ -9,7 +9,10 @@ import {
   auditSearchSchema,
   filterFieldNames,
   AUDIT_ACTIONS,
+  AUDIT_KINDS,
+  auditKind,
   type AuditColumn,
+  type AuditFilterField,
   type AuditEvent,
   type AuditListResponse,
   type AuditQueryResponse,
@@ -19,7 +22,7 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
-import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
+import { compileFilterTree, invalidFilter, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateTimeCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 interface Row {
@@ -42,7 +45,7 @@ const AUDIT_SELECT = `
 
 const RECORD_SQL = "nullif(concat_ws(':', entity_type, entity_id), '')";
 
-function auditFieldMap(timeZone: string): SqlFieldMap<AuditColumn> {
+function auditFieldMap(timeZone: string): SqlFieldMap<AuditFilterField> {
   return {
     when: { kind: 'date', expr: (bind) => `(occurred_at AT TIME ZONE ${bind(timeZone)})::date` },
     user: { kind: 'text', expr: 'actor_email' },
@@ -50,6 +53,13 @@ function auditFieldMap(timeZone: string): SqlFieldMap<AuditColumn> {
     result: { kind: 'text', expr: 'outcome' },
     record: { kind: 'text', expr: RECORD_SQL },
     ipAddress: { kind: 'text', expr: 'host(ip_address)' },
+    kind: {
+      kind: 'custom',
+      build: (op, values, bind, field) => {
+        if (op !== 'is' || values.some((v) => !(AUDIT_KINDS as readonly string[]).includes(v))) throw invalidFilter(field);
+        return values.length ? `action = ANY(${bind(AUDIT_ACTIONS.filter((a) => values.includes(auditKind(a))))}::text[])` : null;
+      },
+    },
   };
 }
 

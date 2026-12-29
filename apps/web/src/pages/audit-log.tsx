@@ -3,17 +3,22 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Calendar, CheckCircle2, Download, FileText, Globe, Loader2, ScrollText, UserRound, X, Zap } from 'lucide-react';
 import {
   AUDIT_ACTIONS,
+  AUDIT_KIND_LABELS,
+  AUDIT_KINDS,
   countFilterConditions,
   emptyFilterTree,
   EXPORT_MAX_ROWS,
+  setQuickFilterValues,
   type AuditColumn,
   type AuditEvent,
   type AuditExport,
+  type AuditFilterField,
   type AuditFilterTree,
+  type AuditKind,
   type AuditQueryResponse,
   type AuditSearch,
 } from '@vitalhis/shared';
-import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, type FilterFieldDef } from '@/components/data-table';
+import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, StatusTabs, type FilterFieldDef, type StatusTabItem } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -37,7 +42,10 @@ const OUTCOME_STYLE: Record<AuditEvent['outcome'], string> = {
 };
 const OUTCOME_LABEL: Record<AuditEvent['outcome'], string> = { success: 'Success', failure: 'Failed', denied: 'Denied' };
 
-const FILTERS: FilterFieldDef<AuditColumn>[] = [
+type KindTab = 'all' | AuditKind;
+const KIND_TABS: StatusTabItem<KindTab>[] = [{ id: 'all', label: 'All' }, ...AUDIT_KINDS.map((id) => ({ id, label: AUDIT_KIND_LABELS[id] }))];
+
+const FILTERS: FilterFieldDef<AuditFilterField>[] = [
   { key: 'when', label: 'When', kind: 'date', icon: Calendar },
   { key: 'user', label: 'User', kind: 'text', icon: UserRound },
   {
@@ -78,10 +86,24 @@ export function AuditLogPage() {
   const phone = usePhone();
   const canExport = useCan('data.export');
   const [exportOpen, setExportOpen] = useState(false);
-  const [filterTree, setFilterTree] = useState<AuditFilterTree>(emptyFilterTree<AuditColumn>());
+  const [filterTree, setFilterTree] = useState<AuditFilterTree>(emptyFilterTree<AuditFilterField>());
+  const [kind, setKind] = useState<KindTab>('all');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterField, setFilterField] = useState<AuditFilterField | null>(null);
   const [sort, setSort] = useState<AuditSearch['sort']>(undefined);
-  const hasFilter = countFilterConditions(filterTree) > 0;
-  const search: AuditSearch = { ...(hasFilter ? { filter: filterTree } : {}), ...(sort ? { sort } : {}) };
+  // The tab is one more condition on top of the Filter menu's.
+  const filter = setQuickFilterValues(filterTree, 'kind', kind === 'all' ? [] : [kind]);
+  const hasFilter = countFilterConditions(filter) > 0;
+  const search: AuditSearch = { ...(hasFilter ? { filter } : {}), ...(sort ? { sort } : {}) };
+
+  const openFilter = (field: AuditFilterField | null) => {
+    setFilterField(field);
+    setFilterOpen(true);
+  };
+  const clearFilters = () => {
+    setFilterTree(emptyFilterTree<AuditFilterField>());
+    setKind('all');
+  };
 
   const toggleSort = (key: AuditColumn) => {
     const first = key === 'when' ? 'desc' : 'asc';
@@ -152,10 +174,24 @@ export function AuditLogPage() {
           ) : undefined
         }
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterMenu fields={FILTERS} value={filterTree} onChange={setFilterTree} />
+      {/* Stays in view: the log is long, and the filters are how to find anything in it. */}
+      <div className="sticky top-0 z-20 -mx-3 -my-2 flex flex-wrap items-center gap-2 bg-background px-3 py-2 md:-mx-5 md:px-5">
+        <div className="flex max-w-full min-w-0 items-center gap-1">
+          <StatusTabs label="Kind of event" items={KIND_TABS} value={kind} onChange={setKind} />
+          <HelpTarget help={ADMIN_HELP.auditKind} label="Kind of event">
+            {null}
+          </HelpTarget>
+        </div>
+        <FilterMenu
+          fields={FILTERS}
+          value={filterTree}
+          onChange={setFilterTree}
+          open={filterOpen}
+          onOpenChange={(open) => (open ? openFilter(null) : setFilterOpen(false))}
+          initialField={filterField}
+        />
         <PhoneSort columns={PHONE_COLUMNS} sort={sort} onSort={setSort} />
-        <FilterChips fields={FILTERS} value={filterTree} onChange={setFilterTree} />
+        <FilterChips fields={FILTERS} value={filterTree} onChange={setFilterTree} onOpenField={openFilter} />
       </div>
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
@@ -164,7 +200,7 @@ export function AuditLogPage() {
           icon={<ScrollText />}
           title="No events match these filters"
           action={
-            <Button variant="outline" size="sm" onClick={() => setFilterTree(emptyFilterTree<AuditColumn>())}>
+            <Button variant="outline" size="sm" onClick={clearFilters}>
               <X aria-hidden="true" /> Clear filters
             </Button>
           }

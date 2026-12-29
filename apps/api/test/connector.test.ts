@@ -761,6 +761,10 @@ describe('looking at the rest', () => {
     expect((await use('view_notes')).notes).toEqual([]);
     const log = await use('view_audit_log', { person: DUET.email, from: dayAt(-1), to: dayAt(1) });
     expect(log.events[0]).toMatchObject({ who: DUET.email, result: 'success' });
+    const looked = await use('view_audit_log', { person: DUET.email, kind: 'views' });
+    expect(looked.events.map((e: { did: string }) => e.did)).toContain('Viewed audit log');
+    const signIns = await use('view_audit_log', { person: DUET.email, kind: 'access' });
+    expect(signIns.events.map((e: { did: string }) => e.did)).not.toContain('Viewed audit log');
   });
 
   describe('a draft week', () => {

@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import {
   AI_CHAT_MAX_ABOUT,
+  CHAT_PAUSED_EVENT,
   CHAT_RECORD_LABELS,
   type ChatAll,
   type ChatDetail,
@@ -203,9 +204,23 @@ export function useChatLive() {
     let source: EventSource;
     let retry: number | undefined;
     let opened = false;
+    /** The server closed this tab's connection for a newer tab's: it waits until someone looks at this one. */
+    let paused = false;
+    const resume = () => {
+      if (!paused || document.hidden) return;
+      paused = false;
+      window.clearTimeout(retry);
+      connect();
+    };
     const connect = () => {
       source = new EventSource(`${API_BASE}/api/chats/events`, { withCredentials: true });
       source.onmessage = onMessage;
+      source.addEventListener(CHAT_PAUSED_EVENT, () => {
+        source.close();
+        paused = true;
+        // Still on screen, in a second window say: come back by itself, not at once.
+        retry = window.setTimeout(resume, RECONNECT_MS);
+      });
       // The browser reconnects by itself after a drop, but gives up on an error answer (the server restarting).
       source.onerror = () => {
         if (source.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, RECONNECT_MS);
@@ -240,8 +255,10 @@ export function useChatLive() {
     };
 
     connect();
+    document.addEventListener('visibilitychange', resume);
 
     return () => {
+      document.removeEventListener('visibilitychange', resume);
       window.clearTimeout(retry);
       source.close();
     };

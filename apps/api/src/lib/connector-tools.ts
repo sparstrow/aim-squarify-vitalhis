@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   AUDIT_ACTION_LABELS,
+  AUDIT_KINDS,
   BOOKING_STATUSES,
   BOOKING_STATUS_LABELS,
   CARE_STATUSES,
@@ -1150,14 +1151,15 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'view_audit_log',
     title: 'See the audit log',
-    description: 'Who did what and when, newest first, 50 at a time. Narrow by clinic dates or a person’s email.',
+    description: 'Who did what and when, newest first, 50 at a time. Narrow by clinic dates, a person’s email or the kind of event: changes, views (only looked at) or access (sign-ins, accounts and roles).',
     needs: ['audit.read', 'settings.read'],
     readOnly: true,
-    input: z.object({ from: day.optional(), to: day.optional(), person: z.string().trim().min(1).max(200).optional(), page: z.number().int().min(1).max(200).optional() }),
+    input: z.object({ from: day.optional(), to: day.optional(), person: z.string().trim().min(1).max(200).optional(), kind: z.enum(AUDIT_KINDS).optional(), page: z.number().int().min(1).max(200).optional() }),
     run: async (ctx, a) => {
       const items: AuditFilterTree['items'] = [];
       if (a.from || a.to) items.push({ field: 'when', op: 'between', values: [a.from ?? '2000-01-01', a.to ?? '2999-12-31'] });
       if (a.person) items.push({ field: 'user', op: 'contains', values: [a.person] });
+      if (a.kind) items.push({ field: 'kind', op: 'is', values: [a.kind] });
       const r = await call<AuditQueryResponse>(ctx, 'POST', '/api/audit-events/query', { ...(items.length ? { filter: { match: 'all', items } } : {}), page: a.page ?? 1 });
       return {
         hasMore: r.hasMore,
