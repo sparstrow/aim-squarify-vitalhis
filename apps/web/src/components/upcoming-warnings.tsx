@@ -36,7 +36,7 @@ export const upcomingWarningsQuery = (person: WarningsPerson) => ({
  * checks (Settings, Scheduling rules). Clicking one opens its details; Edit opens the form. Needs
  * `schedule.plan`; the caller hides it without.
  */
-export function UpcomingWarningsCard({ person, openId, onOpen }: { person: WarningsPerson; openId: string | null; onOpen: (id: string) => void }) {
+export function UpcomingWarningsCard({ person, openId, onOpen, dense }: { person: WarningsPerson; openId: string | null; onOpen: (id: string) => void; /** Packed close, for the narrow column beside the Summary. */ dense?: boolean }) {
   const canEdit = useCan('appointments.edit');
   const [all, setAll] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -46,8 +46,8 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
   const ahead = q.data ? (q.data.weeks === 1 ? 'the next week' : `the next ${q.data.weeks} weeks`) : '';
 
   return (
-    <Card className={cn('gap-3', sessions.length > 0 && 'border-warning/40')}>
-      <CardHeader>
+    <Card className={cn('gap-3', dense && 'gap-2 overflow-hidden py-3', sessions.length > 0 && 'border-warning/40')}>
+      <CardHeader className={cn(dense && 'gap-1 px-4')}>
         <CardTitle className="flex items-center gap-2 text-sm">
           <AlertTriangle className={cn('size-4', sessions.length ? 'text-warning' : 'text-muted-foreground')} aria-hidden="true" />
           <HelpTarget help={APPOINTMENTS_HELP.upcomingWarnings}>Upcoming appointment warnings</HelpTarget>
@@ -58,12 +58,12 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
           )}
         </CardTitle>
         {sessions.length > 0 && (
-          <CardDescription>
+          <CardDescription className={cn(dense && 'text-xs')}>
             {sessions.length} of {q.data!.checked} {q.data!.checked === 1 ? 'appointment' : 'appointments'} in {ahead} {sessions.length === 1 ? 'needs' : 'need'} a look.
           </CardDescription>
         )}
       </CardHeader>
-      <CardContent>
+      <CardContent className={cn(dense && 'px-4')}>
         {q.isPending ? (
           <div className="space-y-2" role="status" aria-label="Checking upcoming appointments">
             <Skeleton className="h-14 w-full" />
@@ -78,17 +78,17 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
           </p>
         ) : (
           <>
-            <ul className="space-y-2">
+            <ul className={dense ? '-mx-4 -mb-3 divide-y border-t' : 'space-y-2'}>
               {shown.map((s) => {
                 const start = new Date(s.startAt);
                 const when = `${dayFmt.format(start)}, ${timeFmt.format(start)} – ${timeFmt.format(new Date(s.endAt))}`;
                 return (
-                  <li key={s.id} className={cn('flex items-start gap-2 rounded-md border bg-muted/30 transition-colors duration-(--dur-fast)', s.id === openId && 'border-primary bg-primary/5')}>
+                  <li key={s.id} className={cn('flex items-start transition-colors duration-(--dur-fast)', dense ? 'gap-0.5' : 'gap-2 rounded-md border bg-muted/30', s.id === openId && 'border-primary bg-primary/5')}>
                     <button
                       type="button"
                       onClick={() => onOpen(s.id)}
                       aria-current={s.id === openId || undefined}
-                      className="min-w-0 flex-1 rounded-md px-3 py-2 text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className={cn('min-w-0 flex-1 py-2 text-left hover:bg-muted/60', dense ? 'pr-1 pl-4 focus-visible:ring-inset' : 'rounded-md px-3', 'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none')}
                     >
                       <span className="block text-sm font-medium tabular-nums">{when}</span>
                       <span className="block text-xs text-muted-foreground">
@@ -119,7 +119,7 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
               })}
             </ul>
             {sessions.length > FIRST_SHOWN && (
-              <Button variant="link" size="sm" className="mt-2 h-auto p-0" onClick={() => setAll(!all)}>
+              <Button variant="link" size="sm" className={cn('mt-2 h-auto p-0', dense && 'mt-5')} onClick={() => setAll(!all)}>
                 {all ? 'Show fewer' : `Show all ${sessions.length}`}
               </Button>
             )}
