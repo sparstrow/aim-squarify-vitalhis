@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_INVOICING, DEFAULT_NAME_RULES, DEFAULT_STATUS_BILLING, type AgreedSchedule, type AvailabilityCheckMany } from '@vitalhis/shared';
+import { DEFAULT_SUPERVISION_HOURS, DEFAULT_INVOICING, DEFAULT_NAME_RULES, DEFAULT_STATUS_BILLING, type AgreedSchedule, type AvailabilityCheckMany } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
 /** The checks and windows that used to be fixed in code, at their defaults. */
 const CHECKS = {
   checkHours: true, checkWorkLocation: true, checkPendingTimeOff: true, checkClientAvailability: true,
-  warningWeeks: 4, goalToleranceMinutes: 5, proposalCheckWeeks: 4, resumeReminderDays: 7, leavingSoonDays: 30, hoursEndSoonDays: 21, regularWeeks: 0, markTimeOffSessions: true, markClientAwaySessions: true, groupStaffIds: [], idleSignOutMinutes: 15, invoicing: DEFAULT_INVOICING,
+  supervisionHours: DEFAULT_SUPERVISION_HOURS, warningWeeks: 4, goalToleranceMinutes: 5, proposalCheckWeeks: 4, resumeReminderDays: 7, leavingSoonDays: 30, hoursEndSoonDays: 21, regularWeeks: 0, markTimeOffSessions: true, markClientAwaySessions: true, groupStaffIds: [], idleSignOutMinutes: 15, invoicing: DEFAULT_INVOICING,
 };
 const WS = 'ws-clinic-settings';
 const pw = 'password-1234';

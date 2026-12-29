@@ -245,8 +245,8 @@ describe('standing sessions against the goal', () => {
     });
     const goal = { unit: 'hours' as const, amount: 6, sessionMinutes: 120 };
     const three = [s('a'), s('b'), s('c'), s('d', { serviceId: 'speech' }), s('e', { endsOn: '2026-12-31' })];
-    expect(goalProgress(goal, standingMinutesInWeek(three, 'ot', '2027-01-04', '2027-01-10')).status).toBe('met');
-    expect(goalProgress(goal, standingMinutesInWeek(three.slice(1), 'ot', '2027-01-04', '2027-01-10'))).toMatchObject({ status: 'short', booked: 4 });
+    expect(goalProgress(goal, standingMinutesInWeek(three, { services: [{ id: 'ot', name: 'OT' }] }, '2027-01-04', '2027-01-10')).status).toBe('met');
+    expect(goalProgress(goal, standingMinutesInWeek(three.slice(1), { services: [{ id: 'ot', name: 'OT' }] }, '2027-01-04', '2027-01-10'))).toMatchObject({ status: 'short', booked: 4 });
   });
 
   it('finds the next date on a weekday', () => {

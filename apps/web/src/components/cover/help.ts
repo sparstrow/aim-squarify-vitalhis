@@ -49,6 +49,11 @@ export const COVER_HELP = {
     title: 'Sibling also coming that day',
     body: 'A linked brother or sister has a session that day too. If you cancel or move this one, check the family’s pick-up still works, and tell them.',
   },
+  otherWays: {
+    title: 'Somewhere else that day',
+    body: 'The same therapy in another place, for this date only: at the clinic instead of at home, or the other way round. Listed when a therapist is free for it at the same time. Ask the family before booking it.',
+    note: 'To book it, use Decide on the session and pick the service there. The hours still count towards the weekly goal.',
+  },
   dyads: {
     title: 'Dyad options',
     body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, in the same service that allows dyads (such as ABA Direct), at the same place, and one session lasts the whole of the other.',

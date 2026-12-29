@@ -18,15 +18,15 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `add_sessions` | appointments.create | 1 to 20 sessions, with their type, who is covered and an optional status (the holiday status is the only way to book on a closed day: not billed); one warning holds back all of them. Can save anyway |
 | `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered. Can save anyway |
 | `find_therapists` | schedule.plan | Every therapist for a time on one or more days, best first, with what is in the way, the sessions they have then and possible dyads ([therapist picker](../therapist-picker/README.md)); books nothing |
-| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each (for a client who keeps their therapist, who else is free if the family agrees), and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
-| `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md) or cancelled by its therapist: another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided. Can save anyway |
+| `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each (for a client who keeps their therapist, who else is free if the family agrees), the same therapy somewhere else that day with who is free for it and whether the price changes, and whether its room is full for somebody else ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
+| `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md) or cancelled by its therapist: another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided. A cover can be the same therapy somewhere else that day (`serviceId`). Can save anyway |
 | `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
 | `find_standing_sessions` | schedule.plan | Weekly sessions with their warnings |
 | `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date). Can save anyway |
 | `save_client_time_off` | schedule.plan | Add or change the days, or part of a day, a client is away |
 | `save_therapist_time_off` | time_off.edit | Enter or change a therapist's time off, always waiting for approval |
-| `save_weekly_goal` | schedule.plan | Add, change or end a goal; says what it ended and what the recurring sessions give |
+| `save_weekly_goal` | schedule.plan | Add, change or end a discipline's goal; says what it ended and what the recurring sessions give |
 | `change_client_availability` | schedule.plan | Add, change or end (with a last date) the times a client can come, up to 20 at once |
 | `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause (from a day, until a day if known), resume (first day back), end, restart, remove, or set its [location](../service-locations/README.md) (held back while sessions are planned somewhere else). `get_client` lists every pause |
 | `change_therapist_hours` | staff.hours | The whole week from a day on, or between two days; earlier hours are kept |

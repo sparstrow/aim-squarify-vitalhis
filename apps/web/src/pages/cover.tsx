@@ -16,11 +16,12 @@ import type { HelpEntry } from '@/components/help/types';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { hours, problemText } from '@/components/slot-finder/problem-text';
 import { TimeOffDecisionDialog } from '@/components/time-off-sessions/decision-dialog';
-import { outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
+import { otherWayNote, outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { toInputDate } from '@/lib/date-ranges';
 import { formatHm } from '@/lib/locations';
+import { someNames } from '@/lib/names';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -250,6 +251,24 @@ function SessionCard({ s }: { s: CoverSession }) {
                 <ul className="divide-y">
                   {s.dyads.map((d) => (
                     <DyadOption key={`${d.kind}-${d.staffId}`} d={d} session={s} />
+                  ))}
+                </ul>
+              </div>
+            )}
+            {s.otherWays.length > 0 && (
+              <div className="border-t px-4 py-3 text-sm">
+                <p className="font-medium">
+                  <HelpTarget help={COVER_HELP.otherWays}>Or somewhere else that day, if the family agrees</HelpTarget>
+                </p>
+                <ul className="mt-1.5 space-y-2">
+                  {s.otherWays.map((w) => (
+                    <li key={w.serviceId}>
+                      <p>
+                        <span className="font-medium">{w.serviceName}</span>
+                        {w.location && ` · ${w.location}`}: {someNames(w.candidates.map((c) => c.name))} {w.candidates.length === 1 ? 'is' : 'are'} free.
+                      </p>
+                      <p className="text-xs text-muted-foreground">{otherWayNote(w)}</p>
+                    </li>
                   ))}
                 </ul>
               </div>

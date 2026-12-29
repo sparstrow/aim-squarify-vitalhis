@@ -52,8 +52,11 @@ export const proposalSessionSchema = z.object({
 export type ProposalSession = z.infer<typeof proposalSessionSchema>;
 
 export const proposalGoalSchema = z.object({
-  serviceId: z.string().uuid(),
-  serviceName: z.string(),
+  goalId: z.string().uuid(),
+  /** The discipline, or the service that has none. */
+  name: z.string(),
+  /** The services the client takes that count towards it. */
+  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   unit: z.enum(GOAL_UNITS),
   amount: z.number(),
   sessionMinutes: z.number().int().nullable(),

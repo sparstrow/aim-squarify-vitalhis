@@ -35,6 +35,7 @@ A staff Overview now also reads the caseload (`schedule.plan`) and the clients t
 Each read keeps its own permission check and audit event (`client.viewed`, `calendar.viewed`, the caseload, exclusions and notes reads). Nothing new is audited.
 
 ## Notes
+- Supervision this month isn't in the Summary: it's a count for supervisors, with no warning when it's short.
 - Weekly goals count cancelled sessions, as Client view does; the sentence says when it did.
 - Names never decide a pronoun: it always says "they".
 - Adding something to a profile? Add its sentence here too, with a test in `apps/api/test/profile-summary.test.ts`.

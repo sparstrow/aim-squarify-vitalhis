@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   closedAt,
   isTherapistOff,
+  serviceKey,
   startsWithAny,
   timeOffDecisionInputSchema,
   timeOffSessionsApplySchema,
@@ -21,12 +22,13 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import type { ClockifyClient, EntryUpdate } from '../clockify/client.ts';
 import { bookSession } from '../lib/book-session.ts';
-import { cancelledSql, loadClinicSettings, startsWithAnySql } from '../lib/clinic-settings.ts';
-import { localSpan } from '../lib/clinic-time.ts';
+import { cancelledSql, loadClinicSettings, normNameSql, startsWithAnySql } from '../lib/clinic-settings.ts';
+import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
+import { loadOtherWays } from '../lib/other-ways.ts';
 import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
@@ -275,7 +277,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       else {
         const replacementId = await bookInPlace(req, row, d, settings);
         const sameTime = Date.parse(d.start) === row.start_at.getTime();
-        await save({ action: d.action, replacementId }, { replacementId, sameTime });
+        await save({ action: d.action, replacementId }, { replacementId, sameTime, ...(d.action === 'cover' && d.serviceId ? { serviceId: d.serviceId } : {}) });
         // A date of a program: it shows who really has it.
         if (d.action === 'cover' && sameTime) await followProgramRow(db, req.auth!.user.id, row.clockify_id, { clockifyId: (await kit.loadRow(replacementId)).clockify_id, staffId: d.staffId });
         await kit.queueSync(req, RESYNC_DELAY_SECONDS);
@@ -284,11 +286,25 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     });
   });
 
-  /** Books the session in place of a marked or cancelled one: same client, service, length, tags (not the ones that say cancelled) and billing. */
+  /** The Clockify task of a service the family can have instead that day: the same therapy, given somewhere else. */
+  async function otherTask(row: EntryRow, serviceId: string, rules: NameRules, start: Date): Promise<{ id: string; name: string }> {
+    const { rows } = await db.query<{ clientId: string; serviceId: string }>(
+      `SELECT c.id AS "clientId", s.id AS "serviceId" FROM clients c JOIN services s ON s.workspace_id = c.workspace_id AND s.kind = 'client' AND ${normNameSql('s.name')} = ${normNameSql('$3::text')}
+        WHERE c.workspace_id = $1 AND c.clockify_project_id = $2 AND c.deleted_at IS NULL`,
+      [row.workspace_id, row.clockify_project_id, row.task_name],
+    );
+    const way = [...(await loadOtherWays(db, rules, rows, clinicToday(tz, start))).values()].flat().find((w) => w.serviceId === serviceId);
+    if (!way) throw new HttpError(400, 'service_not_offered', 'That service can’t stand in for this one. Pick one of the listed services.');
+    const task = (await kit.clockify().listTasks(row.workspace_id, row.clockify_project_id!)).find((x) => serviceKey(x.name) === serviceKey(way.serviceName));
+    if (!task) throw new HttpError(409, 'no_task', 'This client doesn’t have that service in Clockify yet. Add it to their project there, then try again.');
+    return task;
+  }
+
+  /** Books the session in place of a marked or cancelled one: same client, service (or the same therapy somewhere else), length, tags (not the ones that say cancelled) and billing. */
   async function bookInPlace(
     req: FastifyRequest,
     row: EntryRow,
-    d: { action: 'cover' | 'move'; staffId?: string; start: string; location: string | null; room: string | null },
+    d: { action: 'cover' | 'move'; staffId?: string; serviceId?: string; start: string; location: string | null; room: string | null },
     settings: ClinicSettings,
   ): Promise<string> {
     const api = kit.clockify();
@@ -331,6 +347,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     setField(config.clockify.roomFieldId, d.room);
     setField(config.clockify.statusFieldId, status);
     const before = undoBefore(row) ?? { taskId: row.clockify_task_id, billable: true };
+    const task = d.serviceId ? await otherTask(row, d.serviceId, settings.nameRules, start) : { id: row.clockify_task_id, name: row.task_name };
 
     const res = await bookSession({
       db,
@@ -341,7 +358,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       timeZone: config.timeZone,
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
       project: { id: row.clockify_project_id, name: row.project_name },
-      task: { id: row.clockify_task_id, name: row.task_name },
+      task,
       tags: withoutCancelTags(rawTags(row.raw), settings.nameRules),
       billable: before.billable,
       start,
@@ -366,7 +383,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     if (taken[0]?.off && taken[0].by_therapist) {
       // They had it, cancelled, and can take it after all: that session goes ahead again.
       const back = await kit.loadRow(res.entry.id);
-      const billing = undoBefore(back) ?? { taskId: back.clockify_task_id, billable: before.billable };
+      const billing = { ...(undoBefore(back) ?? { taskId: back.clockify_task_id, billable: before.billable }), ...(d.serviceId ? { taskId: task.id } : {}) };
       await kit.apply(req, back, { ...asItIs(back), ...billing, tagIds: withoutCancelTags(rawTags(back.raw), settings.nameRules).map((x) => x.id), location: d.location, room: d.room, status }, settings, { via: 'time_off' }, null);
       return back.id;
     }

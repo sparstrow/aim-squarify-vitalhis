@@ -46,7 +46,8 @@ const when = {
 };
 /** POST /api/appointments/:id/time-off: what was decided. The new session is as long as this one. */
 export const timeOffDecisionInputSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('cover'), staffId: z.string().uuid(), ...when }).strict(),
+  /** `serviceId`: the family has it somewhere else that day (at the clinic instead of at home, or the other way round). */
+  z.object({ action: z.literal('cover'), staffId: z.string().uuid(), serviceId: z.string().uuid().optional(), ...when }).strict(),
   z.object({ action: z.literal('move'), ...when }).strict(),
   z.object({ action: z.literal('declined') }).strict(),
   z.object({ action: z.literal('clinic_cancelled') }).strict(),

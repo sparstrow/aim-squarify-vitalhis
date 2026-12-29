@@ -118,9 +118,21 @@ function PauseLine({ c, s, pause, canEdit, onChange }: { c: ClientDetail; s: Lin
   );
 }
 
-/** What a paused or ended service says under its name, with the buttons to change it and the pauses before. */
-export function ServiceHoldLine({ c, s, canEdit }: { c: ClientDetail; s: LinkedService; canEdit: boolean }) {
-  const [dialog, setDialog] = useState<{ mode: 'end' } | { mode: 'hold'; pause: ServicePause | null } | null>(null);
+/** The pop-up that's open for a service: ending it, or a pause (null = a new one). */
+export type HoldAction = { mode: 'end' } | { mode: 'hold'; pause: ServicePause | null };
+
+/** What a service's menu offers now: a new pause only when no other is still open, nothing once it has ended. */
+export function holdChoices(s: LinkedService): { label: string; action: HoldAction }[] {
+  if (s.endedOn) return [];
+  const ahead = pausesAhead(s.pauses, today());
+  return [
+    ...(ahead.some((p) => !p.resumedOn) ? [] : [{ label: ahead.length ? 'Pause again' : 'Pause', action: { mode: 'hold', pause: null } as const }]),
+    { label: 'End', action: { mode: 'end' } },
+  ];
+}
+
+/** What a paused or ended service says under its name, with the buttons to change it and the pauses before. Pause and End are in the service's menu, which opens `dialog`. */
+export function ServiceHoldLine({ c, s, canEdit, dialog, onDialog: setDialog }: { c: ClientDetail; s: LinkedService; canEdit: boolean; dialog: HoldAction | null; onDialog: (dialog: HoldAction | null) => void }) {
   const saved = useSaved(c.id);
   const reopen = useMutation({
     mutationFn: () => api<ClientDetail>(`/clients/${c.id}/services/${s.id}/end`, { method: 'PUT', body: { endedOn: null } }),
@@ -129,37 +141,22 @@ export function ServiceHoldLine({ c, s, canEdit }: { c: ClientDetail; s: LinkedS
   });
   const ahead = pausesAhead(s.pauses, today());
   const past = s.pauses.filter((p) => !ahead.includes(p)).reverse();
-  const open = ahead.some((p) => !p.resumedOn);
   return (
     <>
-      <div className="mt-1 flex flex-col gap-1 text-xs">
+      <div className="flex flex-col gap-1 text-xs empty:hidden">
         {ahead.map((p) => (
           <PauseLine key={p.id} c={c} s={s} pause={p} canEdit={canEdit} onChange={() => setDialog({ mode: 'hold', pause: p })} />
         ))}
-        {(s.endedOn || canEdit) && (
+        {s.endedOn && (
           <span className="flex flex-wrap items-center gap-1.5">
-            {s.endedOn && (
-              <span className="text-muted-foreground">
-                <CalendarClock className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
-                <HelpTarget help={CLIENTS_HELP.serviceEnded}>Ended on {day(s.endedOn)}</HelpTarget>
-              </span>
-            )}
-            {canEdit && s.endedOn && (
+            <span className="text-muted-foreground">
+              <CalendarClock className="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
+              <HelpTarget help={CLIENTS_HELP.serviceEnded}>Ended on {day(s.endedOn)}</HelpTarget>
+            </span>
+            {canEdit && (
               <Button size="sm" variant="outline" className={btn} disabled={reopen.isPending} onClick={() => reopen.mutate()}>
                 Bring back
               </Button>
-            )}
-            {canEdit && !s.endedOn && (
-              <>
-                {!open && (
-                  <Button size="sm" variant="ghost" className={`${btn} text-muted-foreground`} onClick={() => setDialog({ mode: 'hold', pause: null })}>
-                    {ahead.length ? 'Pause again' : 'Pause'}
-                  </Button>
-                )}
-                <Button size="sm" variant="ghost" className={`${btn} text-muted-foreground`} onClick={() => setDialog({ mode: 'end' })}>
-                  End
-                </Button>
-              </>
             )}
           </span>
         )}

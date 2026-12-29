@@ -72,6 +72,11 @@ export const SETTINGS_HELP = {
     title: 'Taking an account off',
     body: 'The app checks this account like any therapist again, so sessions with different clients at the same time can show as double-booked. They stay as they are; find them with the Has warnings filter on Appointments and on Weekly recurring sessions.',
   },
+  supervisionHours: {
+    title: 'Supervision hours',
+    body: 'How many hours of supervision a client should get each month, from the hours a week agreed for the discipline. A client’s profile shows this number next to the supervision recorded in Clockify that month.',
+    note: '“Up to 6” includes exactly 6 hours; “Under 3” doesn’t include 3. It’s only a count: supervision isn’t booked, and nobody is warned when it’s short. Which services are supervision is under Clockify names.',
+  },
   timeWindows: {
     title: 'Limits and reminders',
     body: 'How far ahead the app looks, how early it reminds you, and how exact booked time has to be.',

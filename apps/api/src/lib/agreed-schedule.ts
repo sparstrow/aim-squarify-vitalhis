@@ -5,6 +5,9 @@ import {
   clientAwayAt,
   goTogether,
   isAssistantService,
+  isFeeService,
+  isSupervisionService,
+  type NameRules,
   normName,
   isOtherLocation,
   sessionSetting,
@@ -36,6 +39,7 @@ import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadAgreedMissing } from './client-missing.ts';
 import { loadServiceLocations, loadUsualLocations } from './service-locations.ts';
+import { loadSupervision } from './supervision.ts';
 import { loadServiceHolds, serviceOffAhead } from './service-hold.ts';
 import { loadOffers, serviceDatesSql } from './staff-offers.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
@@ -43,7 +47,7 @@ import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 
 /**
- * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
+ * A client's agreed schedule (scheduling assistant steps 2–3): goals per discipline and the standing
  * weekly sessions that book them, each standing session checked on its next date. PHI: callers check
  * `schedule.plan` and audit.
  */
@@ -51,8 +55,10 @@ import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 export interface GoalRow {
   id: string;
   client_id: string;
-  service_id: string;
-  service_name: string;
+  discipline_id: string | null;
+  service_id: string | null;
+  name: string;
+  services: ClientGoal['services'] | null;
   unit: 'hours' | 'sessions';
   amount: string;
   session_minutes: number | null;
@@ -61,17 +67,38 @@ export interface GoalRow {
   note: string | null;
 }
 
-export const GOAL_SELECT = `
-  SELECT g.id, g.client_id, g.service_id, s.name AS service_name, g.unit, g.amount::text AS amount, g.session_minutes,
-         to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note
-    FROM client_goals g
-    JOIN services s ON s.id = g.service_id`;
+/** To sort goals by what they're for. */
+export const GOAL_NAME = 'lower(coalesce(d.name, s.name))';
 
-export const toGoal = (r: GoalRow): ClientGoal => ({
+export const GOAL_SELECT = `
+  SELECT g.id, g.client_id, g.discipline_id, g.service_id, coalesce(d.name, s.name) AS name, g.unit, g.amount::text AS amount, g.session_minutes,
+         to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note,
+         (SELECT json_agg(json_build_object('id', x.id, 'name', x.name) ORDER BY lower(x.name), x.id) FROM services x
+           WHERE x.kind = 'client' AND (x.id = g.service_id OR (x.discipline_id = g.discipline_id AND x.workspace_id = (SELECT workspace_id FROM clients WHERE id = g.client_id)))) AS services
+    FROM client_goals g
+    LEFT JOIN services s ON s.id = g.service_id
+    LEFT JOIN disciplines d ON d.id = g.discipline_id`;
+
+/** Services with hours the family agrees to: not supervision, the assistant's own, or fees. */
+export const countsTowardsGoal = (name: string, rules: NameRules) => !isSupervisionService(name, rules) && !isAssistantService(name, rules) && !isFeeService(name, rules);
+
+/**
+ * The services of a discipline whose sessions count towards its goal: the ones given somewhere (the name says
+ * clinic, in-home, online…), so a one-off such as an assessment doesn't. When no name says where, all of them.
+ */
+function goalServices(services: ClientGoal['services'], rules: NameRules): ClientGoal['services'] {
+  const counted = services.filter((s) => countsTowardsGoal(s.name, rules));
+  const placed = counted.filter((s) => sessionSetting(s.name, [], rules) !== null);
+  return placed.length ? placed : counted;
+}
+
+export const toGoal = (rules: NameRules) => (r: GoalRow): ClientGoal => ({
   id: r.id,
   clientId: r.client_id,
+  disciplineId: r.discipline_id,
   serviceId: r.service_id,
-  serviceName: r.service_name,
+  name: r.name,
+  services: r.service_id ? (r.services ?? []) : goalServices(r.services ?? [], rules),
   unit: r.unit,
   amount: Number(r.amount),
   sessionMinutes: r.session_minutes,
@@ -79,6 +106,17 @@ export const toGoal = (r: GoalRow): ClientGoal => ({
   endsOn: r.ends_on,
   note: r.note,
 });
+
+/** The disciplines the clinic offers client services of, by name, and whether any of those counts towards a goal. */
+export async function loadDisciplines(q: DbClient, workspaceId: string, rules: NameRules): Promise<AgreedSchedule['disciplines']> {
+  const { rows } = await q.query<{ id: string; name: string; services: ClientGoal['services'] }>(
+    `SELECT d.id, d.name, json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY lower(s.name), s.id) AS services
+       FROM disciplines d JOIN services s ON s.discipline_id = d.id AND s.kind = 'client' AND s.active AND s.workspace_id = $1
+      WHERE d.deleted_at IS NULL GROUP BY d.id, d.name ORDER BY lower(d.name)`,
+    [workspaceId],
+  );
+  return rows.map((d) => ({ id: d.id, name: d.name, goal: d.services.some((s) => countsTowardsGoal(s.name, rules)), serviceIds: d.services.map((s) => s.id) }));
+}
 
 export interface AgreedClient {
   id: string;
@@ -377,8 +415,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
 export async function loadSchedule(q: DbClient, config: Config, client: AgreedClient): Promise<AgreedSchedule> {
   // One query at a time: q may be a transaction's client.
   const rules = await loadNameRules(q);
-  const services = await q.query<{ id: string; name: string }>(
-    `SELECT s.id, s.name FROM client_services cs JOIN services s ON s.id = cs.service_id
+  const services = await q.query<{ id: string; name: string; discipline: string | null; disciplineId: string | null }>(
+    `SELECT s.id, s.name, d.name AS discipline, d.id AS "disciplineId" FROM client_services cs JOIN services s ON s.id = cs.service_id
+        LEFT JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL
         WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'
         ORDER BY lower(s.name)`,
     [client.id],
@@ -394,7 +433,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     [client.id, normName(rules.assistantService)],
   );
   const assistantServiceIds = assistantServices.rows.map((r) => r.service_id);
-  const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);
+  const goals = (await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY ${GOAL_NAME}, g.starts_on DESC`, [client.id])).rows.map(toGoal(rules));
   const serviceLocations = await loadServiceLocations(q, client.id, clinicToday(config.timeZone));
   const standing = await loadStanding(q, config, [client]);
   const staff = await q.query<{
@@ -443,7 +482,9 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     clientId: client.id,
     projectId: client.clockify_project_id,
     services: services.rows,
-    goals: goals.rows.map(toGoal),
+    disciplines: await loadDisciplines(q, client.workspace_id, rules),
+    goals,
+    supervision: await loadSupervision(q, config.timeZone, client, goals),
     standing,
     staff: staff.rows.map((s) => ({
       id: s.id,

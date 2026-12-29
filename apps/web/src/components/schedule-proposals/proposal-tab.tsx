@@ -228,14 +228,14 @@ function ProposalBody({
         ) : (
           <ul className="flex flex-wrap gap-2">
             {proposal.goals.map((g) => (
-              <li key={g.serviceId} className={cn('max-w-full rounded-md border px-3 py-1.5 text-sm', !g.met && 'border-warning/50')}>
+              <li key={g.goalId} className={cn('max-w-full rounded-md border px-3 py-1.5 text-sm', !g.met && 'border-warning/50')}>
                 <span className="flex items-center gap-1.5">
                   {g.met ? (
                     <CircleCheck className="size-4 text-success" aria-hidden="true" />
                   ) : (
                     <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
                   )}
-                  <span className="font-medium">{g.serviceName}</span>
+                  <span className="font-medium">{g.name}</span>
                   <span className="tabular-nums">{proposalGoalText(g)}</span>
                 </span>
                 {g.note && <span className="mt-0.5 block text-xs text-muted-foreground">{g.note}</span>}
@@ -493,12 +493,12 @@ function SessionDialog({
 }) {
   const checkWeeks = useCheckWeeks();
   const ids = useId();
-  const services = agreed?.services ?? proposal.goals.map((g) => ({ id: g.serviceId, name: g.serviceName }));
+  const services = agreed?.services ?? proposal.goals.flatMap((g) => g.services);
   const firstGoal = proposal.goals.find((g) => !g.met) ?? proposal.goals[0];
   const [weekday, setWeekday] = useState(session?.weekday ?? 1);
   const [start, setStart] = useState(session?.start ?? '15:00');
   const [end, setEnd] = useState(session?.end ?? '16:00');
-  const [serviceId, setServiceId] = useState(session?.serviceId ?? firstGoal?.serviceId ?? services[0]?.id ?? '');
+  const [serviceId, setServiceId] = useState(session?.serviceId ?? firstGoal?.services.find((s) => services.some((x) => x.id === s.id))?.id ?? services[0]?.id ?? '');
   const [staffId, setStaffId] = useState<string>(session?.staffId ?? NONE);
   const [location, setLocation] = useState(session?.location ?? '');
   const [error, setError] = useState<string | null>(null);

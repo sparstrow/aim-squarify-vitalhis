@@ -25,7 +25,11 @@ Time off still waiting for approval never marks anything.
 | The family doesn't want cover | nothing is booked, no fee | Family declined cover | |
 | The clinic cancelled it | nothing is booked, no fee; the reason goes in a note on the session | Cancelled by the clinic | |
 
-The new session has the same client, service, length, tags and billing (without tags that say cancelled). The away one keeps its own type. For cover at the same time the form lists who is free first (the Sick-day cover checks); for any time it shows the usual booking warnings. The new session's tile says "For Ann, was Tue, 9:00 AM" or "Moved from …", and each links to the other.
+The new session has the same client, service, length, tags and billing (without tags that say cancelled).
+
+**Service that day** (cover at the same time): when somebody is free for the same therapy somewhere else, such as the clinic instead of their home, it can be picked instead ([which ones](../sick-day-cover/README.md)). It fills in the location, lists who is free for it, reminds to ask the family first and says whether the price is different. The server checks the service is one of those (`400 service_not_offered`) and that the client's Clockify project has it (`409 no_task`). Only that date changes: the recurring session and the client's services stay, the hours count towards the weekly goal, and the audit event gets the `serviceId`.
+
+ The away one keeps its own type. For cover at the same time the form lists who is free first (the Sick-day cover checks); for any time it shows the usual booking warnings. The new session's tile says "For Ann, was Tue, 9:00 AM" or "Moved from …", and each links to the other.
 
 **3. Followed.** The tile is worked out from the new session each time it's shown:
 - moved or given to someone else: the tile shows it;

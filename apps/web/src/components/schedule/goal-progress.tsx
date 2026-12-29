@@ -2,11 +2,11 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, CircleDashed, Plane, Plus, TriangleAlert } from 'lucide-react';
 import {
+  goalCounts,
   goalProgress,
   goalsInWeek,
   goalText,
   minutesText,
-  serviceKey,
   type CalendarSession,
   type ClientGoal,
   type GoalProgress,
@@ -34,27 +34,27 @@ export function useWeekGoals(from: string, enabled: boolean) {
 }
 
 /**
- * Progress per client: each goal in effect that week against the client's finished sessions of that
- * service (matched by service name). Running timers have no end yet and don't count.
+ * Progress per client: each goal in effect that week against the client's finished sessions that
+ * count towards it (its services, matched by name). Running timers have no end yet and don't count.
  */
 export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessions: readonly CalendarSession[] | undefined, from: string, to: string) {
   const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   return useMemo(() => {
     const out = new Map<string, ClientGoalProgress[]>();
     if (!goals) return out;
-    const minutes = new Map<string, number[]>();
+    const booked = new Map<string, { service: string; minutes: number }[]>();
     for (const s of counted(sessions ?? [])) {
       if (!s.clientId || !s.serviceName || !s.endAt) continue;
-      const key = `${s.clientId}:${serviceKey(s.serviceName)}`;
-      const m = Math.round((new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 60_000);
-      minutes.set(key, [...(minutes.get(key) ?? []), m]);
+      const minutes = Math.round((new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 60_000);
+      booked.set(s.clientId, [...(booked.get(s.clientId) ?? []), { service: s.serviceName, minutes }]);
     }
-    for (const [key, goal] of goalsInWeek(goals, from, to)) {
+    for (const goal of goalsInWeek(goals, from, to).values()) {
+      const minutes = (booked.get(goal.clientId) ?? []).filter((b) => goalCounts(goal, b.service)).map((b) => b.minutes);
       const list = out.get(goal.clientId) ?? [];
-      list.push({ goal, progress: goalProgress(goal, minutes.get(key) ?? [], tolerance) });
+      list.push({ goal, progress: goalProgress(goal, minutes, tolerance) });
       out.set(goal.clientId, list);
     }
-    for (const list of out.values()) list.sort((a, b) => a.goal.serviceName.localeCompare(b.goal.serviceName));
+    for (const list of out.values()) list.sort((a, b) => a.goal.name.localeCompare(b.goal.name));
     return out;
   }, [goals, sessions, from, to, tolerance]);
 }
@@ -97,7 +97,7 @@ export function GoalLines({ items, onOpen, away = false }: { items: ClientGoalPr
         <span
           key={goal.id}
           className="flex items-center gap-1 text-[11px] leading-4"
-          title={`${goal.serviceName}: ${goalText(goal)}. ${isAway ? `Client away part of this week; ${progressText(progress, goal.unit)} booked` : STATUS_TEXT[progress.status]}${progress.lengthDiffers && goal.sessionMinutes ? `; some sessions aren’t ${minutesText(goal.sessionMinutes)}` : ''}.`}
+          title={`${goal.name}: ${goalText(goal)}. ${isAway ? `Client away part of this week; ${progressText(progress, goal.unit)} booked` : STATUS_TEXT[progress.status]}${progress.lengthDiffers && goal.sessionMinutes ? `; some sessions aren’t ${minutesText(goal.sessionMinutes)}` : ''}.`}
         >
           {isAway ? (
             <Plane className="size-3 shrink-0 text-muted-foreground" aria-label="Client away this week" />
@@ -108,7 +108,7 @@ export function GoalLines({ items, onOpen, away = false }: { items: ClientGoalPr
           ) : (
             <CircleDashed className="size-3 shrink-0 text-muted-foreground" aria-label={STATUS_TEXT.short} />
           )}
-          <span className="min-w-0 flex-1 truncate">{goal.serviceName}</span>
+          <span className="min-w-0 flex-1 truncate">{goal.name}</span>
           <span
             className={cn(
               'shrink-0 tabular-nums',

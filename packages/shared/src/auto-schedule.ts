@@ -90,7 +90,14 @@ export const UNSOLVED_REASONS = [
   'past',
 ] as const;
 export type UnsolvedReason = (typeof UNSOLVED_REASONS)[number];
-export const unsolvedSchema = z.object({ sessionId: z.string().uuid().nullable(), ...about, place: draftPlaceSchema.nullable(), reason: z.enum(UNSOLVED_REASONS) });
+export const unsolvedSchema = z.object({
+  sessionId: z.string().uuid().nullable(),
+  ...about,
+  place: draftPlaceSchema.nullable(),
+  reason: z.enum(UNSOLVED_REASONS),
+  /** Their therapist is away: what the family could be asked instead, at the same time, and who is free for it. */
+  offers: z.array(z.object({ serviceName: z.string(), location: z.string().nullable(), staff: z.array(z.string()) })).optional(),
+});
 export type Unsolved = z.infer<typeof unsolvedSchema>;
 
 export const recommendOptionSchema = z.object({

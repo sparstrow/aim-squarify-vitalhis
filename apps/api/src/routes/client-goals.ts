@@ -5,7 +5,6 @@ import {
   clientOffPreviewSchema,
   clientTimeOffInputSchema,
   weekGoalsQuerySchema,
-  type ClientGoalInput,
   type ClientOffPlan,
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
@@ -14,11 +13,12 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { clientOffPlan } from '../lib/client-off-sessions.ts';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
-import { GOAL_SELECT, clientTakes, findClient as findClientIn, loadSchedule as loadScheduleOf, toGoal, type GoalRow } from '../lib/agreed-schedule.ts';
+import { GOAL_NAME, GOAL_SELECT, countsTowardsGoal, findClient as findClientIn, loadDisciplines, loadSchedule as loadScheduleOf, toGoal, type GoalRow } from '../lib/agreed-schedule.ts';
 
 /**
- * Scheduling assistant step 2: clients' agreed schedules (weekly goals per service). Ours only,
+ * Scheduling assistant step 2: clients' agreed schedules (weekly goals per discipline). Ours only,
  * never sent to Clockify. PHI: `schedule.plan` on every route, every read and write audited with
  * ids and counts only (never the note).
  */
@@ -42,14 +42,39 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
   const findClient = (q: DbClient, id: string, lock = false) => findClientIn(q, config, id, lock);
   const loadSchedule = async (q: DbClient, clientId: string) => loadScheduleOf(q, config, await findClient(q, clientId));
 
-  /** Live goals of the client for the service whose dates overlap [startsOn, endsOn], other than `except`. */
-  async function overlapping(tx: DbClient, clientId: string, g: ClientGoalInput & { endsOn: string | null }, except: string | null) {
+  type GoalInput = ReturnType<typeof clientGoalInputSchema.parse>;
+
+  /**
+   * A goal is for a discipline the clinic offers (the family can agree to the hours before the services are
+   * added) or one the client takes, or for a service of theirs that has no discipline.
+   */
+  async function checkGoalFor(tx: DbClient, { id: clientId, workspace_id }: { id: string; workspace_id: string }, g: GoalInput) {
+    const { rows } = await tx.query<{ id: string; name: string; discipline_id: string | null }>(
+      `SELECT s.id, s.name, d.id AS discipline_id FROM client_services cs JOIN services s ON s.id = cs.service_id
+         LEFT JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL
+        WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'`,
+      [clientId],
+    );
+    const rules = await loadNameRules(tx);
+    const taken = rows.filter((s) => countsTowardsGoal(s.name, rules));
+    if (g.disciplineId) {
+      if (taken.some((s) => s.discipline_id === g.disciplineId)) return;
+      if (!(await loadDisciplines(tx, workspace_id, rules)).some((d) => d.goal && d.id === g.disciplineId)) throw new HttpError(400, 'discipline_not_offered', 'Pick a discipline the clinic offers.');
+      return;
+    }
+    const service = taken.find((s) => s.id === g.serviceId);
+    if (!service) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+    if (service.discipline_id) throw new HttpError(400, 'goal_by_discipline', 'The goal for this service is set on its discipline.');
+  }
+
+  /** Live goals of the client for the same discipline or service whose dates overlap [startsOn, endsOn], other than `except`. */
+  async function overlapping(tx: DbClient, clientId: string, g: GoalInput, except: string | null) {
     const { rows } = await tx.query<{ id: string; starts_on: string; ends_on: string | null }>(
       `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
          FROM client_goals
-        WHERE client_id = $1 AND service_id = $2 AND deleted_at IS NULL AND ($5::uuid IS NULL OR id <> $5)
+        WHERE client_id = $1 AND service_id IS NOT DISTINCT FROM $2::uuid AND discipline_id IS NOT DISTINCT FROM $6::uuid AND deleted_at IS NULL AND ($5::uuid IS NULL OR id <> $5)
           AND starts_on <= coalesce($4::date, 'infinity'::date) AND coalesce(ends_on, 'infinity'::date) >= $3::date`,
-      [clientId, g.serviceId, g.startsOn, g.endsOn, except],
+      [clientId, g.serviceId, g.startsOn, g.endsOn, except, g.disciplineId],
     );
     return rows;
   }
@@ -76,57 +101,54 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
   });
 
   /**
-   * Add a goal. The service must be one the client takes. If the client's current goal for the
-   * service started earlier and runs into the new one (ongoing, or ending inside it), it is ended the
+   * Add a goal for a discipline, before or after its services are added. If the client's current goal for the
+   * discipline started earlier and runs into the new one (ongoing, or ending inside it), it is ended the
    * day before: that is how a renewal changes the agreement from a date. Any other overlap is refused.
    */
   app.post('/api/clients/:id/goals', { preHandler: plan }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const input = clientGoalInputSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
-      await findClient(tx, id, true);
-      if (!(await clientTakes(tx, id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+      await checkGoalFor(tx, await findClient(tx, id, true), input);
 
       const clash = await overlapping(tx, id, input, null);
       const replaceable = (c: (typeof clash)[number]) =>
         c.starts_on < input.startsOn && (input.endsOn === null || (c.ends_on !== null && c.ends_on <= input.endsOn));
       if (clash.some((c) => !replaceable(c))) {
-        throw new HttpError(409, 'goal_overlap', 'This service already has a goal on those dates. Change or end that one first.');
+        throw new HttpError(409, 'goal_overlap', 'There is already a goal for this on those dates. Change or end that one first.');
       }
       for (const c of clash) {
         await tx.query(`UPDATE client_goals SET ends_on = $2, updated_by = $3 WHERE id = $1`, [c.id, dayBefore(input.startsOn), req.auth!.user.id]);
         await audit(req, tx, 'client.goal_updated', id, { goalId: c.id, changed: ['endsOn'], replacedBy: 'new_goal' });
       }
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, ends_on, note, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
-        [id, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id],
+        `INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, ends_on, note, created_by, updated_by, discipline_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`,
+        [id, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id, input.disciplineId],
       );
-      await audit(req, tx, 'client.goal_created', id, { goalId: rows[0]!.id, serviceId: input.serviceId, ended: clash.length });
+      await audit(req, tx, 'client.goal_created', id, { goalId: rows[0]!.id, disciplineId: input.disciplineId, serviceId: input.serviceId, ended: clash.length });
       return loadSchedule(tx, id);
     });
     return reply.code(201).send(result);
   });
 
-  /** Change a goal. A service no longer taken may stay on the goal it was on; overlaps are refused. */
+  /** Change a goal. One for something no longer taken may stay on it; overlaps are refused. */
   app.put('/api/clients/:id/goals/:goalId', { preHandler: plan }, async (req) => {
     const { id, goalId } = goalParams.parse(req.params);
     const input = clientGoalInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
-      await findClient(tx, id, true);
+      const client = await findClient(tx, id, true);
       const { rows } = await tx.query<GoalRow>(`${GOAL_SELECT} WHERE g.id = $1 AND g.client_id = $2 AND g.deleted_at IS NULL`, [goalId, id]);
       const before = rows[0];
       if (!before) throw new HttpError(404, 'not_found', 'This goal no longer exists. Reload the page.');
-      if (input.serviceId !== before.service_id) {
-        if (!(await clientTakes(tx, id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
-      }
+      if (input.serviceId !== before.service_id || input.disciplineId !== before.discipline_id) await checkGoalFor(tx, client, input);
       if ((await overlapping(tx, id, input, goalId)).length) {
-        throw new HttpError(409, 'goal_overlap', 'This service already has a goal on those dates. Change or end that one first.');
+        throw new HttpError(409, 'goal_overlap', 'There is already a goal for this on those dates. Change or end that one first.');
       }
-      const old = toGoal(before);
+      const old = toGoal(await loadNameRules(tx))(before);
       const changed = (
         [
-          ['service', old.serviceId !== input.serviceId],
+          ['for', old.serviceId !== input.serviceId || old.disciplineId !== input.disciplineId],
           ['unit', old.unit !== input.unit],
           ['amount', old.amount !== input.amount],
           ['sessionMinutes', old.sessionMinutes !== input.sessionMinutes],
@@ -139,9 +161,9 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
         .map(([k]) => k);
       if (changed.length) {
         await tx.query(
-          `UPDATE client_goals SET service_id = $2, unit = $3, amount = $4, session_minutes = $5, starts_on = $6, ends_on = $7, note = $8, updated_by = $9
+          `UPDATE client_goals SET service_id = $2, unit = $3, amount = $4, session_minutes = $5, starts_on = $6, ends_on = $7, note = $8, updated_by = $9, discipline_id = $10
             WHERE id = $1`,
-          [goalId, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id],
+          [goalId, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id, input.disciplineId],
         );
         await audit(req, tx, 'client.goal_updated', id, { goalId, changed });
       }
@@ -249,7 +271,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       `${GOAL_SELECT}
          JOIN clients c ON c.id = g.client_id AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])
         WHERE g.deleted_at IS NULL AND g.starts_on <= $1::date + 6 AND coalesce(g.ends_on, 'infinity'::date) >= $1::date
-        ORDER BY g.client_id, lower(s.name), g.starts_on`,
+        ORDER BY g.client_id, ${GOAL_NAME}, g.starts_on`,
       [weekStart, config.clockify.workspaceIds],
     );
     await writeAudit(db, {
@@ -258,6 +280,6 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       outcome: 'success',
       metadata: { weekStart, goals: rows.length, clients: new Set(rows.map((r) => r.client_id)).size },
     });
-    return { goals: rows.map(toGoal) };
+    return { goals: rows.map(toGoal(await loadNameRules(db))) };
   });
 }

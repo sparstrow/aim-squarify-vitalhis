@@ -5,16 +5,19 @@ import {
   DEFAULT_NAME_RULES,
   DEFAULT_TRAVEL_GAP,
   DEFAULT_STATUS_BILLING,
+  DEFAULT_SUPERVISION_HOURS,
   cancelledStatusNames,
   invoicingSchema,
   nameRulesSchema,
   normName,
   statusBillingSchema,
+  supervisionHoursSchema,
   type AssistantCoverage,
   type ClinicSettings,
   type Invoicing,
   type NameRules,
   type StatusBilling,
+  type SupervisionHours,
 } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 
@@ -34,6 +37,12 @@ const parseStatusBilling = (v: unknown): StatusBilling => {
 const parseInvoicing = (v: unknown): Invoicing => {
   const r = invoicingSchema.safeParse(v);
   return r.success ? r.data : DEFAULT_INVOICING;
+};
+
+/** Stored supervision hours, or the defaults if they don't parse (never fails a request). */
+const parseSupervisionHours = (v: unknown): SupervisionHours => {
+  const r = supervisionHoursSchema.safeParse(v);
+  return r.success ? r.data : DEFAULT_SUPERVISION_HOURS;
 };
 
 /** The clinic's feature switches (one row, made by migration 0032). */
@@ -66,8 +75,9 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     name_rules: unknown;
     status_billing: unknown;
     invoicing: unknown;
+    supervision_hours: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, mark_client_away_sessions, group_staff_ids, idle_sign_out_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing, invoicing FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, mark_client_away_sessions, group_staff_ids, idle_sign_out_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing, invoicing, supervision_hours FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
@@ -97,6 +107,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     nameRules: parseNameRules(rows[0]?.name_rules),
     statusBilling: parseStatusBilling(rows[0]?.status_billing),
     invoicing: parseInvoicing(rows[0]?.invoicing),
+    supervisionHours: parseSupervisionHours(rows[0]?.supervision_hours),
   };
 }
 

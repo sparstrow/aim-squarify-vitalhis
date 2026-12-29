@@ -152,27 +152,28 @@ export function warningText(w: StandingWarning): string {
   }
 }
 
+/** Monday to Sunday of the current week. */
+export const thisWeek = () => weekOf(isoToday());
+
 /** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
-export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
+export function StandingTally({ goal, standing, short = false }: { goal: ClientGoal; standing: readonly StandingSession[]; /** Under a label of its own: only the numbers, amber when it isn't enough. */ short?: boolean }) {
   const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
-  const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
-  if (!minutes.length) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
+  const minutes = standingMinutesInWeek(standing, goal, from, to);
+  if (!minutes.length && !short) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
   const p = goalProgress(goal, minutes, tolerance);
+  const text = `${progressText(p, goal.unit)}${short && goal.unit === 'sessions' ? (p.target === 1 ? ' session' : ' sessions') : ''}${p.status === 'over' ? ' (over)' : ''}${p.lengthDiffers && goal.sessionMinutes ? ` · not all ${minutesText(goal.sessionMinutes)}` : ''}`;
   return (
     <p
       className={cn(
-        'flex items-center gap-1 text-xs',
-        p.status === 'met' ? 'text-emerald-700 dark:text-emerald-400' : p.status === 'over' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
+        'flex items-center gap-1',
+        short ? 'text-sm tabular-nums' : 'text-xs',
+        p.status === 'met' ? 'text-emerald-700 dark:text-emerald-400' : p.status === 'over' || short ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
       )}
     >
       {p.status === 'met' && <Check className="size-3.5" aria-hidden="true" />}
-      <HelpTarget help={SCHEDULE_HELP.tally}>
-        Recurring sessions give {progressText(p, goal.unit)}
-        {p.status === 'over' && ' (over)'}
-        {p.lengthDiffers && goal.sessionMinutes && ` · not all ${minutesText(goal.sessionMinutes)}`}
-      </HelpTarget>
+      {short ? text : <HelpTarget help={SCHEDULE_HELP.tally}>Recurring sessions give {text}</HelpTarget>}
     </p>
   );
 }
@@ -348,7 +349,7 @@ export function StandingForm({
   const [staffId, setStaffId] = useState(standing?.staffId ?? '');
   const [weekday, setWeekday] = useState(String(standing?.weekday ?? 1));
   const [start, setStart] = useState(standing?.start ?? '09:00');
-  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60);
+  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.services.some((x) => x.id === serviceId))?.sessionMinutes ?? 60);
   const usual = usualOf(schedule, serviceId);
   const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usual?.value ?? ''));
   /** Filled in for a new one, and again for another service, until it's picked by hand. */
@@ -464,7 +465,7 @@ export function StandingForm({
                 setRoom(standing.room ?? '');
               }
               // A new one takes the agreed session length of that service's current goal.
-              const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
+              const agreed = schedule.goals.find((g) => g.services.some((x) => x.id === id) && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(agreed);
             }}
           />

@@ -244,7 +244,7 @@ export const clientListRowSchema = clientSchema.extend({
   /** Not ended; null without schedule.plan. */
   plan: z
     .object({
-      goals: z.array(z.object({ service: z.string(), unit: z.enum(['hours', 'sessions'] satisfies GoalUnit[]), amount: z.number() })),
+      goals: z.array(z.object({ name: z.string(), unit: z.enum(['hours', 'sessions'] satisfies GoalUnit[]), amount: z.number() })),
       /** Standing sessions a week, running or starting later. */
       standing: z.number().int(),
       /** ISO weekdays they can come, 1 = Monday. */
