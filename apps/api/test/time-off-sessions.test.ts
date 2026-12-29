@@ -35,7 +35,8 @@ class FakeClockify {
   seq = 0;
   statuses = [...STATUSES, OFF];
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
-  listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }];
+  listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }, ...this.moreTasks];
+  moreTasks: { id: string; name: string }[] = [];
   listTags = async () => [{ id: 'tc', name: 'Therapist Cancellation' }, { id: 'tx', name: 'Community' }];
   listCustomFields = async () => [
     { id: TYPE, name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Standing', 'One-time', 'Coverage'], defaultValue: null },
@@ -125,6 +126,34 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 beforeEach(() => {
   W = addDaysIso(nextMonday(clinicToday(tz)), 7 * week++);
+});
+
+describe('somewhere else that day', () => {
+  it('books the same therapy at home instead of the clinic, for that date only', async () => {
+    const one = async (sql: string, p: unknown[] = []) => (await t.db.query<{ id: string }>(sql, p)).rows[0]!.id;
+    const ot = await one(`SELECT id FROM disciplines WHERE name = 'OT' AND deleted_at IS NULL`);
+    await t.db.query(`UPDATE services SET discipline_id = $1 WHERE name = 'OT - Clinic'`, [ot]);
+    const home = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'OT - In home', 'client', $2) RETURNING id`, [WS, ot]);
+    const speech = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'Speech - In home', 'client', (SELECT id FROM disciplines WHERE name = 'Speech' AND deleted_at IS NULL)) RETURNING id`, [WS]);
+    const { id } = await marked();
+    const cover = { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) };
+    expect((await decide(id, { ...cover, serviceId: speech })).json()).toMatchObject({ error: { code: 'service_not_offered' } });
+    // Their Clockify project doesn't have it: nothing is booked.
+    expect((await decide(id, { ...cover, serviceId: home })).json()).toMatchObject({ error: { code: 'no_task' } });
+    expect((await state(id))!.state).toBe('undecided');
+    fake.moreTasks = [{ id: 'thome', name: 'OT - In home' }];
+    expect((await decide(id, { ...cover, serviceId: home })).statusCode).toBe(200);
+    const now = (await state(id))!;
+    expect(now).toMatchObject({ state: 'covered', by: { staffName: 'Ben' } });
+    expect((await detail(now.by!.id)).serviceName).toBe('OT - In home');
+    expect(await clockify(now.by!.id)).toMatchObject({ user: 'u-Ben', billable: true, type: 'Coverage' });
+    expect((await detail(id)).serviceName).toBe('OT - Clinic');
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'appointment.time_off_decided' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toMatchObject({ action: 'cover', serviceId: home });
+    // As it was for the other tests.
+    fake.moreTasks = [];
+    await t.db.query(`UPDATE services SET discipline_id = NULL WHERE workspace_id = $1`, [WS]);
+  });
 });
 
 describe('marking', () => {
@@ -652,6 +681,26 @@ describe('through the assistant’s connector', () => {
     expect(await use('find_sessions', { from: W, to: W, needsDecision: true })).toMatchObject({ total: 0 });
     expect((await use('find_sessions', { from: W, to: W, sessionType: 'coverage' })).sessions).toMatchObject([{ sessionId: cover, sessionType: 'Coverage', coveringFor: 'Ann', insteadOf: { sessionId: id, therapist: 'Ann', start: '09:00' } }]);
     expect((await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).error).toMatch(/already has this session/);
+  });
+
+  it('offers the same therapy somewhere else that day, and books it', async () => {
+    const one = async (sql: string, p: unknown[] = []) => (await t.db.query<{ id: string }>(sql, p)).rows[0]!.id;
+    const ot = await one(`SELECT id FROM disciplines WHERE name = 'OT' AND deleted_at IS NULL`);
+    await t.db.query(`UPDATE services SET discipline_id = $1 WHERE name IN ('OT - Clinic', 'OT - In home')`, [ot]);
+    const home = await one(`SELECT id FROM services WHERE name = 'OT - In home'`);
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [staff.Ben, home]);
+    fake.moreTasks = [{ id: 'thome', name: 'OT - In home' }];
+    const { id } = await marked();
+    const found = (await use('find_cover', { staffId: staff.Ann, date: W })).sessions[0];
+    expect(found.otherWays).toMatchObject([{ serviceId: home, service: 'OT - In home', newToThem: true, canCover: [{ staffId: staff.Ben, name: 'Ben' }] }]);
+    const cover = { sessionId: id, decision: 'cover', staffId: staff.Ben, serviceId: home };
+    expect((await use('decide_time_off_session', cover)).error).toMatch(/where it will be/);
+    expect((await use('decide_time_off_session', { ...cover, decision: 'declined', location: null })).error).toMatch(/only goes with cover/);
+    const r = await use('decide_time_off_session', { ...cover, location: null });
+    expect(r).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'covered', newSession: { therapist: 'Ben' } } } });
+    expect((await detail(r.session.therapistTimeOff.newSession.sessionId)).serviceName).toBe('OT - In home');
+    fake.moreTasks = [];
+    await t.db.query(`UPDATE services SET discipline_id = NULL WHERE workspace_id = $1`, [WS]);
   });
 
   it('finds and decides a session its therapist cancelled', async () => {

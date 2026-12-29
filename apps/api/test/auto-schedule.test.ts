@@ -272,12 +272,11 @@ describe('what it recommends', () => {
     // The supervisor is away: another one, at the same time.
     await off('Cat', 2);
     expect(brief((await look()).options[0])).toEqual(['Kim: Cat 2 14:00 > Bob 2 14:00']);
-    // A goal for supervision is met during the ABA session, not at a time of its own.
+    // Supervision is never booked to meet a goal: supervisors record it as it happens.
     await run(`DELETE FROM draft_sessions WHERE service_id = $1`, [id.sup]);
     await run(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on) VALUES ($1, $2, 'sessions', 1, 60, '2027-01-04')`, [id.Kim, id.sup]);
-    expect(brief((await look()).options[0])).toEqual(['Kim: - > Bob 2 13:00']);
+    expect(await look()).toMatchObject({ problems: 0, options: [], unsolved: [] });
     await run(`DELETE FROM draft_sessions`);
-    expect((await look()).unsolved).toMatchObject([{ reason: 'nothing_to_join' }]);
     // Supervision of another therapy, or two supervisors at once, is a double booking.
     await draft('Kim', 'Ann', 2, '13:00');
     await draft('Kim', 'Cat', 2, '13:00', { service: 'sup' });
@@ -291,6 +290,58 @@ describe('what it recommends', () => {
     expect(await look()).toMatchObject({ problems: 2, options: [], unsolved: [{ reason: 'two_at_once' }, { reason: 'two_at_once' }] });
     await off('Bob', 1);
     expect(brief((await look()).options[0])).toEqual(['Kim: Bob 1 11:00 > Cat 1 11:00']);
+  });
+
+  it('Scenario 20: the therapist is away and nobody else can take it: says who is free somewhere else, and changes nothing', async () => {
+    const ot = await one(`SELECT id FROM disciplines WHERE name = 'OT' AND deleted_at IS NULL`);
+    const home = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'OT - In home', 'client', $2) RETURNING id`, [WS, ot]);
+    await run(`UPDATE services SET discipline_id = $2 WHERE id = $1`, [id.ot, ot]);
+    await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [id.Ann, home]);
+    // Ann goes to their home, and nobody else does.
+    const session = await one(`INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes) VALUES ($1, $2, $3, $4, $5, '10:00', 60) RETURNING id`, [id.week, id.Kim, home, id.Ann, day(1)]);
+    await run(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [id.Kim, home]);
+    expect(await look()).toMatchObject({ problems: 0 });
+    await off('Ann', 1);
+    expect(await look()).toMatchObject({ options: [], unsolved: [{ sessionId: session, offers: [{ serviceName: 'OT - Clinic', staff: ['Bob', 'Cat'] }] }] });
+    // Somebody booked then isn't free for it.
+    await draft('Lee', 'Bob', 1, '10:00');
+    expect((await look()).unsolved[0]!.offers).toEqual([{ serviceName: 'OT - Clinic', location: null, staff: ['Cat'] }]);
+    // Only a problem because of the therapist's time off gets one.
+    await run(`DELETE FROM staff_time_off`);
+    expect((await look()).unsolved).toEqual([]);
+    await run(`DELETE FROM draft_sessions`);
+    await run(`DELETE FROM client_services WHERE service_id = $1`, [home]);
+    await run(`DELETE FROM staff_services WHERE service_id = $1`, [home]);
+    await run(`DELETE FROM services WHERE id = $1`, [home]);
+    await run(`UPDATE services SET discipline_id = NULL WHERE id = $1`, [id.ot]);
+  });
+
+  it('A goal for a whole discipline is filled with the service they have most, or another one when nothing fits', async () => {
+    const ot = await one(`SELECT id FROM disciplines WHERE name = 'OT' AND deleted_at IS NULL`);
+    const home = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'OT - In home', 'client', $2) RETURNING id`, [WS, ot]);
+    await run(`UPDATE services SET discipline_id = $2 WHERE id = $1`, [id.ot, ot]);
+    await run(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [id.Kim, home]);
+    await run(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on) VALUES ($1, $2, 'hours', 2, 60, '2027-01-04')`, [id.Kim, ot]);
+    await windows('Kim', [1, 2], '10:00', '11:00');
+    await draft('Kim', 'Ann', 1, '10:00');
+    const added = async () => (await look()).options[0]?.changes.map((c) => [c.kind, c.serviceName, c.after!.date.slice(-1)]);
+    expect(await added()).toEqual([['add', 'OT - Clinic', '2']]);
+    // Only somebody who goes to homes is free then.
+    await run(`DELETE FROM staff_services WHERE staff_id = $1 AND service_id = $2`, [id.Cat, id.ot]);
+    await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [id.Cat, home]);
+    await off('Ann', 2);
+    await off('Bob', 2);
+    expect(await added()).toEqual([['add', 'OT - In home', '2']]);
+    // Both services together meet it.
+    await one(`INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes) VALUES ($1, $2, $3, $4, $5, '10:00', 60) RETURNING id`, [id.week, id.Kim, home, id.Cat, day(2)]);
+    expect(await look()).toMatchObject({ problems: 0 });
+    await run(`DELETE FROM client_goals`);
+    await run(`DELETE FROM draft_sessions`);
+    await run(`DELETE FROM client_services WHERE service_id = $1`, [home]);
+    await run(`DELETE FROM staff_services WHERE service_id = $1`, [home]);
+    await run(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [id.Cat, id.ot]);
+    await run(`DELETE FROM services WHERE id = $1`, [home]);
+    await run(`UPDATE services SET discipline_id = NULL WHERE id = $1`, [id.ot]);
   });
 
   it('Scenario 9: a session that only doesn’t suit the siblings is left alone, keeps its warning and is always listed', async () => {

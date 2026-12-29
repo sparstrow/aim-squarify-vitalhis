@@ -2,7 +2,7 @@ import { useId, useState, type CSSProperties, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Lock, MessageSquare, Pencil, Plus, Stethoscope, Trash2, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { PREFERRED_NOTE_MAX, isAssistantService, goalText, sessionSetting, type AgreedSchedule, type AppointmentBulkResult, type ClientDetail, type ClientGoal, type ServiceLocationPlans, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
+import { PREFERRED_NOTE_MAX, goalCounts, goalText, isAssistantService, isSupervisionService, minutesText, sessionSetting, standingMinutesInWeek, type AgreedSchedule, type AppointmentBulkResult, type ClientDetail, type ClientGoal, type ServiceLocationPlans, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenStaffProfile, PROFILE_BUTTON_IN_BADGE } from '@/components/open-profile-button';
 import { GoalCard, GoalDialog, agreedScheduleKey, goalDates, isUpcoming, saveAgreedSchedule, splitGoals, useAgreedScheduleQuery, useRemoveGoal } from '@/components/schedule/agreed-schedule';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
-import { StandingTally } from '@/components/schedule/standing-sessions';
+import { StandingTally, thisWeek } from '@/components/schedule/standing-sessions';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
 import { dayText } from '@/components/caseload/switch-dialog';
 import { ServiceHoldLine } from '@/components/service-hold';
@@ -48,23 +48,24 @@ const keepDetail = (qc: QueryClient, next: ClientDetail) => {
   void qc.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
 };
 
-/** The services under their discipline, by name; the ones with none last. One group without a name when they aren't known. */
+/** The services under their discipline, by name; the ones with none last. One group without a name when they aren't known. `id`: what its goal is for. */
 function byDiscipline(services: ClientDetail['services'], schedule: AgreedSchedule | undefined) {
-  const names = new Map(schedule?.services.map((s) => [s.id, s.discipline]));
-  const groups = new Map<string | null, ClientDetail['services']>();
+  const known = new Map(schedule?.services.map((s) => [s.id, s]));
+  const groups = new Map<string | null, { id: string | null; services: ClientDetail['services'] }>();
   for (const s of services) {
-    const name = names.get(s.id) ?? null;
-    groups.set(name, [...(groups.get(name) ?? []), s]);
+    const name = known.get(s.id)?.discipline ?? null;
+    groups.set(name, { id: known.get(s.id)?.disciplineId ?? null, services: [...(groups.get(name)?.services ?? []), s] });
   }
   return [...groups]
-    .map(([name, list]) => ({ name, services: list }))
+    .map(([name, group]) => ({ name, ...group }))
     .sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : a.name.localeCompare(b.name)));
 }
 
 /**
- * The services a client takes: a row each with, for someone who can plan schedules, its location (what
- * fills in the location of their sessions), its therapists, whether it needs a therapist assistant, and
- * its weekly goal with what the recurring sessions give. Those rows are grouped by discipline.
+ * The services a client takes, under their discipline. For someone who can plan schedules, the discipline
+ * has the weekly goal the family agreed to, what the recurring sessions give and the supervision recorded
+ * this month; each service has its location (what fills in the location of their sessions), its therapists,
+ * whether it needs a therapist assistant, and its share of the week.
  * The rows are for reading; a service and a goal are each added and changed in a pop-up that saves by itself.
  */
 export function ClientServicesSection({ c }: { c: ClientDetail }) {
@@ -97,15 +98,17 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
     },
     onError: (err) => toast.error(err.message),
   });
-  const [goal, setGoal] = useState<{ goal: ClientGoal | null; serviceId: string } | null>(null);
+  const [goal, setGoal] = useState<{ goal: ClientGoal | null; target?: string } | null>(null);
   const [showPast, setShowPast] = useState(false);
   const removeGoal = useRemoveGoal(c.id);
   const { current, past } = splitGoals(schedule?.goals ?? []);
-  // Still agreed, for a service that was taken off the client.
-  const loose = current.filter((g) => !c.services.some((s) => s.id === g.serviceId));
+  // Still agreed, but they take nothing that counts towards it any more.
+  const loose = current.filter((g) => !c.services.some((s) => goalCounts(g, s.name)));
+  const goalsOf = (target: string) => current.filter((g) => !loose.includes(g) && (g.disciplineId ?? g.serviceId) === target).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  const [from, to] = thisWeek();
   const groups = byDiscipline(c.services, schedule);
   const placed = schedule?.serviceLocations;
-  const cols = !schedule ? 'minmax(0,1fr) auto' : 'minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) minmax(0,1.5fr) 4.5rem';
+  const cols = !schedule ? 'minmax(0,1fr) auto' : 'minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.4fr) minmax(0,0.9fr) 4.5rem';
   const placeName = (id: string | null | undefined) => placed?.options.find((o) => o.id === id)?.name;
 
   return (
@@ -147,14 +150,28 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                 <HelpTarget help={SCHEDULE_HELP.preferredStaff}>Therapists</HelpTarget>
               </span>
               <span>
-                <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goal</HelpTarget>
+                <HelpTarget help={SCHEDULE_HELP.serviceWeek}>Each week</HelpTarget>
               </span>
               <span />
             </div>
           )}
           {groups.map((group) => (
             <div key={group.name ?? ''} className="border-t first:border-t-0">
-              {(groups.length > 1 || group.name) && <h4 className="border-b bg-muted/40 px-3 py-1.5 text-xs font-medium">{group.name ?? 'Other services'}</h4>}
+              {(groups.length > 1 || group.name) && (
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-1.5 border-b bg-muted/40 px-3 py-2">
+                  <h4 className="min-w-14 text-sm font-semibold">{group.name ?? 'Other services'}</h4>
+                  {schedule && group.id && (
+                    <DisciplineGoal
+                      name={group.name!}
+                      goals={goalsOf(group.id)}
+                      schedule={schedule}
+                      disciplineId={group.id}
+                      canAdd={group.services.some((s) => !(s.endedOn && s.endedOn < todayIso()) && !isAssistantService(s.name, rules) && !isSupervisionService(s.name, rules))}
+                      onOpen={(g) => setGoal({ goal: g, target: group.id! })}
+                    />
+                  )}
+                </div>
+              )}
               <ul className="divide-y">
                 {group.services.map((s) => {
                   // The assistant goes where the session is, so its own service has nothing to set.
@@ -162,7 +179,10 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                   const team = schedule?.serviceStaff.filter((r) => r.serviceId === s.id) ?? [];
                   const noTherapist = !!schedule?.missing.therapistServiceIds.includes(s.id);
                   const only = team.some((r) => r.keep);
-                  const goals = current.filter((g) => g.serviceId === s.id).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+                  // A service with no discipline has a goal of its own.
+                  const own = !group.id && !plain;
+                  const goals = own ? goalsOf(s.id) : [];
+                  const week = schedule ? standingMinutesInWeek(schedule.standing, { services: [s] }, from, to) : [];
                   const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
                   const answer = placed?.services.find((x) => x.serviceId === s.id);
                   const suggested = placed?.suggested.find((x) => x.serviceId === s.id)?.locationId;
@@ -233,33 +253,18 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                       )}
                       {schedule && (
                         <div className="min-w-0 space-y-1">
-                          {goals.map((g) => (
-                            <div key={g.id} className="space-y-0.5">
-                              <button
-                                type="button"
-                                className="group inline-flex max-w-full items-center gap-1.5 rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                aria-label={`Change the ${s.name} goal: ${goalText(g)}`}
-                                onClick={() => setGoal({ goal: g, serviceId: s.id })}
-                              >
-                                {goalText(g)}
-                                <Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
-                              </button>
-                              {(isUpcoming(g) || g.endsOn) && <p className="text-xs text-muted-foreground">{goalDates(g)}</p>}
-                              {g.note && <p className="text-xs text-muted-foreground italic">{g.note}</p>}
-                              <StandingTally goal={g} standing={schedule.standing} />
-                            </div>
-                          ))}
-                          {!goals.length &&
-                            // Nobody agrees hours of the assistant's own service.
-                            !plain &&
-                            (s.endedOn && s.endedOn < todayIso() ? (
-                              <span className="text-muted-foreground">No goal</span>
+                          {!plain &&
+                            (week.length ? (
+                              <p className="tabular-nums">
+                                {minutesText(week.reduce((n, m) => n + m, 0))} <span className="text-muted-foreground">in {week.length === 1 ? '1 session' : `${week.length} sessions`}</span>
+                              </p>
                             ) : (
-                              <Button size="sm" variant="outline" className="h-6 px-2 text-xs" data-fill="goal" aria-label={`Add a weekly goal for ${s.name}`} onClick={() => setGoal({ goal: null, serviceId: s.id })}>
-                                <Plus aria-hidden="true" />
-                                Add goal
-                              </Button>
+                              <p className="text-muted-foreground">{isSupervisionService(s.name, rules) ? 'Not booked' : 'None yet'}</p>
                             ))}
+                          {goals.map((g) => (
+                            <GoalLine key={g.id} name={s.name} goal={g} schedule={schedule} onOpen={() => setGoal({ goal: g, target: s.id })} />
+                          ))}
+                          {own && !goals.length && !(s.endedOn && s.endedOn < todayIso()) && <AddGoal name={s.name} onClick={() => setGoal({ goal: null, target: s.id })} />}
                         </div>
                       )}
                       <div className="flex justify-end gap-1 @max-3xl:absolute @max-3xl:top-1.5 @max-3xl:right-2">
@@ -292,10 +297,10 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
 
       {loose.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs font-medium text-muted-foreground">Goals for services they don’t take any more</h4>
+          <h4 className="text-xs font-medium text-muted-foreground">Goals with no service they still take</h4>
           <ul className="space-y-2">
             {loose.map((g) => (
-              <GoalCard key={g.id} goal={g} upcoming={isUpcoming(g)} onEdit={() => setGoal({ goal: g, serviceId: g.serviceId })} onDelete={() => removeGoal.mutate(g)} deleting={removeGoal.isPending && removeGoal.variables?.id === g.id} />
+              <GoalCard key={g.id} goal={g} upcoming={isUpcoming(g)} onEdit={() => setGoal({ goal: g })} onDelete={() => removeGoal.mutate(g)} deleting={removeGoal.isPending && removeGoal.variables?.id === g.id} />
             ))}
           </ul>
         </div>
@@ -308,7 +313,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
           {showPast && (
             <ul className="space-y-2 opacity-75">
               {past.map((g) => (
-                <GoalCard key={g.id} goal={g} onEdit={() => setGoal({ goal: g, serviceId: g.serviceId })} onDelete={() => removeGoal.mutate(g)} deleting={removeGoal.isPending && removeGoal.variables?.id === g.id} />
+                <GoalCard key={g.id} goal={g} onEdit={() => setGoal({ goal: g })} onDelete={() => removeGoal.mutate(g)} deleting={removeGoal.isPending && removeGoal.variables?.id === g.id} />
               ))}
             </ul>
           )}
@@ -323,9 +328,88 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
 
       <ServiceLegend />
 
-      {goal && schedule && <GoalDialog clientId={c.id} schedule={schedule} goal={goal.goal} serviceId={goal.serviceId} onClose={() => setGoal(null)} />}
+      {goal && schedule && <GoalDialog clientId={c.id} schedule={schedule} goal={goal.goal} target={goal.target} onClose={() => setGoal(null)} />}
       {dialog && <ServiceDialog c={c} schedule={schedule} service={dialog.service} suggested={dialog.suggested} onClose={() => setDialog(null)} />}
     </section>
+  );
+}
+
+/** A goal in words, clicked to change it, with its dates and what the recurring sessions give. */
+function GoalLine({ name, goal: g, schedule, onOpen }: { name: string; goal: ClientGoal; schedule: AgreedSchedule; onOpen: () => void }) {
+  return (
+    <div className="space-y-0.5">
+      <button
+        type="button"
+        className="group inline-flex max-w-full items-center gap-1.5 rounded-sm text-left text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        aria-label={`Change the ${name} goal: ${goalText(g)}`}
+        onClick={onOpen}
+      >
+        {goalText(g)}
+        <Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+      </button>
+      {(isUpcoming(g) || g.endsOn) && <p className="text-xs text-muted-foreground">{goalDates(g)}</p>}
+      {g.note && <p className="text-xs text-muted-foreground italic">{g.note}</p>}
+      <StandingTally goal={g} standing={schedule.standing} />
+    </div>
+  );
+}
+
+function AddGoal({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <Button size="sm" variant="outline" className="h-6 px-2 text-xs" data-fill="goal" aria-label={`Add a weekly goal for ${name}`} onClick={onClick}>
+      <Plus aria-hidden="true" />
+      Add goal
+    </Button>
+  );
+}
+
+const hours = (n: number) => +n.toFixed(2);
+
+/** Beside a discipline's name: its weekly goal, and the supervision recorded this month next to what that goal calls for. */
+function DisciplineGoal({
+  name,
+  goals,
+  schedule,
+  disciplineId,
+  canAdd,
+  onOpen,
+}: {
+  name: string;
+  goals: ClientGoal[];
+  schedule: AgreedSchedule;
+  disciplineId: string;
+  /** Do they still take something that could count towards one? */
+  canAdd: boolean;
+  onOpen: (goal: ClientGoal | null) => void;
+}) {
+  const supervision = schedule.supervision.find((x) => x.disciplineId === disciplineId);
+  if (!goals.length && !canAdd) return null;
+  return (
+    <>
+      <div className="min-w-0 space-y-1">
+        <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>
+          <span className="text-xs text-muted-foreground">Weekly goal</span>
+        </HelpTarget>
+        {goals.map((g) => (
+          <GoalLine key={g.id} name={name} goal={g} schedule={schedule} onOpen={() => onOpen(g)} />
+        ))}
+        {!goals.length && (
+          <div>
+            <AddGoal name={name} onClick={() => onOpen(null)} />
+          </div>
+        )}
+      </div>
+      {supervision && (
+        <div className="min-w-0 space-y-1">
+          <HelpTarget help={SCHEDULE_HELP.supervisionHours}>
+            <span className="text-xs text-muted-foreground">Supervision in {new Date(`${supervision.month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long' })}</span>
+          </HelpTarget>
+          <p className="text-sm tabular-nums">
+            {supervision.needed === null ? `${hours(supervision.done)} h recorded` : `${hours(supervision.done)} of ${hours(supervision.needed)} h recorded`}
+          </p>
+        </div>
+      )}
+    </>
   );
 }
 

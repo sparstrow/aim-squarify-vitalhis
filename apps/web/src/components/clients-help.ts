@@ -124,8 +124,8 @@ export const CLIENTS_HELP = {
   },
   servicesAndGoals: {
     title: 'Services and weekly goals',
-    body: 'What this client takes and how much of it was agreed with the family, grouped by discipline. Each row has the service’s location (which fills in their sessions), its therapists, its weekly goal, and how much of the goal the recurring sessions below give. Click the pencil to change the service, or the goal to change the goal.',
-    note: 'Each goal is for one service, so there is no total per discipline. Kept in VitalHIS only; Clockify isn’t changed.',
+    body: 'What this client takes and how much of it was agreed with the family, grouped by discipline. Each discipline has one weekly goal, and how much of it the recurring sessions below give. Each row is a service, with its location (which fills in their sessions), its therapists and its share of the week. Click the goal to change it, or the pencil to change the service.',
+    note: 'Kept in VitalHIS only; Clockify isn’t changed.',
   },
   serviceSymbols: {
     title: 'Where a service came from',

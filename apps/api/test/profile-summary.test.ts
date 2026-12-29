@@ -35,7 +35,7 @@ describe('client summary', () => {
     id: `s${weekday}`, clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', staffId: 'alex', staffName: 'Alex Rivera', weekday, start: '09:00', minutes: 180, location: 'Main Clinic', room: null, startsOn: '2026-01-05', endsOn: null, checkedOn: '2026-12-28', warnings: [], ...x,
   });
   const agreed = {
-    goals: [{ id: 'g', clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
+    goals: [{ id: 'g', clientId: 'c', disciplineId: 'd-aba', serviceId: null, name: 'ABA', services: [{ id: 'aba', name: 'ABA Direct - Clinic' }], unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
     standing: [standing(3), standing(1)], timeOff: [], excludedStaffIds: [], serviceStaff: [], missing: { therapistServiceIds: [], locationStandingIds: [], roomStandingIds: [] }, staff: [{ id: 'omar', name: 'Omar Haddad' }],
   } as unknown as AgreedSchedule;
   const run = (x: Partial<ClientSummaryInput> = {}) => clientSummary({ client, agreed, warnings: { weeks: 4, sessions: [] }, notes: [], today: TODAY, timeZone: TZ, ...x });
@@ -44,7 +44,7 @@ describe('client summary', () => {
     expect(text(run())).toEqual({
       about: 'Ava Thompson (AT) is an active client since March 2025. They are 7 years old. They take ABA Direct - Clinic and OT - Clinic.',
       plan: 'ABA Direct - Clinic with Alex Rivera on Monday and Wednesday, 9 AM to 12 PM, at Main Clinic.',
-      week: '2 sessions, 6 h in all (1 cancelled). ABA Direct - Clinic has 6 of the 8 hours agreed, counting the cancelled one. The next one is today at 9 AM.',
+      week: '2 sessions, 6 h in all (1 cancelled). ABA has 6 of the 8 hours agreed, counting the cancelled one. The next one is today at 9 AM.',
       look: 'Nothing right now.',
     });
   });

@@ -3,11 +3,13 @@
 Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Weeks can also be built and published ahead of time by a scheduled job: [auto-sessions](../auto-sessions/README.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (weekly recurring sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
 
 ## Overview
-Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
+Each client has an **agreed schedule**: the weekly goal per discipline (ABA, OT, Speech), as settled with the family when they start. A goal is:
 - an amount, in **hours a week** ("6 h a week") or **sessions a week** ("2 sessions a week"), chosen per goal;
 - optionally the agreed **session length** ("2 h sessions", so 3 a week), typed in hours and minutes (whole 5 minutes, 5 minutes to 12 hours); empty means any length;
 - dates: **From**, and optionally **Until**;
 - a short note for the team. Never clinical details.
+
+**What counts towards it:** the discipline's services that are given somewhere (the name says clinic, in-home or online, by the [name rules](../name-rules/README.md)), added together. An assessment, supervision, a therapist assistant and fees don't count (`goalServices` in `apps/api/src/lib/agreed-schedule.ts`). How the hours are split between services isn't typed: it comes from the recurring sessions. A service with no discipline has a goal of its own.
 
 Alongside the goals, each client has **weekly recurring sessions**: how the agreement is normally booked, one row per weekly session:
 - service, therapist, weekday, start time (clinic time) and length;
@@ -25,9 +27,9 @@ Each week's draft is built from them (step 5). Goals and recurring sessions are 
 - **Agreed schedule panel** (side sheet):
   - The client's current and upcoming goals, with past goals behind **Show past goals**. Each has edit and remove.
   - **Add goal** shows a form with a live summary ("6 h a week · 2 h sessions (3 a week)").
-  - **Renewals:** adding a goal for a service that already has an ongoing one from an earlier date ends the old one the day before. The form says so ("The current ABA goal … will end on Feb 28").
+  - **Renewals:** adding a goal for a discipline that already has an ongoing one from an earlier date ends the old one the day before. The form says so ("The current ABA goal … will end on Feb 28").
   - **Remove** is for goals entered by mistake. To stop a goal, set an end date instead.
-- **On the client profile's Agreed schedule tab** the goals are in the [Services and weekly goals](../clients/README.md) card, each on its service's row. Clicking a goal opens the same form, with **Remove**, and **New goal from a date** for a renewal.
+- **On the client profile's Agreed schedule tab** the goals are in the [Services and weekly goals](../clients/README.md) card, beside the discipline's name. Clicking a goal opens the same form, with **Remove**, and **New goal from a date** for a renewal.
 - **Recurring sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
   - One card per recurring session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove. Past ones, with no date left before they end (`checkedOn` is null, the same rule as *Ended* on the [recurring sessions page](../standing-sessions/README.md)), are hidden. The **Show past (N)** switch beside **Add** lists them under the current ones, latest first, greyed with a dashed border and a **Past** badge. It's off each time the page opens, and isn't there when nothing is past.
   - Each current goal shows what its recurring sessions add up to: "✓ Recurring sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the recurring sessions that apply in the week the goal is in effect from today.
@@ -73,7 +75,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 - The form shows the warnings as last saved; they're checked again after each save, and the message then names anything to check.
 
 **How progress is counted**
-- Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the calendar's filters show. Running timers don't count.
+- Against the week's finished sessions for that client, matched by the names of the services that count towards it (the Clockify task). This is all of the client's sessions that week, whatever the calendar's filters show. Running timers don't count.
 - Hours are met within 5 minutes of the target (setting **Goal tolerance**), because Clockify times drift a little.
 - If a goal changes mid-week, the one that started last counts for that week.
 - A cancelled session (deleted in Clockify) leaves the client short, which is the cue to book a make-up.
@@ -106,7 +108,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 
 | Column | |
 |---|---|
-| `client_id`, `service_id` | The service must be one the client takes (client services only) when the goal is added, or when its service changes. |
+| `client_id`, `discipline_id`, `service_id` | Exactly one of the last two (migration 0107): a discipline the client takes a service of, or a service without a discipline. Checked when the goal is added, or when that changes. |
 | `unit` | `hours` or `sessions`. |
 | `amount` | `numeric(5,2)`, > 0 and ≤ 80. Whole numbers for sessions; the API also limits hours to quarter hours and sessions to 40. |
 | `session_minutes` | Nullable (flexible), 5–720. |
@@ -115,7 +117,9 @@ Every draft session is checked whenever the week is opened, so time off approved
 | `created_by`, `updated_by` | |
 | `created_at`, `updated_at`, `deleted_at` | Soft delete. |
 
-One client's goals for a service may not overlap in dates. This is checked in the API under a lock on the client row.
+0107 turned the earlier goals per service into goals per discipline: ones in effect at the same time were added up, with sessions turned into hours when needed. The old rows stay, soft-deleted.
+
+One client's goals for a discipline (or such a service) may not overlap in dates. This is checked in the API under a lock on the client row.
 
 `apps/api/migrations/0026_standing_sessions.sql`: `standing_sessions`. PHI.
 
@@ -137,8 +141,8 @@ Recurring sessions may overlap: overlaps are warnings, not errors.
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/clients/:id/agreed-schedule` | `schedule.plan` | The client's services taken (with their discipline's name), all live goals and recurring sessions (each with `checkedOn` and `warnings`), the therapists that can be picked, and the client's Clockify project id (for the room picker). Audited `client.goals_viewed` (goal and recurring session counts). |
-| `POST /api/clients/:id/goals` | `schedule.plan` | Add a goal (201). It ends an earlier ongoing goal for the same service the day before. The errors are listed below. |
-| `PUT /api/clients/:id/goals/:goalId` | `schedule.plan` | Change a goal. A service no longer taken may stay on the goal it was on. Overlaps give 409. |
+| `POST /api/clients/:id/goals` | `schedule.plan` | Add a goal (201). It ends an earlier ongoing goal for the same discipline the day before. The errors are listed below. |
+| `PUT /api/clients/:id/goals/:goalId` | `schedule.plan` | Change a goal. A discipline or service no longer taken may stay on the goal it was on. Overlaps give 409. |
 | `DELETE /api/clients/:id/goals/:goalId` | `schedule.plan` | Soft delete. |
 | `POST /api/clients/:id/standing-sessions` | `schedule.plan` | Add a recurring session (201). `400 service_not_taken`, `400 staff_not_found`. |
 | `PUT /api/clients/:id/standing-sessions/:standingId` | `schedule.plan` | Change one. A service no longer taken or an inactive therapist may stay as it was. |

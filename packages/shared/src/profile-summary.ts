@@ -5,7 +5,7 @@ import type { CalendarSession } from './calendar.ts';
 import { pauseOn, pausesAhead, type ClientDetail } from './clients.ts';
 import type { Exclusion } from './exclusions.ts';
 import type { Note } from './notes.ts';
-import { goalProgress, goalsInWeek, serviceKey, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
+import { goalCounts, goalProgress, goalsInWeek, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
 import type { DraftWarning } from './schedule.ts';
 import type { UpcomingWarnings } from './session-warnings.ts';
 import { STAFF_MISSING_LABELS, type StaffMissing } from './staff-missing.ts';
@@ -158,7 +158,7 @@ function goalSentence(goal: ClientGoal, p: GoalProgress, cancelled: number): str
       : p.status === 'over'
         ? `${num(p.booked)}, over the ${num(p.target)} ${units} agreed`
         : `${num(p.booked)} of the ${num(p.target)} ${units} agreed`;
-  return `${goal.serviceName} has ${how}${cancelled ? `, counting the cancelled ${cancelled === 1 ? 'one' : 'ones'}` : ''}.`;
+  return `${goal.name} has ${how}${cancelled ? `, counting the cancelled ${cancelled === 1 ? 'one' : 'ones'}` : ''}.`;
 }
 
 /** Recurring sessions said together when only the weekday differs. */
@@ -185,8 +185,8 @@ function clientWeek({ client: c, agreed, today, goalTolerance, timeZone }: Clien
   const n = c.thisWeek.length;
   const cancelled = c.thisWeek.filter((s) => s.cancelled).length;
   const [from, to] = weekOf(today);
-  const of = (g: ClientGoal) => c.thisWeek.filter((s) => s.serviceName && serviceKey(s.serviceName) === serviceKey(g.serviceName));
-  const goals = agreed ? [...goalsInWeek(agreed.goals, from, to).values()].sort((a, b) => a.serviceName.localeCompare(b.serviceName)) : [];
+  const of = (g: ClientGoal) => c.thisWeek.filter((s) => goalCounts(g, s.serviceName));
+  const goals = agreed ? [...goalsInWeek(agreed.goals, from, to).values()].sort((a, b) => a.name.localeCompare(b.name)) : [];
   const served = needsClientInfo(c);
   const on = (iso: string) => (dayOf(iso, timeZone) === today ? '' : 'on ') + whenText(iso, today, timeZone);
   if (!n && !served) return null;

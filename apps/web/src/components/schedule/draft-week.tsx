@@ -1049,7 +1049,7 @@ export function DraftSessionForm({
                     setLocation(source.location ?? '');
                     setRoom(source.room ?? '');
                   }
-                  const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
+                  const agreed = data.goals.find((g) => g.services.some((x) => x.id === id) && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
                   if (!s && agreed) setMinutes(agreed);
                 }}
               />

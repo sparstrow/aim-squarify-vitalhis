@@ -146,6 +146,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'For a dyad, both clients need **Can be in a dyad** set to **Yes** on their **Preferences** tab.',
             ],
             schedule: [
+              'Look at **Or somewhere else that day**: the same therapy at the clinic instead of at home, or the other way round. Ask the family, tell them if the price is different, then click **Decide** and pick it under **Service that day**.',
               'Look at **Dyad options**, then **Almost fits**.',
               'Still nobody: offer the family another day. If that doesn’t work either, record that the clinic cancelled it.',
             ],
@@ -770,7 +771,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           client: [
             'A client added in Clockify appears with the status **New**.',
             'Add their **Date of birth**, parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
-            '**Agreed schedule**: pick a location and a therapist for each service, and click **Add goal** on each one to set its weekly goal.',
+            '**Agreed schedule**: pick a location and a therapist for each service, and click **Add goal** beside each discipline to set its weekly goal.',
             '**Availability**: add when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
           ],
@@ -846,7 +847,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             ],
             client: [
               'New therapist: add them to the service under **Agreed schedule**.',
-              'More or fewer hours: click the service’s goal, then **New goal from a date**.',
+              'More or fewer hours: click the discipline’s goal, then **New goal from a date**.',
             ],
             schedule: [
               'Choose **This and following events**.',

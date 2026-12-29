@@ -26,7 +26,7 @@ export const SCHEDULE_HELP = {
   },
   weeklyGoals: {
     title: 'Weekly goals',
-    body: 'The amount of each service agreed with the family, in hours or sessions a week, and the session length (e.g. 6 h as 2 h × 3). The week views tick each goal against what is booked that week.',
+    body: 'The therapy agreed with the family for a discipline, in hours or sessions a week, and the session length (e.g. 6 h as 2 h × 3). They can split it between the clinic, home and online: all of those sessions count. Supervision and assessments don’t. The week views tick each goal against what is booked that week.',
     note: 'To change a goal from a date (a renewal), add a new goal from that date: the old one ends the day before.',
   },
   standingSessions: {
@@ -127,6 +127,15 @@ export const SCHEDULE_HELP = {
   sessionLength: {
     title: 'Start, end and length',
     body: 'These move together. Type the length in hours and minutes and the end moves; change the start and the length stays; change the end and the length follows. Times go in steps of 5 minutes, up to 12 hours, and the session must end by midnight.',
+  },
+  serviceWeek: {
+    title: 'Each week',
+    body: 'What the recurring sessions below give of this service in the current week. Together, the services of a discipline make up its weekly goal: to change the split, change the recurring sessions.',
+  },
+  supervisionHours: {
+    title: 'Supervision this month',
+    body: 'The hours of supervision recorded in Clockify since the 1st, next to the hours a month the weekly goal calls for. Supervisors record it with a timer as it happens, so it isn’t booked and isn’t part of the weekly goal.',
+    note: 'How many hours each weekly goal calls for is in Settings, under Scheduling. This is only a count: nothing is flagged when it’s short.',
   },
   sessionShape: {
     title: 'Session shape',

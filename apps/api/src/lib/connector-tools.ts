@@ -369,6 +369,12 @@ async function settingOf(ctx: ToolContext, workspaceId: string, service: string 
   return sessionSetting(service, options?.tags.filter((t) => tagIds.includes(t.id)).map((t) => t.name) ?? [], rules);
 }
 
+async function otherServiceName({ db, config }: ToolContext, serviceId: string): Promise<string> {
+  const { rows } = await db.query<{ name: string }>(`SELECT name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [serviceId, config.clockify.workspaceIds]);
+  if (!rows[0]) throw new ToolError('Pick a serviceId from otherWays in find_cover.');
+  return rows[0].name;
+}
+
 async function times({ db, config }: ToolContext, date: string, start: string, end: string) {
   if (start >= end) throw new ToolError('The end time must be after the start time.');
   const [from, to] = await Promise.all([localInstant(db, config.timeZone, date, start), localInstant(db, config.timeZone, date, end)]);
@@ -524,7 +530,7 @@ const pageOf = (make: (id: string) => string) => (ctx: ToolContext, a: { id: str
 
 const VIEWS = {
   client_profile: { about: 'everything on a client’s profile, with their rates', of: 'client', get: pageOf((x) => `/api/clients/${x}`) },
-  client_schedule: { about: 'a client’s weekly goals, recurring sessions, availability and time off', of: 'client', get: pageOf((x) => `/api/clients/${x}/agreed-schedule`) },
+  client_schedule: { about: 'a client’s weekly goals, supervision hours this month, recurring sessions, availability and time off', of: 'client', get: pageOf((x) => `/api/clients/${x}/agreed-schedule`) },
   client_proposal: { about: 'a client’s proposed schedule', of: 'client', get: pageOf((x) => `/api/clients/${x}/proposal`) },
   client_warnings: { about: 'a client’s upcoming sessions with something to check', of: 'client', get: (ctx, a) => call(ctx, 'POST', '/api/appointments/warnings/upcoming', { clientId: a.id }) },
   therapist_profile: { about: 'a therapist’s profile', of: 'therapist', get: pageOf((x) => `/api/staff/${x}`) },
@@ -950,7 +956,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'find_cover',
     title: 'Find who can cover a therapist’s day',
     description:
-      'A therapist’s sessions on one day, each with who else could take it: fits = free, almost = one thing in the way (in problems). onlyIfFamilyAgrees = nothing else in the way, but the client keeps their therapist: ask the family before booking them. Also what is covered or decided already. Read-only: it books nothing. To act on a session marked as therapist time off or cancelled by its therapist, use decide_time_off_session.',
+      'A therapist’s sessions on one day, each with who else could take it: fits = free, almost = one thing in the way (in problems). onlyIfFamilyAgrees = nothing else in the way, but the client keeps their therapist: ask the family before booking them. otherWays = the same therapy somewhere else that day (at the clinic instead of at home, or the other way round) and who is free for it: offer it to the family first, and say when the price is different. Also what is covered or decided already. Read-only: it books nothing. To act on a session marked as therapist time off or cancelled by its therapist, use decide_time_off_session.',
     needs: PLAN,
     readOnly: true,
     input: z.object({ staffId: id.describe('The therapist who is away'), date: day }),
@@ -987,6 +993,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           canCover: s.candidates.map(who),
           ...(s.others.some((c) => c.group === 'almost') ? { onlyIfFamilyAgrees: s.others.filter((c) => c.group === 'almost').map(who) } : {}),
           ...(s.dyads.length ? { dyads: s.dyads } : {}),
+          ...(s.otherWays.length
+            ? { otherWays: s.otherWays.map((w) => ({ serviceId: w.serviceId, service: w.serviceName, location: w.location, ...(w.taken ? {} : { newToThem: true }), ...(w.price ? { hourlyPrice: { now: w.price.now === null ? null : w.price.now / 100, then: w.price.then === null ? null : w.price.then / 100 } } : {}), canCover: w.candidates.map(who) })) }
+            : {}),
         })),
         covered: r.covered.map(({ id: sessionId, ...s }) => ({ sessionId, ...s })),
         decided: r.decided.map((s) => ({ sessionId: s.id, start: s.start, end: s.end, client: s.clientName, service: s.serviceName, decision: s.timeOff.state, ...(s.timeOff.by ? { therapist: s.timeOff.by.staffName } : {}) })),
@@ -997,13 +1006,14 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'decide_time_off_session',
     title: 'Decide about a session its therapist is away for or cancelled',
     description:
-      'For one session marked as therapist time off, or cancelled by its therapist (status Therapist Cancellation) (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
+      'For one session marked as therapist time off, or cancelled by its therapist (status Therapist Cancellation) (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. With serviceId (from otherWays in find_cover) the family has the same therapy somewhere else that day; they agree to that first. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service (unless serviceId says otherwise), tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
       sessionId: id,
       decision: z.enum(['cover', 'move', 'declined', 'clinic_cancelled', 'undecided']),
       staffId: id.optional().describe('cover: who takes it'),
+      serviceId: id.optional().describe('cover: only when the family has it somewhere else that day, a serviceId from otherWays in find_cover. Send the location too.'),
       date: day.optional().describe('The new session’s day. Left out = the same day.'),
       start: clock.optional().describe('When the new session starts. Left out = the same time.'),
       location: place.nullable().optional().describe('Left out = the same place'),
@@ -1013,11 +1023,13 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     run: async (ctx, a) => {
       const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${a.sessionId}`);
       if (!now.timeOff) throw new ToolError('This session isn’t marked as the therapist’s time off or cancelled by them.');
+      if (a.serviceId && a.decision !== 'cover') throw new ToolError('Another service only goes with cover.');
       const url = `/api/appointments/${a.sessionId}/time-off`;
       const done = (d: AppointmentDetail) => ({ saved: true, session: shownSession(ctx.config, d) });
       if (a.decision === 'declined' || a.decision === 'clinic_cancelled' || a.decision === 'undecided') return done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision }));
 
       if (a.decision === 'cover' && !a.staffId) throw new ToolError('Send who covers it (staffId).');
+      if (a.serviceId && a.location === undefined) throw new ToolError('Send where it will be (location), or null for nowhere fixed.');
       if (a.decision === 'move' && a.staffId) throw new ToolError('A move keeps their own therapist. For another therapist, use cover.');
       if (now.timeOff.by && now.timeOff.state !== 'cancelled') throw new ToolError(`${now.timeOff.by.staffName} already has this session. Change or cancel that session first.`);
       if (!now.endAt || !now.projectId) throw new ToolError('This session needs a client and an end time first. Someone on the team can fix it in VitalHIS.');
@@ -1031,13 +1043,14 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       if (a.decision === 'move' && same) throw new ToolError('Send another day or time: they can’t do this one.');
       const location = a.location === undefined ? now.location : a.location;
       const room = a.room !== undefined ? a.room : location === now.location ? now.room : null;
-      const setting = await settingOf(ctx, now.workspaceId, now.serviceName, now.tagIds);
+      const service = a.serviceId ? await otherServiceName(ctx, a.serviceId) : now.serviceName;
+      const setting = await settingOf(ctx, now.workspaceId, service, now.tagIds);
       const takenBy = a.staffId ?? now.timeOff.staffId;
       if (!takenBy) throw new ToolError('This session’s therapist isn’t in VitalHIS, so it can’t be moved here.');
       const [check, more] = await Promise.all([
-        call<AvailabilityCheck>(ctx, 'POST', '/api/staff-availability/check', { appointmentId: a.sessionId, staffId: takenBy, start, end, location, setting, projectId: now.projectId, service: now.serviceName }),
+        call<AvailabilityCheck>(ctx, 'POST', '/api/staff-availability/check', { appointmentId: a.sessionId, staffId: takenBy, start, end, location, setting, projectId: now.projectId, service }),
         // What only the booking check knows: they don't take sessions, or that time is held for a proposal.
-        call<AvailabilityCheckMany>(ctx, 'POST', '/api/staff-availability/check-many', { staffId: takenBy, location, projectId: now.projectId, setting, service: now.serviceName, sessions: [{ start, end }] }),
+        call<AvailabilityCheckMany>(ctx, 'POST', '/api/staff-availability/check-many', { staffId: takenBy, location, projectId: now.projectId, setting, service, sessions: [{ start, end }] }),
       ]);
       const warnings = [
         ...pairReasons(check),
@@ -1047,7 +1060,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       ];
       const ask = askFirst('decide_time_off_session', a, warnings);
       if (ask) return ask;
-      return { ...done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision, ...(a.decision === 'cover' ? { staffId: a.staffId } : {}), start, location, room })), ...despite(warnings) };
+      return { ...done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision, ...(a.decision === 'cover' ? { staffId: a.staffId, ...(a.serviceId ? { serviceId: a.serviceId } : {}) } : {}), start, location, room })), ...despite(warnings) };
     },
   }),
   tool({
@@ -1290,13 +1303,14 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'save_weekly_goal',
     title: 'Add or change a weekly goal',
     description:
-      'Sets how much of a service a client should get each week, in hours or sessions. To change one, send its goalId and only what changes; to stop one, set endsOn. When the agreement changes from a date, add a new goal from that date instead: the current one then ends the day before. Look at client_schedule first. Show the person the goal and get their yes first. It doesn’t change any session.',
+      'Sets how much therapy of a discipline (all of ABA, OT or speech) a client should get each week, in hours or sessions. The family can have it at the clinic, at home or online: every one of those sessions counts. Supervision doesn’t count towards it; client_schedule shows its hours this month. To change one, send its goalId and only what changes; to stop one, set endsOn. When the agreement changes from a date, add a new goal from that date instead: the current one then ends the day before. Look at client_schedule first. Show the person the goal and get their yes first. It doesn’t change any session.',
     needs: PLAN,
     readOnly: false,
     input: z.object({
       clientId: id,
       goalId: id.optional(),
-      serviceId: id.optional().describe('The service’s id in client_schedule (not the one from get_booking_options)'),
+      disciplineId: id.optional().describe('The disciplineId of one of the client’s services in client_schedule'),
+      serviceId: id.optional().describe('Only for a service with no discipline: its id in client_schedule (not the one from get_booking_options)'),
       unit: z.enum(GOAL_UNITS).optional(),
       amount: z.number().positive().optional().describe('A week: hours in quarter hours up to 80, or whole sessions up to 40'),
       sessionMinutes: z.number().int().min(5).max(720).multipleOf(5).nullable().optional().describe('The agreed length of each session, in whole 5 minutes; null = flexible'),
@@ -1310,8 +1324,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const before = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
       const now = goalId ? before.goals.find((g) => g.id === goalId) : undefined;
       if (goalId && !now) throw new ToolError('This goal no longer exists. Look at the client’s schedule again.');
-      const { serviceId, unit, amount, sessionMinutes, startsOn, endsOn, note } = now ?? { sessionMinutes: null, endsOn: null, note: null };
-      const body = clientGoalInputSchema.parse({ serviceId, unit, amount, sessionMinutes, startsOn, endsOn, note, ...given });
+      if (given.disciplineId && given.serviceId) throw new ToolError('Send a disciplineId or a serviceId, not both.');
+      const { unit, amount, sessionMinutes, startsOn, endsOn, note } = now ?? { sessionMinutes: null, endsOn: null, note: null };
+      const what = given.disciplineId || given.serviceId ? {} : { disciplineId: now?.disciplineId, serviceId: now?.serviceId };
+      const body = clientGoalInputSchema.parse({ ...what, unit, amount, sessionMinutes, startsOn, endsOn, note, ...given });
       const url = `/api/clients/${clientId}/goals`;
       const after = await call<AgreedSchedule>(ctx, goalId ? 'PUT' : 'POST', goalId ? `${url}/${goalId}` : url, body);
       const saved = after.goals.find((g) => (goalId ? g.id === goalId : !before.goals.some((b) => b.id === g.id)))!;
@@ -1321,10 +1337,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const today = clinicToday(ctx.config.timeZone);
       const from = saved.startsOn > today ? saved.startsOn : today;
       const sunday = nextWeekday(from, 7);
-      const progress = goalProgress(saved, standingMinutesInWeek(after.standing, saved.serviceId, addDaysIso(sunday, -6), sunday), (await loadClinicSettings(ctx.db)).goalToleranceMinutes);
+      const progress = goalProgress(saved, standingMinutesInWeek(after.standing, saved, addDaysIso(sunday, -6), sunday), (await loadClinicSettings(ctx.db)).goalToleranceMinutes);
       return {
         saved: true,
-        goal: { goalId: saved.id, service: saved.serviceName, goal: goalText(saved), startsOn: saved.startsOn, endsOn: saved.endsOn },
+        goal: { goalId: saved.id, for: saved.name, goal: goalText(saved), startsOn: saved.startsOn, endsOn: saved.endsOn },
         ...(ended.length ? { endedInstead: ended.map((g) => ({ goalId: g.id, goal: goalText(g), endsOn: g.endsOn })) } : {}),
         standingSessionsGive: { booked: progress.booked, of: progress.target, unit: saved.unit, result: progress.status },
       };
@@ -1453,8 +1469,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
                 ? await planned('end-preview', { endedOn: addDaysIso(today, -1) })
                 : [];
         if (action === 'remove') {
-          const { goals } = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
-          if (goals.some((g) => g.serviceId === serviceId && (!g.endsOn || g.endsOn >= today))) warnings.push('A weekly goal for this service is still running');
+          const { goals, services } = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
+          if (goals.some((g) => (!g.endsOn || g.endsOn >= today) && g.services.some((s) => s.id === serviceId) && !services.some((s) => s.id !== serviceId && g.services.some((x) => x.id === s.id))))
+            warnings.push('A weekly goal is still running, and they take no other service that counts towards it');
         }
         if (warnings.length) return heldBack(warnings);
         if (action === 'pause') await (open ? call(ctx, 'PUT', `${one}/pauses/${open.id}`, dates) : call(ctx, 'POST', `${one}/pauses`, dates));

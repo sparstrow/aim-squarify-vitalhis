@@ -152,12 +152,15 @@ export function warningText(w: StandingWarning): string {
   }
 }
 
+/** Monday to Sunday of the current week. */
+export const thisWeek = () => weekOf(isoToday());
+
 /** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
 export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
   const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
-  const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
+  const minutes = standingMinutesInWeek(standing, goal, from, to);
   if (!minutes.length) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
   const p = goalProgress(goal, minutes, tolerance);
   return (
@@ -348,7 +351,7 @@ export function StandingForm({
   const [staffId, setStaffId] = useState(standing?.staffId ?? '');
   const [weekday, setWeekday] = useState(String(standing?.weekday ?? 1));
   const [start, setStart] = useState(standing?.start ?? '09:00');
-  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60);
+  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.services.some((x) => x.id === serviceId))?.sessionMinutes ?? 60);
   const usual = usualOf(schedule, serviceId);
   const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usual?.value ?? ''));
   /** Filled in for a new one, and again for another service, until it's picked by hand. */
@@ -464,7 +467,7 @@ export function StandingForm({
                 setRoom(standing.room ?? '');
               }
               // A new one takes the agreed session length of that service's current goal.
-              const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
+              const agreed = schedule.goals.find((g) => g.services.some((x) => x.id === id) && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(agreed);
             }}
           />

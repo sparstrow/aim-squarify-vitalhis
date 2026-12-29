@@ -459,7 +459,7 @@ describe('weekly goals and when a client can come', () => {
     expect((await schedule()).goals).toHaveLength(2);
 
     expect((await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 1.1 })).error).toBe('Check these fields: amount.');
-    expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already has a goal/);
+    expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already a goal/);
   });
 
   it('changes when a client can come, unless a session would no longer fit', async () => {
@@ -555,7 +555,7 @@ describe('services a client takes', () => {
   it('removes one added by mistake and adds it again', async () => {
     await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
     await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(0) });
-    expect(await change('remove')).toMatchObject({ saved: false, warnings: ['A weekly goal for this service is still running'] });
+    expect(await change('remove')).toMatchObject({ saved: false, warnings: ['A weekly goal is still running, and they take no other service that counts towards it'] });
     await t.db.query(`UPDATE client_goals SET deleted_at = now() WHERE deleted_at IS NULL`);
     expect(await change('remove')).toEqual({ saved: true, services: [] });
     expect((await change('resume')).error).toMatch(/doesn’t take/);

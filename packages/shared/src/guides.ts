@@ -24,7 +24,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
       },
       {
-        text: 'Agreed schedule starts with Services and weekly goals, grouped by discipline: a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, its weekly goal, and how much of the goal the recurring sessions give. Add service and the pencil on a row open a pop-up. Click a goal to change it, or Add goal. The recurring sessions are in the card below. The amber number on the tab is how many recurring sessions need checking.',
+        text: 'Agreed schedule starts with Services and weekly goals, grouped by discipline: the weekly goal beside each discipline, and a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, and its hours each week from the recurring sessions. Add service and the pencil on a row open a pop-up. Click a goal to change it, or Add goal. The recurring sessions are in the card below. The amber number on the tab is how many recurring sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
@@ -285,7 +285,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'duration-recurring.png', caption: 'A recurring session: day, start, end and length.' },
       },
       {
-        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Click the goal, or Add goal on the service’s row. Type the length when the family agreed on one, or leave it empty when any length is fine.',
+        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Click the goal, or Add goal beside the discipline. Type the length when the family agreed on one, or leave it empty when any length is fine.',
         shot: { src: 'duration-goal.png', caption: 'A weekly goal of 9 h, in 3 h sessions.' },
       },
     ],
@@ -301,30 +301,37 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Set a client’s weekly goals',
     summary:
-      'The weekly goal is how much of a service the family agreed to. It sits on the service’s row, next to where they have it and who with, and shows whether the recurring sessions give enough.',
+      'The weekly goal is how much of a discipline (ABA, OT or Speech) the family agreed to. It sits beside the discipline’s name, with one number for all its services together, and shows whether the recurring sessions give enough. How the hours are split between home, clinic and online comes from the recurring sessions.',
     who: 'Owners, admins and schedulers',
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Services and weekly goals lists each service under its discipline. Under each goal you see how much of it the recurring sessions give.',
-        shot: { src: 'goals-card.png', caption: 'OT has a goal, and the recurring sessions meet it. Speech has no goal yet.' },
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Services and weekly goals lists the services under their discipline. Beside the discipline you see the goal and how much of it the recurring sessions give. Each week, on a service’s row, says how many of those hours are there.',
+        shot: { src: 'goals-card.png', caption: 'One ABA goal of 8 h: 6 h at home and 2 h at the clinic.' },
       },
       {
-        text: 'Click Add goal on a service. Pick hours or sessions a week, type the amount, and the session length if one was agreed. Click Add goal.',
+        text: 'Click Add goal beside a discipline. Pick hours or sessions a week, type the amount, and the session length if one was agreed. Click Add goal.',
       },
       {
         text: 'To correct a goal, click it, change it and click Save goal. When the family agrees to a different amount from a date, click New goal from a date instead: the old goal ends the day before and is kept.',
-        shot: { src: 'goals-change.png', caption: 'A goal opened from its row.' },
+        shot: { src: 'goals-change.png', caption: 'A goal opened from its discipline.' },
       },
       {
         text: 'If the recurring sessions don’t give enough, click Add on the Recurring sessions card below. The location and length are filled in from the service and its goal.',
       },
+      {
+        text: 'ABA supervision isn’t part of the weekly goal and isn’t booked: supervisors record it with a timer in Clockify. Under the ABA services you see how many hours a client needs this month, from their weekly goal, and how many are recorded so far. The hours for each size of goal are in Settings → Configuration → Scheduling rules.',
+        shot: { src: 'supervision-settings.png', caption: 'Hours of supervision a month for each weekly goal.' },
+      },
     ],
     situations: [
       { when: 'The recurring sessions meet the goal', shows: 'A green tick, for example “Recurring sessions give 6 of 6 h”.' },
-      { when: 'A new goal starts later', shows: 'Both are on the row: the current one with its last day, and the next one with its first day.' },
+      { when: 'A new goal starts later', shows: 'Both are beside the discipline: the current one with its last day, and the next one with its first day.' },
       { when: 'A goal has ended', shows: 'It’s under Show past goals, below the services.' },
-      { when: 'You want one total for ABA', shows: 'There isn’t one. Each goal is for one service, because supervision happens during another session and would count twice.' },
+      { when: 'A client has one service at home and one at the clinic', shows: 'One goal for both. Each service’s row says how much of it is there.' },
+      { when: 'An assessment, supervision or a cancellation fee', shows: 'It doesn’t count towards the goal.' },
+      { when: 'A client is short of supervision this month', shows: 'Only the numbers, for example “Supervision in December: 0.75 of 4 h recorded”. There’s no warning.' },
+      { when: 'The service has no discipline', shows: 'Its goal is on its own row.' },
       { when: 'The goal was a mistake', shows: 'Click it, then Remove. If the agreement just changed, use New goal from a date.' },
       { when: 'You can’t plan schedules', shows: 'A Services tab with the services only, no goals.' },
     ],
@@ -949,7 +956,7 @@ export const GUIDES: Guide[] = [
       { when: 'It changes a therapist’s hours', shows: 'The new week counts from the day you give, and earlier hours are kept. Sessions that fall outside it are kept and flagged, and Claude tells you how many. If the hours are locked, nothing is saved.' },
       { when: 'It changes the services a therapist offers, or from when until when', shows: 'If sessions of that service are planned on days they wouldn’t offer it, nothing is saved and Claude tells you how many. Move or cancel them first, or make the change in the app.' },
       { when: 'It changes a therapist’s weekly hours limits, where they work, booking status or the day they joined', shows: 'It’s saved. Sessions already booked are kept, and Claude tells you how many are now flagged because of where they work, their booking status or a date before they joined.' },
-      { when: 'It adds a weekly goal for a service that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
+      { when: 'It adds a weekly goal for a discipline that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
       { when: 'You ask it to change a therapist on a booked session, a whole series, a therapist’s last day, profile or login, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
       { when: 'You tell it what happened, such as a family pausing', shows: 'It can look up the clinic’s Scheduling procedures to see what needs updating. It still asks before it saves anything.' },
       { when: 'You want time off removed', shows: 'Claude can change the dates but not remove it. Remove it in the app.' },
@@ -1109,7 +1116,8 @@ export const GUIDES: Guide[] = [
       { when: 'The service is paused or ended', shows: 'The session is marked Left out.' },
       { when: 'Only siblings’ pick-up or therapy days don’t fit', shows: 'The session isn’t changed. It keeps its warning and is always under Still to check, so you can fix it by hand.' },
       { when: 'Only certain therapists may see the client and none is free', shows: 'Nobody else is suggested. It’s under Still to check, so you can tell the family.' },
-      { when: 'A supervisor sits in on an ABA session', shows: 'That’s fine: no warning, and it stays. A missing supervision session is put inside one of the client’s ABA sessions.' },
+      { when: 'A supervisor sits in on an ABA session', shows: 'That’s fine: no warning, and it stays. Supervision isn’t added for a weekly goal: supervisors record it as they do it.' },
+      { when: 'A therapist is away and nobody else can take the session', shows: 'It’s under Still to check. If someone is free for the same therapy somewhere else then, such as at the clinic instead of at home, it says who: ask the family first. Nothing is changed by itself.' },
       { when: 'A client has two therapists at once for another reason', shows: 'Neither is moved. Both are under Still to check.' },
       { when: 'The schedule changed while you were looking', shows: 'The option isn’t used. New options are worked out, with a message.' },
       { when: 'You changed or published one of the sessions before you undo', shows: 'That one stays as it is now, and the message says how many. The others go back.' },
@@ -1753,7 +1761,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     prereqs: [
       { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
-      { text: 'Set the client’s weekly goals on the Agreed schedule tab, with Add goal on each service’s row: they say how many hours of each service to place.' },
+      { text: 'Set the client’s weekly goals on the Agreed schedule tab, with Add goal beside each discipline: they say how many hours to place.' },
     ],
     steps: [
       {
@@ -1795,7 +1803,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Each service’s weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
@@ -1990,8 +1998,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cover-covered.png', caption: 'The day’s only session is already covered.' },
       },
       { text: 'Better still, record the sick call as time off first (Record it, under the top line). Its sessions are then marked, each gets a Decide button here, and that person isn’t suggested for anyone else’s sessions that day.' },
+      {
+        text: 'A family may be happy to have the session somewhere else that day. Or somewhere else that day lists the same therapy at the clinic instead of at home, or the other way round, with who is free then and whether the price changes. Ask the family, then click Decide, choose Another therapist covers it and pick it under Service that day.',
+        shot: { src: 'cover-other-way.png', caption: 'One person can go to their home, and two are free at the clinic.' },
+      },
     ],
     situations: [
+      { when: 'The session is held somewhere else that day', shows: 'Only that date changes. The hours count towards the weekly goal, and the session gets that service’s price. The recurring session and the client’s services stay as they are.' },
+      { when: 'A line says “They don’t take it yet”', shows: 'That service isn’t on the client’s profile. You can still book it for that day. If their Clockify project doesn’t have it, the app says so: add it there first.' },
       { when: 'Someone has covered this client before', shows: '“Covered them 3 times, last Dec 8” beside their name: the family already knows them.' },
       { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
       { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists under Can take it. Others who are free are under Almost fits, with “Client keeps their therapist”: ask the family first. If they’d rather not, cancel the session.' },
@@ -2093,7 +2107,7 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'The app never resumes a service by itself. Until you press Resume, its sessions stay out of new drafts, even after the return date; the service reads “confirm and resume” in amber.',
-        shot: { src: 'service-hold-paused.png', caption: 'ABA is on hold twice, with an earlier pause in its history. Speech Therapy has ended.' },
+        shot: { src: 'service-hold-paused.png', caption: 'ABA is on hold, with an earlier pause in its history. Speech Therapy has ended.' },
       },
       {
         text: 'Owners and admins can change the notice hours and the two cancellation statuses under Settings, Cancellations, Client cancellations.',

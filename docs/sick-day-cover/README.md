@@ -23,6 +23,13 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 - **Almost fits** (open when nobody can take it): one kind of thing in the way, said in words. For a client set to **Only them**, that includes everyone whose only obstacle is "Client keeps their therapist".
 - **Not a good match** (closed until opened): everyone else, each with what's in their way. The groups are the same as in the [therapist picker](../therapist-picker/README.md).
 
+**Or somewhere else that day** (`otherWays`, `apps/api/src/lib/other-ways.ts`): the same therapy given in another place, for that date only, when a therapist is free for it at the same time. The family is asked first.
+- Services of the same discipline whose names say another place than this session's. At the clinic instead of at home, or the other way round, is offered to everyone; other places (online, school) only when the client takes that service already. Never supervision, assessments, fees, or a service that is paused or ended.
+- Only therapists with nothing in the way are listed, and it isn't offered when the clinic is closed or the client is away.
+- The place is the location on the client's service; for a clinic they're new to, the one their other services are at, when there's only one.
+- Whether the hourly price changes is shown with `billing.read`. Without it, only that it may.
+- It's booked with **Decide**, under **Service that day** ([sessions during time off](../therapist-time-off/README.md)).
+
 **Dyad options** show only when nobody can take it (and the client isn't away), using the [dyad rules](../dyads/README.md). A therapist whose only obstacle is that they're booked then may:
 - **take this client together with theirs** (both Yes, and theirs lasts the whole session); or
 - **be freed**, when their one session then can move to another therapist who takes that client together with their own (both of those Yes; this client needn't be). The helper must offer the moved service, not be on that client's avoid list and otherwise fit.
@@ -50,7 +57,7 @@ Shared: `packages/shared/src/cover.ts`.
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/cover/staff` | `schedule.plan` | Active therapists (id, name) for the picker. No client data. |
-| `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its `candidates` (fits, almost) and `others` (everyone else, with why). Read-only. `404` for an unknown therapist. |
+| `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its `candidates` (fits, almost), `otherWays` (each with who is free, and the price with `billing.read`) and `others` (everyone else, with why). Read-only. `404` for an unknown therapist. |
 
 ## Access & audit
 - `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients, covered? }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.

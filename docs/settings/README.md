@@ -56,6 +56,8 @@ The switches change warnings only: the Slot Finder, sick-day cover and Recommend
 
 Under **Limits and reminders** (migration 0078): **Goal tolerance** (`goalToleranceMinutes`, 0–60, 5), **Proposal check weeks** (`proposalCheckWeeks`, 1–12, 4), **Paused service reminder** (`resumeReminderDays`, 1–60, 7), **Leaving soon** (`leavingSoonDays`, 1–180, 30) and **Hours end soon** (`hoursEndSoonDays`, 1–180, 21). **Regular without a recurring session** (`regularWeeks`, 0–4 of the last 4 weeks, 0 = off, migration 0088): see [caseload](../caseload/README.md).
 
+**ABA supervision hours** (`supervisionHours`, migration 0108): how many hours a month for each size of weekly goal. See [supervision](../supervision/README.md).
+
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
 ### Scheduled jobs

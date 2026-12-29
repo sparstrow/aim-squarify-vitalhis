@@ -11,11 +11,14 @@ import {
   type DyadSetting,
   type SlotCandidate,
 } from '@vitalhis/shared';
+import { loadOtherWays } from '../lib/other-ways.ts';
+import { loadPriceList, priceSession, type PriceList } from '../lib/pricing.ts';
 import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
@@ -264,6 +267,29 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       const slot = { excludeId: s.id, staff: null, client: s.project_id, start: clinicInstant(tz, date, startMin), end: clinicInstant(tz, date, endMin), location: s.location! };
       return (await roomOccupancy(db, [s.workspace_id], slot))?.rooms.some((r) => norm(r.room.clockifyValue) === norm(s.room!) && r.full) ?? false;
     };
+    const ways = await loadOtherWays(db, rules, found.flatMap((s) => (s.service_id ? [{ clientId: s.client_id, serviceId: s.service_id }] : [])), date);
+    const prices = ways.size && seesMoney(req) ? await loadPriceList(db, tz, [therapist.workspace_id]) : null;
+    const hourly = (list: PriceList, s: Found, service: string) =>
+      priceSession({ workspace_id: s.workspace_id, clockify_project_id: s.project_id, task_name: service, billable: true, session_status: null, tags: [], start_at: clinicInstant(tz, date, toMin(s.start)), duration_seconds: 3600 }, list).rateCents;
+    /** The same therapy somewhere else, when somebody is free for it then. */
+    async function otherWaysFor(s: Found): Promise<CoverSession['otherWays']> {
+      const out: CoverSession['otherWays'] = [];
+      for (const w of ways.get(`${s.client_id}|${s.service_id}`) ?? []) {
+        if (closedAt(closedDays, { date, startMin: toMin(s.start), endMin: toMin(s.end) }, w.location)) continue;
+        const { candidates: all } = await evaluateSlot(db, config, {
+          dates: [date],
+          start: s.start,
+          end: s.end,
+          serviceId: w.serviceId,
+          location: w.location,
+          client: { id: s.client_id, workspace_id: s.workspace_id, clockify_project_id: s.project_id },
+          cover: true,
+        });
+        const free = all.filter((c) => c.group === 'fits' && c.staffId !== therapist!.id);
+        if (free.length) out.push({ ...w, price: prices && { now: hourly(prices, s, s.service_name!), then: hourly(prices, s, w.serviceName) }, candidates: free });
+      }
+      return out;
+    }
     const sessions: CoverSession[] = [];
     // One at a time: the pool is shared with the other routes.
     for (const s of found) {
@@ -272,6 +298,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       let candidates: CoverSession['candidates'] = [];
       let others: CoverSession['others'] = [];
       let dyads: CoverDyad[] = [];
+      let otherWays: CoverSession['otherWays'] = [];
       const clientAway = !!clientAwayAt(away.get(s.client_id) ?? [], date, startMin, endMin);
       const closed = closedAt(closedDays, { date, startMin, endMin }, s.location)?.name ?? null;
       if (s.service_id && !closed) {
@@ -298,6 +325,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         candidates = marked.filter(suggested);
         others = marked.filter((c) => !suggested(c));
         if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, everyone, s);
+        if (!clientAway) otherWays = await otherWaysFor(s);
       }
       sessions.push({
         id: s.id,
@@ -318,6 +346,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
         candidates,
         others,
+        otherWays,
         siblingsThen: (grouping.get(s.client_id)?.siblings ?? [])
           .filter((sib) => kin.some((k) => k.client_id === sib.id))
           .map((sib) => {

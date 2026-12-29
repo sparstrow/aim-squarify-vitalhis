@@ -30,6 +30,7 @@ export * from './staff-profile.ts';
 export * from './staff-missing.ts';
 export * from './locations.ts';
 export * from './schedule.ts';
+export * from './supervision.ts';
 export * from './standing-sessions.ts';
 export * from './clinic-settings.ts';
 export * from './exclusions.ts';

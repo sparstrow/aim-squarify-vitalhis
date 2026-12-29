@@ -23,8 +23,13 @@ export const TIME_OFF_SESSIONS_HELP = {
   },
   decide: {
     title: 'Decide what happens',
-    body: 'Ask the family, then record the answer here. If the clinic had to cancel, pick The clinic cancelled it. Covering or moving books the new session in Clockify, as long as this one and for the same service, and links the two.',
+    body: 'Ask the family, then record the answer here. If the clinic had to cancel, pick The clinic cancelled it. Covering or moving books the new session in Clockify, as long as this one and links the two. It’s the same service, unless you pick another place to have it that day.',
     note: 'Cover is saved as Coverage for the therapist who is away. A session moved to another day is saved as One-time.',
+  },
+  otherWay: {
+    title: 'Service that day',
+    body: 'The same therapy somewhere else, for this date only: at the clinic instead of at home, or the other way round. Listed when a therapist is free for it at the same time. The family agrees to it first.',
+    note: 'The hours still count towards their weekly goal. The session gets that service’s price. Their recurring session and their services stay as they are.',
   },
   whoCovers: {
     title: 'Who covers',

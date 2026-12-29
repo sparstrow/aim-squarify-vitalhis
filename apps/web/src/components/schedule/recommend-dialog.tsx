@@ -29,6 +29,7 @@ import { draftWarningText } from '@/components/schedule/draft-week';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { clockLabel } from '@/lib/format';
+import { someNames } from '@/lib/names';
 import { cn } from '@/lib/utils';
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -240,6 +241,11 @@ function UnsolvedList({ list }: { list: Unsolved[] }) {
             </p>
             <p className="text-xs text-destructive">{whyText(u)}</p>
             <p className="text-xs text-muted-foreground">{REASON_TEXT[u.reason]}</p>
+            {u.offers?.map((o) => (
+              <p key={o.serviceName} className="text-xs">
+                Ask the family about {[o.serviceName, o.location].filter(Boolean).join(' at ')} at that time: {someNames(o.staff)} {o.staff.length === 1 ? 'is' : 'are'} free.
+              </p>
+            ))}
           </li>
         ))}
       </ul>

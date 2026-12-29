@@ -69,7 +69,7 @@ describe('missing information on clients', () => {
     const rows = await query({});
     const by = Object.fromEntries(rows.map((c) => [c.name, c]));
     expect(by.Full!.missing).toEqual([]);
-    expect(by.Full!.plan).toEqual({ goals: [{ service: 'OT - Clinic', unit: 'hours', amount: 6 }], standing: 2, availability: [1, 5] });
+    expect(by.Full!.plan).toEqual({ goals: [{ name: 'OT - Clinic', unit: 'hours', amount: 6 }], standing: 2, availability: [1, 5] });
     expect(by.Empty!.missing).toEqual(ALL);
     expect(by.Empty!.plan).toEqual({ goals: [], standing: 0, availability: [] });
     // What has ended doesn't count, and neither does a parent without an email.

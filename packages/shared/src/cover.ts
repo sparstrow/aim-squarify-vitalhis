@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DYAD_SETTINGS } from './dyad.ts';
 import { slotCandidateSchema } from './slot-finder.ts';
+import { WORK_SETTINGS } from './staff.ts';
 import { timeOffSessionSchema } from './time-off-sessions.ts';
 
 /**
@@ -45,6 +46,22 @@ export const coverDyadSchema = z.discriminatedUnion('kind', [
 ]);
 export type CoverDyad = z.infer<typeof coverDyadSchema>;
 
+/** The same therapy somewhere else for this one date (at the clinic instead of in their home, or the other way round), and who is free for it. */
+export const coverOtherWaySchema = z.object({
+  serviceId: z.uuid(),
+  serviceName: z.string(),
+  setting: z.enum(WORK_SETTINGS),
+  /** Where they'd have it. Null: not known, or nowhere fixed. */
+  location: z.string().nullable(),
+  /** One of the services they take already. */
+  taken: z.boolean(),
+  /** Hourly prices, in cents: of this one and of the session's own service. Only with `billing.read`. */
+  price: z.object({ now: z.number().int().nullable(), then: z.number().int().nullable() }).nullable(),
+  /** Those free at the same time, best first. */
+  candidates: z.array(slotCandidateSchema),
+});
+export type CoverOtherWay = z.infer<typeof coverOtherWaySchema>;
+
 export const coverSessionSchema = z.object({
   id: z.uuid(),
   /** booked: in Clockify. draft: in an unpublished week's draft. */
@@ -76,6 +93,8 @@ export const coverSessionSchema = z.object({
    * keeps their therapist: they could still cover if the family agrees.
    */
   others: z.array(slotCandidateSchema),
+  /** Other ways to have it that somebody is free for: ask the family first. */
+  otherWays: z.array(coverOtherWaySchema),
   /** The client wants to hear before a change. */
   notice: z.boolean(),
   /** The client keeps their therapist: the only others suggested (maybe none). Null = no such limit. */

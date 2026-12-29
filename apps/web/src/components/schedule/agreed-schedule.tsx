@@ -35,7 +35,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 
 /**
- * A client's agreed schedule: the weekly goal per service settled with the family (hours or sessions
+ * A client's agreed schedule: the weekly goal per discipline settled with the family (hours or sessions
  * a week, and the agreed session length). Kept in VitalHIS only. Needs `schedule.plan`.
  */
 
@@ -89,7 +89,7 @@ function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: s
           </span>
           <div className="min-w-0">
             <SheetTitle className="truncate">{client?.name ?? 'Agreed schedule'}</SheetTitle>
-            <SheetDescription>Agreed schedule: the weekly goal per service, and the recurring sessions that book it.</SheetDescription>
+            <SheetDescription>Agreed schedule: the weekly goal per discipline, and the recurring sessions that book it.</SheetDescription>
           </div>
         </SheetHeader>
         {client && <AgreedScheduleBody key={client.id} clientId={client.id} defaultFrom={defaultFrom} />}
@@ -208,7 +208,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
         <EmptyState icon={<CalendarCheck />} title="No goals yet">
           {noServices
             ? 'This client has no services yet. Add one first, at the top of the Agreed schedule tab on their profile.'
-            : 'Add the weekly goal agreed with the family for each service, in hours or sessions.'}
+            : 'Add the weekly goal agreed with the family for each discipline, in hours or sessions.'}
         </EmptyState>
       ) : (
         <ul className="space-y-2">
@@ -332,7 +332,7 @@ export function GoalCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            {goal.serviceName}
+            {goal.name}
             {upcoming && (
               <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
                 Upcoming
@@ -347,7 +347,7 @@ export function GoalCard({
           {standing && <StandingTally goal={goal} standing={standing} />}
         </div>
         <div className="flex shrink-0 gap-1">
-          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${goal.serviceName} goal`}>
+          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${goal.name} goal`}>
             <Pencil aria-hidden="true" />
           </Button>
           <Button
@@ -356,7 +356,7 @@ export function GoalCard({
             className="size-8 text-muted-foreground hover:text-destructive"
             disabled={deleting}
             onClick={() => confirmRemoveGoal() && onDelete()}
-            aria-label={`Remove the ${goal.serviceName} goal`}
+            aria-label={`Remove the ${goal.name} goal`}
           >
             {deleting ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
           </Button>
@@ -366,8 +366,18 @@ export function GoalCard({
   );
 }
 
-/** Add a weekly goal (`goal` null), for `serviceId` when it's known, or change one. */
-export function GoalDialog({ clientId, schedule, goal, serviceId, defaultFrom, onClose }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; serviceId?: string; defaultFrom?: string; onClose: () => void }) {
+/** What a client's goal can be for: each discipline they take, and each service that has none. */
+function goalTargets(schedule: AgreedSchedule) {
+  const out = new Map<string, { id: string; name: string; discipline: boolean }>();
+  for (const s of schedule.services) {
+    const id = s.disciplineId ?? s.id;
+    out.set(id, { id, name: s.disciplineId ? (s.discipline ?? s.name) : s.name, discipline: !!s.disciplineId });
+  }
+  return [...out.values()].sort((a, b) => Number(b.discipline) - Number(a.discipline) || a.name.localeCompare(b.name));
+}
+
+/** Add a weekly goal (`goal` null), for `target` (a discipline, or a service with none) when it's known, or change one. */
+export function GoalDialog({ clientId, schedule, goal, target, defaultFrom, onClose }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; target?: string; defaultFrom?: string; onClose: () => void }) {
   // From a goal: agree a new amount from a date, which ends this one the day before.
   const [renew, setRenew] = useState(false);
   const editing = renew ? null : goal;
@@ -376,7 +386,7 @@ export function GoalDialog({ clientId, schedule, goal, serviceId, defaultFrom, o
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
           <DialogTitle>{editing ? 'Change the weekly goal' : renew ? 'New goal from a date' : 'Add a weekly goal'}</DialogTitle>
-          <DialogDescription>How much of a service the family agreed to each week.</DialogDescription>
+          <DialogDescription>How much therapy the family agreed to each week, wherever they have it.</DialogDescription>
         </DialogHeader>
         <GoalForm
           key={String(renew)}
@@ -384,9 +394,9 @@ export function GoalDialog({ clientId, schedule, goal, serviceId, defaultFrom, o
           schedule={schedule}
           goal={editing}
           like={renew ? goal : null}
-          serviceId={goal?.serviceId ?? serviceId}
+          target={goal ? targetOf(goal) : target}
           defaultFrom={defaultFrom}
-          onRenew={editing && schedule.services.some((s) => s.id === editing.serviceId) ? () => setRenew(true) : undefined}
+          onRenew={editing && goalTargets(schedule).some((x) => x.id === targetOf(editing)) ? () => setRenew(true) : undefined}
           onDone={onClose}
         />
       </DialogContent>
@@ -394,11 +404,15 @@ export function GoalDialog({ clientId, schedule, goal, serviceId, defaultFrom, o
   );
 }
 
-function GoalForm({ clientId, schedule, goal, like, serviceId: forService, defaultFrom, onRenew, onDone }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; /** The goal a new one follows: starts with its unit and session length. */ like?: ClientGoal | null; serviceId?: string; defaultFrom?: string; onRenew?: () => void; onDone: () => void }) {
+const targetOf = (g: ClientGoal) => g.disciplineId ?? g.serviceId ?? '';
+
+function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFrom, onRenew, onDone }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; /** The goal a new one follows: starts with its unit and session length. */ like?: ClientGoal | null; target?: string; defaultFrom?: string; onRenew?: () => void; onDone: () => void }) {
   const queryClient = useQueryClient();
-  // A goal's service may no longer be taken; keep it selectable while editing that goal.
-  const services = goal && !schedule.services.some((s) => s.id === goal.serviceId) ? [...schedule.services, { id: goal.serviceId, name: goal.serviceName, discipline: null }] : schedule.services;
-  const [serviceId, setServiceId] = useState(goal?.serviceId ?? forService ?? (services.length === 1 ? services[0]!.id : ''));
+  const known = goalTargets(schedule);
+  // What a goal is for may no longer be taken; keep it selectable while editing that goal.
+  const targets = goal && !known.some((x) => x.id === targetOf(goal)) ? [...known, { id: targetOf(goal), name: goal.name, discipline: !!goal.disciplineId }] : known;
+  const [target, setTarget] = useState(goal ? targetOf(goal) : (forTarget ?? (targets.length === 1 ? targets[0]!.id : '')));
+  const byDiscipline = !!targets.find((x) => x.id === target)?.discipline;
   const [unit, setUnit] = useState<GoalUnit>((goal ?? like)?.unit ?? 'hours');
   const [amount, setAmount] = useState(goal ? String(goal.amount) : '');
   const [length, setLength] = useState<number | null>((goal ?? like)?.sessionMinutes ?? null);
@@ -407,7 +421,8 @@ function GoalForm({ clientId, schedule, goal, like, serviceId: forService, defau
   const [note, setNote] = useState(goal?.note ?? '');
 
   const body: ClientGoalInput = {
-    serviceId,
+    disciplineId: byDiscipline ? target : null,
+    serviceId: byDiscipline ? null : target,
     unit,
     amount: Number(amount),
     sessionMinutes: length,
@@ -420,10 +435,10 @@ function GoalForm({ clientId, schedule, goal, like, serviceId: forService, defau
   const lengthBad = check.success ? undefined : check.error.issues.find((i) => i.path[0] === 'sessionMinutes')?.message;
   const datesBad = !check.success && check.error.issues.some((i) => i.path[0] === 'endsOn');
 
-  // Adding a goal for a service that has an ongoing one from earlier: that one ends the day before.
+  // Adding a goal for a discipline that has an ongoing one from earlier: that one ends the day before.
   const replaces =
     !goal && check.success
-      ? schedule.goals.find((g) => g.serviceId === serviceId && g.startsOn < startsOn && (g.endsOn === null || g.endsOn >= startsOn) && (body.endsOn === null || (g.endsOn !== null && g.endsOn <= body.endsOn)))
+      ? schedule.goals.find((g) => targetOf(g) === target && g.startsOn < startsOn && (g.endsOn === null || g.endsOn >= startsOn) && (body.endsOn === null || (g.endsOn !== null && g.endsOn <= body.endsOn)))
       : undefined;
 
   const save = useMutation({
@@ -456,16 +471,16 @@ function GoalForm({ clientId, schedule, goal, like, serviceId: forService, defau
           </p>
         )}
         <div className="space-y-2">
-          <Label htmlFor="goal-service">Service</Label>
+          <Label htmlFor="goal-for">Discipline</Label>
           <Combobox
-            id="goal-service"
-            value={serviceId}
-            options={services}
-            placeholder="Pick a service"
-            searchPlaceholder="Search services…"
-            onChange={setServiceId}
+            id="goal-for"
+            value={target}
+            options={targets}
+            placeholder="Pick a discipline"
+            searchPlaceholder="Search…"
+            onChange={setTarget}
           />
-          <p className="text-xs text-muted-foreground">One of the services this client takes.</p>
+          <p className="text-xs text-muted-foreground">Sessions at the clinic, at home and online all count towards it. Supervision and assessments don’t.</p>
         </div>
 
         <fieldset className="space-y-2">
@@ -540,7 +555,7 @@ function GoalForm({ clientId, schedule, goal, like, serviceId: forService, defau
         {datesBad && <p className="text-xs text-destructive">The end date is before the start date.</p>}
         {replaces && (
           <p className="rounded-md bg-muted px-3 py-2 text-xs">
-            The current {replaces.serviceName} goal ({goalText(replaces)}) will end on {dateText(dayBefore(startsOn))}.
+            The current {replaces.name} goal ({goalText(replaces)}) will end on {dateText(dayBefore(startsOn))}.
           </p>
         )}
 
