@@ -36,7 +36,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 
 At most three of each are listed. They are suggestions: check with the therapists and families first.
 
-"Free" means the same as in the Slot Finder and Recommend: a cancelled session, or a recurring one whose client is away, keeps nobody busy and adds no weekly hours. On the day itself:
+"Free" means the same as in the Slot Finder and Recommend: a cancelled session, or a recurring one whose client is away or whose session that week was booked and then deleted, keeps nobody busy and adds no weekly hours. On the day itself:
 - A session in an **unpublished draft** does keep them busy, unless its client is away.
 - A slot **held for a proposal** doesn't: the proposal hasn't started.
 

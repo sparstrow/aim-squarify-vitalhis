@@ -29,6 +29,8 @@ No tables of its own. Shared shapes and the order (`pickRank`) are in `packages/
 - the session being changed is left out;
 - a recurring session that already has its session that day keeps only the person who has that one busy, so a swap shows at once.
 
+A cancelled session, whatever the notice, keeps nobody busy. Neither does a recurring session whose session was booked and then deleted, for that week only (also in the Slot Finder, proposals and Sick-day cover).
+
 ## API
 Both need `staff.read` and one of `schedule.plan`, `appointments.create`, `appointments.edit`.
 

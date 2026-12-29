@@ -17,7 +17,7 @@ Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in
 - on the client's avoid list;
 - where they work (only while the Where they work setting is on);
 - before their first day or after their last; time off (approved or asked for); their approved hours that day (no hours set is a problem: we can't say they're free); hours at another location;
-- already has a session in Clockify then, or a recurring session. A cancelled one, or a recurring one whose client is away that day, keeps nobody busy. Unpublished drafts aren't looked at;
+- already has a session in Clockify then, or a recurring session. A cancelled one, or a recurring one whose client is away that day or whose session that week was booked and then deleted, keeps nobody busy. Unpublished drafts aren't looked at;
 - over their weekly maximum with this slot (booked hours that week in Clockify, without cancelled sessions, + the slot).
 
 **Results**, in three groups:

@@ -27,7 +27,7 @@ import { loadClosedDays } from '../lib/holidays.ts';
 import { coveredBefore } from '../lib/covered-before.ts';
 import { coveredStaffSql, sessionTypeSql } from '../lib/session-type.ts';
 import { byTherapistSql, inPlaceSql, loadTimeOffInfo, timeOffStateSql } from '../lib/time-off-sessions.ts';
-import { evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
+import { deletedThatWeekSql, evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { clinicInstant } from '../lib/clinic-time.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
@@ -360,13 +360,14 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       });
     }
 
-    // Standing sessions that weekday with nothing booked, drafted or cancelled: not listed above, so say so.
+    // Standing sessions that weekday with nothing booked, drafted, cancelled or deleted: not listed above, so say so.
     const {
       rows: [standing],
     } = await db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM standing_sessions r
         WHERE r.deleted_at IS NULL AND r.staff_id = $1 AND r.weekday = $2 AND r.starts_on <= $3::date AND (r.ends_on IS NULL OR r.ends_on >= $3::date)
           AND r.client_id <> ALL($4::uuid[])
+          AND NOT ${deletedThatWeekSql('r', '$3::date')}
           -- A client away then isn't expected to be booked.
           AND NOT EXISTS (
             SELECT 1 FROM client_time_off o

@@ -1972,6 +1972,7 @@ export const GUIDES: Guide[] = [
       { when: 'The client or service isn’t picked yet', shows: 'A line saying they aren’t counted. Times, time off and other sessions still are.' },
       { when: 'Someone says Can’t be picked', shows: 'The reason is beside their name, such as the client’s avoid list or being away, or that form’s own list doesn’t offer them.' },
       { when: 'The session in the way repeats every week', shows: 'Who could cover it, but no Give it to them. Change its therapist on the client’s profile, under Recurring sessions.' },
+      { when: 'A session was cancelled, or a week’s recurring session was deleted', shows: 'The therapist is free then, whatever the notice. A deleted one frees that week only: the weeks after are still kept for the client. If the family cancelled, change the status instead of deleting, so there is a record.' },
       { when: 'The family wants to hear first, or keeps their therapist', shows: 'Both are said above the list, and only the therapists they keep are suggested.' },
       { when: 'You plan schedules', shows: 'Draft sessions count too, as sessions and in the hours. Without Plan schedules only booked and recurring sessions do.' },
       { when: 'You give a session to someone who isn’t free', shows: 'The question lists what to check first. You can still go ahead, and the calendar flags the session afterwards.' },

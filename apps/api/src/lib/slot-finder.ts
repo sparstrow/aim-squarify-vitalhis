@@ -173,6 +173,14 @@ const booking = (
 ): Booking => ({ source, clientId: r.client_id, clientName: r.client_name, dyad: r.dyad, location: r.location, workspaceId, projectId, serviceName, dyadService, from, to });
 const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
+/** SQL text: this recurring session was booked for the week of this day and then deleted, so it isn't happening that week. */
+export const deletedThatWeekSql = (standing: string, day: string) => `EXISTS (
+      SELECT 1 FROM draft_sessions gd
+        JOIN clients gc ON gc.id = gd.client_id
+        JOIN clockify_time_entries ge ON ge.workspace_id = gc.workspace_id AND ge.clockify_id = gd.clockify_entry_id
+       WHERE gd.standing_session_id = ${standing}.id AND ge.deleted_in_source_at IS NOT NULL
+         AND gd.on_date >= date_trunc('week', ${day}::timestamp)::date AND gd.on_date < date_trunc('week', ${day}::timestamp)::date + 7)`;
+
 export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery & { serviceId: string }): Promise<SlotEvaluation & { service: { id: string; name: string } }>;
 export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): Promise<SlotEvaluation>;
 export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): Promise<SlotEvaluation> {
@@ -360,7 +368,15 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       )
     : { rows: [] };
   const madeOn = new Set(made.map((m) => `${m.id}|${m.d}`));
-  // Sessions that won't happen: the client is away, or that day's was cancelled.
+  // Sessions that won't happen: that week's was deleted, the client is away, or that day's was cancelled.
+  const { rows: deleted } = standing.length
+    ? await db.query<{ id: string; d: string }>(
+        `SELECT ss.id, to_char(s.d, 'YYYY-MM-DD') AS d FROM standing_sessions ss CROSS JOIN unnest($2::date[]) AS s(d)
+          WHERE ss.id = ANY($1::uuid[]) AND extract(isodow FROM s.d) = ss.weekday AND ${deletedThatWeekSql('ss', 's.d')}`,
+        [standing.map((r) => r.id), dates],
+      )
+    : { rows: [] };
+  const deletedOn = new Set(deleted.map((r) => `${r.id}|${r.d}`));
   const clientAway = byClient(await loadClientTimeOff(db, [...new Set([...standing, ...drafted].map((r) => r.client_id))], dates[0]!, dates[dates.length - 1]!));
   const { rows: cancelled } = await db.query<{ staff_id: string; client_id: string; d: string }>(
     `SELECT st.id AS staff_id, c.id AS client_id, to_char(e.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS d
@@ -373,6 +389,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   );
   const happens = (r: (typeof standing)[number], date: string) =>
     !madeOn.has(`${r.id}|${date}`) &&
+    !deletedOn.has(`${r.id}|${date}`) &&
     !cancelled.some((c) => c.d === date && c.staff_id === r.staff_id && c.client_id === r.client_id) &&
     !clientAwayAt(clientAway.get(r.client_id) ?? [], date, r.from_min, r.from_min + r.minutes);
   // Slots held for another client's proposed schedule (weekly, until the hold ends). Not on the day itself.
