@@ -162,6 +162,31 @@ describe('who can take the session in the form', () => {
     expect((await pick()).of('Ann').group).toBe('fits');
   });
 
+  it('a recurring session booked and then deleted keeps nobody busy that week only', async () => {
+    const row = await standing('Lee', 'Ann');
+    const booked = await entry('Ann', 'Lee', `${TUE}T10:00:00`);
+    const made = await draft('Lee', 'Ann', row);
+    await run(`UPDATE draft_sessions SET clockify_entry_id = (SELECT clockify_id FROM clockify_time_entries WHERE id = $2) WHERE id = $1`, [made, booked]);
+    await run(`UPDATE schedule_weeks SET status = 'published'`);
+    expect((await pick()).of('Ann').sessions).toMatchObject([{ kind: 'booked' }]);
+    await run(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE id = $1`, [booked]);
+    expect((await pick()).of('Ann')).toMatchObject({ group: 'fits', sessions: [] });
+    // The weeks after are still theirs.
+    const r = await pick({ dates: [TUE, NEXT] });
+    expect(r.of('Ann').problems).toMatchObject([{ kind: 'booked', dates: [NEXT] }]);
+    // Something else booked for them then still counts.
+    await entry('Ann', 'Max', `${TUE}T10:00:00`);
+    expect((await pick()).of('Ann').sessions).toMatchObject([{ kind: 'booked', clientName: 'Max' }]);
+  });
+
+  it.each(['Cancellation - More than 24hr Notice (Non-Billable)', 'Cancellation - Less than 24hr Notice (Billable)'])('a session with the status %s keeps nobody busy', async (status) => {
+    await standing('Lee', 'Ann');
+    const booked = await entry('Ann', 'Lee', `${TUE}T10:00:00`);
+    expect((await pick()).of('Ann').group).toBe('almost');
+    await run(`UPDATE clockify_time_entries SET session_status = $2 WHERE id = $1`, [booked, status]);
+    expect((await pick()).of('Ann')).toMatchObject({ group: 'fits', sessions: [] });
+  });
+
   it('puts a possible dyad before the ones who are only busy, and says who said no', async () => {
     await run(`UPDATE clients SET dyad = 'yes' WHERE id = ANY($1::uuid[])`, [[id.Kim, id.Max]]);
     await run(`UPDATE clients SET dyad = 'no_parents' WHERE id = $1`, [id.Lee]);

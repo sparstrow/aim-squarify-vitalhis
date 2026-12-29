@@ -181,6 +181,14 @@ describe('sick-day cover', () => {
     ]);
     expect(r.cancelled).toBe(1);
     expect(r.standingNotBooked).toBe(1);
+    // Booked and then deleted: nobody expects it that week.
+    await t.db.query(`INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash, deleted_in_source_at)
+      VALUES ($1, 'gone-entry', 'p-gone', 'u-Sam', 'ABA Direct - Clinic', $2, $3, '{}', 'h', now())`, [WS, at('11:00'), at('12:00')]);
+    await t.db.query(`INSERT INTO draft_sessions (client_id, service_id, staff_id, on_date, start_time, minutes, standing_session_id, clockify_entry_id)
+      SELECT client_id, service_id, staff_id, $2, start_time, minutes, id, 'gone-entry' FROM standing_sessions WHERE client_id = $1`, [client.gone, TUE]);
+    expect((await get('Sam')).standingNotBooked).toBe(0);
+    await t.db.query(`DELETE FROM draft_sessions WHERE clockify_entry_id = 'gone-entry'`);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE clockify_id = 'gone-entry'`);
     expect(session(r, 'Client two').clientAway).toBe(true);
     expect(session(r, 'Client one').clientAway).toBe(false);
   });
