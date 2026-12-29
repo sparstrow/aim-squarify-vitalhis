@@ -12,6 +12,8 @@ declare module '@tanstack/react-router' {
     listKey?: string;
     /** The day the last profile's Schedule tab was on (YYYY-MM-DD), carried over by Previous / Next. */
     scheduleDay?: string;
+    /** The Schedule was opened by a view's key (D, W, M, A) from another calendar: keep that view. */
+    scheduleViewAsked?: boolean;
   }
 }
 

@@ -38,6 +38,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['←'], alt: ['→'], desc: 'Previous or next day, week or month' },
       { keys: ['/'], desc: 'Focus the search box' },
       { keys: ['F'], desc: 'Open the Filter menu' },
+      { keys: ['Shift', 'F'], desc: 'Open the Advanced filter' },
+      { keys: ['V'], desc: 'Open the Views menu' },
       { keys: ['D'], desc: 'Day view', note: 'Client view opens the Schedule' },
       { keys: ['W'], desc: 'Week view' },
       { keys: ['M'], desc: 'Month view', note: 'Opens the Schedule' },

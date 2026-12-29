@@ -8,6 +8,7 @@ import {
   type CalendarFilter,
   type CalendarFilterField,
   type CalendarSession,
+  type GoalState,
 } from '@vitalhis/shared';
 
 const session = (over: Partial<CalendarSession>): CalendarSession => ({
@@ -71,6 +72,33 @@ describe('the calendar filter', () => {
   });
 });
 
+describe('the advanced calendar filter', () => {
+  const matching = (f: CalendarFilter, goalOf?: (id: string | null) => GoalState | undefined) => all.filter((s) => matchesCalendarFilter(s, f, goalOf)).map((s) => s.id);
+  const south = { field: 'location' as const, op: 'is' as const, values: ['South'] };
+  const home = { field: 'setting' as const, op: 'is' as const, values: ['in_home'] };
+
+  it('takes any rule, or all of them', () => {
+    expect(matching({ match: 'any', items: [south, home] })).toEqual(['cancelled', 'draft']);
+    expect(matching({ match: 'all', items: [south, home] })).toEqual([]);
+  });
+
+  it('leaves out, looks inside and finds what is empty', () => {
+    expect(matching({ match: 'all', items: [{ field: 'location', op: 'is_not', values: ['South'] }] })).toEqual(['plain', 'bare', 'draft']);
+    expect(matching({ match: 'all', items: [{ field: 'service', op: 'contains', values: ['speech'] }] })).toEqual(['plain', 'cancelled', 'draft']);
+    expect(matching({ match: 'all', items: [{ field: 'room', op: 'is_empty', values: [] }] })).toEqual(['bare']);
+  });
+
+  it('combines a group with the other rules', () => {
+    expect(matching({ match: 'all', items: [{ field: 'location', op: 'is_not', values: ['South'] }, { match: 'any', conditions: [home, { field: 'type', op: 'is', values: ['standing'] }] }] })).toEqual(['plain', 'draft']);
+  });
+
+  it('knows the weekly goal of the client only where goals are shown', () => {
+    const f: CalendarFilter = { match: 'any', items: [south, { field: 'goal', op: 'is', values: ['off'] }] };
+    expect(matching(f)).toEqual(['cancelled']);
+    expect(matching(f, (id) => (id === 'c-1' ? 'off' : undefined))).toEqual(['plain', 'cancelled', 'draft']);
+  });
+});
+
 describe('rows of the Staff and Client view', () => {
   const row = (over: Partial<Parameters<typeof calendarRowMatches>[1]>) => ({ kind: 'staff' as const, id: 't-1', shown: 0, ...over });
 
@@ -96,6 +124,25 @@ describe('rows of the Staff and Client view', () => {
     const f = filterOf({ goal: ['off', 'none'] });
     const client = (goal?: 'met' | 'off' | 'none') => row({ kind: 'client', id: 'c-1', goal });
     expect([client('met'), client('off'), client('none'), client()].map((r) => calendarRowMatches(f, r))).toEqual([false, true, true, false]);
+  });
+});
+
+describe('rows with an advanced filter', () => {
+  const row = (over: Partial<Parameters<typeof calendarRowMatches>[1]>) => ({ kind: 'staff' as const, id: 't-1', shown: 0, ...over });
+
+  it('leave out a person by name, and keep the others with an empty week', () => {
+    const f: CalendarFilter = { match: 'all', items: [{ field: 'staff', op: 'is_not', values: ['t-1'] }] };
+    expect([row({}), row({ id: 't-2' })].map((r) => calendarRowMatches(f, r))).toEqual([false, true]);
+  });
+
+  it('need a session for a rule about sessions, "is not" too', () => {
+    const f: CalendarFilter = { match: 'all', items: [{ field: 'location', op: 'is_not', values: ['South'] }] };
+    expect([row({}), row({ shown: 1 })].map((r) => calendarRowMatches(f, r))).toEqual([false, true]);
+  });
+
+  it('stay for either rule with Any', () => {
+    const f: CalendarFilter = { match: 'any', items: [{ field: 'staff', op: 'is', values: ['t-1'] }, { match: 'all', conditions: [{ field: 'location', op: 'is', values: ['South'] }] }] };
+    expect([row({}), row({ id: 't-2' }), row({ id: 't-2', shown: 1 })].map((r) => calendarRowMatches(f, r))).toEqual([true, false, true]);
   });
 });
 
@@ -126,5 +173,8 @@ describe('what the calendar filter offers', () => {
     expect(o.location).toContainEqual({ value: 'South', label: 'South', count: 0 });
     expect(o.client).toContainEqual({ value: 'c-2', label: 'Beta Client', count: 0 });
     expect(o.staff).toContainEqual({ value: 't-9', label: 'Not in these dates', count: 0 });
+    // Inside a group too.
+    const grouped = calendarFilterOptions([plain], data, { match: 'all', items: [{ match: 'any', conditions: [{ field: 'location', op: 'is_not', values: ['South'] }] }] });
+    expect(grouped.location).toContainEqual({ value: 'South', label: 'South', count: 0 });
   });
 });

@@ -1,7 +1,7 @@
-import { isFilterGroup, type FilterCondition, type FilterTree } from '@vitalhis/shared';
+import { isFilterGroup, type FilterCondition, type FilterTree } from './table-filter.ts';
 
 /**
- * Pure client-side FilterTree evaluator for small in-memory tables (e.g. Services).
+ * Pure FilterTree evaluator for rows already in the browser: the small tables (e.g. Services) and the calendars.
  * Mirrors `apps/api/src/lib/filter-sql.ts` semantics:
  * - Case-insensitive text comparisons
  * - `''` and `null` / `undefined` are treated as empty

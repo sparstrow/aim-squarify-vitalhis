@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  can,
+  APPOINTMENT_READ_PERMISSIONS,
+  canAny,
   createTableViewSchema,
   tableViewsListQuerySchema,
   updateTableViewSchema,
@@ -28,25 +29,29 @@ interface Row {
   updated_at: Date;
 }
 
-const TABLE_PERMISSION: Record<TableKey, Permission> = {
-  appointments: 'appointments.read',
-  clients: 'clients.read',
-  services: 'services.read',
-  staff: 'staff.read',
-  standing_sessions: 'schedule.plan',
+/** Any one of these opens the table (or calendar), and its saved views. */
+const TABLE_PERMISSIONS: Record<TableKey, readonly Permission[]> = {
+  appointments: ['appointments.read'],
+  clients: ['clients.read'],
+  services: ['services.read'],
+  staff: ['staff.read'],
+  standing_sessions: ['schedule.plan'],
+  calendar_schedule: APPOINTMENT_READ_PERMISSIONS,
+  calendar_staff: APPOINTMENT_READ_PERMISSIONS,
+  calendar_clients: APPOINTMENT_READ_PERMISSIONS,
 };
 
 const uuidSchema = z.string().uuid();
 
 async function assertTableRead(db: Db, req: FastifyRequest, table: TableKey): Promise<void> {
   if (!req.auth) throw unauthorized();
-  const permission = TABLE_PERMISSION[table];
-  if (!can(req.auth.user.permissions, permission)) {
+  const permissions = TABLE_PERMISSIONS[table];
+  if (!canAny(req.auth.user.permissions, permissions)) {
     await writeAudit(db, {
       ...auditContext(req),
       action: 'access.denied',
       outcome: 'denied',
-      metadata: { permission, route: req.routeOptions.url },
+      metadata: { permission: permissions[0], route: req.routeOptions.url },
     });
     throw forbidden();
   }

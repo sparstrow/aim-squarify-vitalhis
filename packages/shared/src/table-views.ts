@@ -7,7 +7,11 @@ import { genericFilterTreeSchema } from './table-filter.ts';
  * contain PHI (such as client names). Search text is deliberately excluded.
  */
 
-export const TABLE_KEYS = ['appointments', 'clients', 'services', 'staff', 'standing_sessions'] as const;
+/** The calendars have views of their own: each has different modes, so a view belongs to one of them. */
+export const CALENDAR_VIEW_KEYS = ['calendar_schedule', 'calendar_staff', 'calendar_clients'] as const;
+export type CalendarViewKey = (typeof CALENDAR_VIEW_KEYS)[number];
+
+export const TABLE_KEYS = ['appointments', 'clients', 'services', 'staff', 'standing_sessions', ...CALENDAR_VIEW_KEYS] as const;
 export type TableKey = (typeof TABLE_KEYS)[number];
 
 export const TABLE_DENSITIES = ['compact', 'standard', 'comfortable'] as const;
@@ -28,6 +32,8 @@ export const tableViewConfigSchema = z
     columns: z.array(z.string().min(1).max(40)).max(50).optional(),
     pinned: z.record(z.string().min(1).max(40), z.enum(['left', 'right'])).optional(),
     density: z.enum(TABLE_DENSITIES).optional(),
+    /** Staff and Client view: list only the people with sessions. */
+    onlyWithSessions: z.boolean().optional(),
   })
   .strict();
 export type TableViewConfig = z.infer<typeof tableViewConfigSchema>;

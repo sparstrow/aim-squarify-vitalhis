@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const CALENDAR_HELP = {
   calendar: {
     title: 'Calendar',
-    body: 'The sessions logged in Clockify, shown three ways: the Schedule (day, week, month or agenda), the Staff view (one row per therapist) and the Client view (one row per client). Click a session to see its details, or right-click it for more. Drag a session to another time or day, or drag its top or bottom edge to change how long it is: the form opens beside the calendar, and nothing changes until you save it there. Draft sessions work the same.',
+    body: 'The sessions logged in Clockify, shown three ways: the Schedule (day, week, month or agenda), the Staff view (one row per therapist, to see who is busy) and the Client view (one row per client, to see who still needs sessions). Click a session to see its details, or right-click it for more. Drag a session to another time or day, or drag its top or bottom edge to change how long it is: the form opens beside the calendar, and nothing changes until you save it there. Draft sessions work the same.',
     note: 'Sessions live in Clockify: New session books them there, and edits are saved there. Cancel puts a dragged session back where it was. Staff accounts see only their own sessions.',
   },
   mine: {
@@ -30,10 +30,6 @@ export const CALENDAR_HELP = {
     title: 'Booked when unavailable',
     body: 'A red outline on a session means it falls in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and check with the scheduling team.',
   },
-  screens: {
-    title: 'Calendar screens',
-    body: 'Schedule shows every session by time. Staff view lays the week out by therapist, and Client view by client, so you can see who is busy and who still needs sessions.',
-  },
   onlyStaff: {
     title: 'Only staff with sessions',
     body: 'On, the list leaves out staff with no sessions in the range shown. Off (the default), everyone is listed.',
@@ -47,7 +43,7 @@ export const CALENDAR_HELP = {
   filter: {
     title: 'Filter',
     body: 'Shows only the sessions you want to see: by location, session type, status, setting (clinic, in-home, online…), discipline, service, staff, client or room. Tick several values of one field to see any of them; fields add up. In the Staff and Client views, only the people with a matching session stay listed. The number beside each value is how many sessions have it in the dates shown.',
-    note: 'A field is only offered when the sessions differ in it. In the Client view, planners can also filter by Weekly goal. Weekly goals and hours goals always count every session, whatever is filtered.',
+    note: 'A field is only offered when the sessions differ in it. In the Client view, planners can also filter by Weekly goal. Advanced (Shift+F) combines conditions: any of them, groups, “is not”. Views (V) keeps your filters under a name, for you only. Weekly goals and hours goals always count every session, whatever is filtered.',
   },
   showing: {
     title: 'What the calendar shows',

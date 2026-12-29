@@ -78,6 +78,8 @@ export function summarizeViewConfig(
     if (hidden > 0) bits.push(`${hidden} column${hidden === 1 ? '' : 's'} hidden`);
   }
 
+  if (config.onlyWithSessions) bits.push('only with sessions');
+
   return bits.length > 0 ? bits.join(' · ') : (opts.fallbackLabel ?? 'Default view');
 }
 
@@ -96,6 +98,8 @@ export function ViewsMenu({
   defaultTab,
   defaultColumnCount,
   fallbackLabel,
+  align = 'end',
+  emptyHint = 'Save your current filters, grouping, and columns for quick access later.',
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
 }: {
@@ -110,6 +114,10 @@ export function ViewsMenu({
   defaultTab?: string;
   defaultColumnCount?: number;
   fallbackLabel?: string;
+  /** Which edge of the button the menu lines up with: `start` where the button is on the left. */
+  align?: 'start' | 'end';
+  /** Shown while nothing is saved yet: what a view keeps. */
+  emptyHint?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -182,12 +190,12 @@ export function ViewsMenu({
             <span>Views</span>
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-80 p-3">
+        <PopoverContent align={align} className="w-80 p-3">
           <p className="px-1 pb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Saved views</p>
 
           {views.length === 0 && !drafting ? (
             <p className="px-1 py-3 text-xs text-muted-foreground">
-              Save your current filters, grouping, and columns for quick access later.
+              {emptyHint}
             </p>
           ) : (
             <div className="max-h-60 space-y-0.5 overflow-y-auto">

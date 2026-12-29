@@ -1832,7 +1832,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you. Find someone in the Staff view fills in the day shown.',
+        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you.',
         shot: { src: 'slot-finder-from-client-view.png', caption: 'Find a therapist under a client short of their goal (6 of 9 h).' },
       },
       {
@@ -2554,7 +2554,7 @@ export const GUIDES: Guide[] = [
     area: 'Calendar and sessions',
     title: 'Show only some sessions on the calendar',
     summary:
-      'Filter narrows any calendar to the sessions you want to see: one location, only recurring sessions, only cancelled ones, and so on. It is in the same place on the Schedule, Staff view, Client view and the Schedule tab of a profile.',
+      'Filter narrows any calendar to the sessions you want to see: one location, only recurring sessions, only cancelled ones, and so on. Advanced combines conditions, and Views keeps the ones you use often. They are in the same place on the Schedule, Staff view and Client view.',
     who: 'Anyone who can see the calendar',
     needs: ['appointments.read', 'appointments.read_own'],
     steps: [
@@ -2571,7 +2571,15 @@ export const GUIDES: Guide[] = [
         shot: { src: 'calendar-filter-chips.png', caption: 'Staff view, filtered to one location.' },
       },
       {
-        text: 'On a phone, Filter opens from the bottom of the screen. Tick what you want, then tap the blue Show button. The other switches are under Options.',
+        text: 'For more than ticking values, click Advanced (or press Shift and F). Add condition picks a field and how to compare it, such as “is not”. All means every condition must be true, Any means one is enough, and Add group makes a set of its own. Nothing changes until you click the blue Show button.',
+        shot: { src: 'calendar-advanced.png', caption: 'Everything that isn’t at one location.' },
+      },
+      {
+        text: 'To use the same filters again, click Views (or press V), then Save current view, and give it a name. Click the name to get it back. The star makes it the one the calendar opens with; the bin deletes it.',
+        shot: { src: 'calendar-views.png', caption: 'A saved view, on now.' },
+      },
+      {
+        text: 'On a phone, Filter opens from the bottom of the screen. Tick what you want, then tap the blue Show button. Advanced, Views and the other switches are under Options.',
         shot: { src: 'calendar-filter-phone.png', caption: 'Filtering on a phone.' },
       },
       { text: 'Click Key, on the right above the calendar, to see what the outlines, symbols and shading mean.' },
@@ -2583,7 +2591,10 @@ export const GUIDES: Guide[] = [
       { when: 'You filter Staff view or Client view by a person’s name', shows: 'They stay listed even with no sessions that week.' },
       { when: 'You want the clients whose weekly goal isn’t met', shows: 'Client view: Filter, then Weekly goal. Only for those who plan the schedule.' },
       { when: 'A filter is on', shows: 'The totals say (filtered) and count only what is shown. Weekly goals and hours goals still count every session.' },
-      { when: 'You leave the page', shows: 'The filters are cleared: they aren’t kept.' },
+      { when: 'You leave the page', shows: 'The filters are cleared, unless you saved them under Views. A view with the star is on again when you come back.' },
+      { when: 'You save a view', shows: 'It keeps the filters, Day or Week (or Month, Agenda), and the Only with sessions switch. It doesn’t keep the dates or what you typed in the search. Only you see your views, and the Schedule, Staff view and Client view each have their own.' },
+      { when: 'You use Filter while an advanced filter is on', shows: 'The new choice replaces the advanced filter.' },
+      { when: 'You’re on a client’s or therapist’s Schedule tab, or on Recurring sessions', shows: 'Filter and Advanced work the same there. Views are only for the booked sessions on the Calendar pages.' },
     ],
   },
   {
@@ -3188,7 +3199,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
       },
       {
-        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Filter opens from the bottom of the screen, Options holds the other switches, and Key explains the colours.',
+        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Filter opens from the bottom of the screen, Options holds Advanced, Views and the other switches, and Key explains the colours.',
         shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
       },
       {

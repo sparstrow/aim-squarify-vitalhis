@@ -652,7 +652,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
         else save.mutate({ u: update });
       }}
     >
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
+      <div className="relative min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
         <SessionCard a={a} next={start && end && (form.date !== initial.date || form.startTime !== initial.startTime || form.durationMinutes !== initial.durationMinutes) ? { start, end } : null} therapist={form.staffId ? options.data?.therapists.find((s) => s.id === form.staffId)?.name : undefined} />
 
         {err && (

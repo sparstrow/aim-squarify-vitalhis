@@ -106,13 +106,15 @@ export interface CalendarKeyHandlers {
   onNext?: () => void;
   onFocusSearch?: () => void;
   onOpenFilter?: () => void;
+  onOpenAdvanced?: () => void;
+  onOpenViews?: () => void;
   /** Letter → handler, e.g. { d: dayView, w: weekView }. Lower-case keys. */
   views?: Record<string, () => void>;
 }
 
 /**
  * Page shortcuts for the calendar screens (registered in lib/shortcuts.ts under "Calendar"):
- * T today, ← / → previous / next, / search, F filter, and the page's view letters. D / W / M / A that the
+ * T today, ← / → previous / next, / search, F filter, Shift+F advanced filter, V saved views, and the page's view letters. D / W / M / A that the
  * page doesn't handle open the Schedule in that view.
  * Ignored while typing in a field or while a dialog, menu or sheet is open.
  */
@@ -133,7 +135,8 @@ export function useCalendarKeys(h: CalendarKeyHandlers, enabled = true) {
       else if (k === 'ArrowLeft') run(h.onPrev);
       else if (k === 'ArrowRight') run(h.onNext);
       else if (k === '/') run(h.onFocusSearch);
-      else if (k === 'f' && !e.shiftKey) run(h.onOpenFilter);
+      else if (k === 'f') run(e.shiftKey ? h.onOpenAdvanced : h.onOpenFilter);
+      else if (k === 'v' && !e.shiftKey) run(h.onOpenViews);
       else if (!e.shiftKey && h.views?.[k]) run(h.views[k]);
       else if (!e.shiftKey && k in SCHEDULE_VIEW_LETTERS) {
         // A view this page doesn't have (e.g. M on Staff view): open the Schedule in that view.
@@ -143,7 +146,7 @@ export function useCalendarKeys(h: CalendarKeyHandlers, enabled = true) {
           } catch {
             // Storage unavailable: the Schedule opens in its default view.
           }
-          void navigate({ to: '/calendar' });
+          void navigate({ to: '/calendar', state: { scheduleViewAsked: true } });
         });
       }
     };
