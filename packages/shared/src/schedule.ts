@@ -454,6 +454,8 @@ export const agreedScheduleSchema = z.object({
   projectId: z.string(),
   /** Services the client takes (client services only): the ones a standing session can be for, with their discipline (null = none). */
   services: z.array(z.object({ id: z.string().uuid(), name: z.string(), discipline: z.string().nullable(), disciplineId: z.string().uuid().nullable() })),
+  /** The disciplines the clinic has services for, by name, with those services: a goal can be agreed before any is added. `goal`: can one be set (false when all it has is supervision)? */
+  disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string(), goal: z.boolean(), serviceIds: z.array(z.string().uuid()) })),
   /** Every goal, current and past, by name then start date (newest first). */
   goals: z.array(clientGoalSchema),
   /** Hours of supervision this month, for each discipline that has a goal now and a supervision service. */

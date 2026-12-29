@@ -93,6 +93,7 @@ describe('client goals (agreed schedule)', () => {
         { id: ot, name: 'OT - Clinic', discipline: 'OT', disciplineId: otDiscipline },
         { id: speech, name: 'Speech Therapy', discipline: null, disciplineId: null },
       ],
+      disciplines: [{ id: otDiscipline, name: 'OT', goal: true, serviceIds: [ot, otHome] }],
       goals: [],
       supervision: [],
     });
@@ -134,12 +135,37 @@ describe('client goals (agreed schedule)', () => {
     await bad(goal({ serviceId: speech, startsOn: '2028-01-03' }), 400);
     await bad(goal({ disciplineId: null, startsOn: '2028-01-03' }), 400);
     await bad(goal({ disciplineId: null, serviceId: ot, startsOn: '2028-01-03' }), 400, 'goal_by_discipline');
-    await bad(goal({ disciplineId: '00000000-0000-4000-8000-000000000000', startsOn: '2028-01-03' }), 400, 'discipline_not_taken');
+    await bad(goal({ disciplineId: '00000000-0000-4000-8000-000000000000', startsOn: '2028-01-03' }), 400, 'discipline_not_offered');
     await bad(goal({ disciplineId: null, serviceId: admin, startsOn: '2028-01-03' }), 400, 'service_not_taken');
     // Same start date as the current OT goal: can't replace it.
     await bad(goal(), 409, 'goal_overlap');
     // A dated goal starting before the current one would cut into it: refused.
     await bad(goal({ startsOn: '2026-12-01', endsOn: '2027-01-10' }), 409, 'goal_overlap');
+  });
+
+  it('takes a goal for a discipline before any of its services, only when the clinic offers it', async () => {
+    const id = async (name: string) => (await t.db.query<{ id: string }>(`SELECT id FROM disciplines WHERE name = $1 AND deleted_at IS NULL`, [name])).rows[0]!.id;
+    const aba = await id('ABA');
+    const nobody = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p-new', 'New') RETURNING id`, [WS])).rows[0]!.id;
+    const add = () => req('POST', `/api/clients/${nobody}/goals`, h.scheduler!, goal({ disciplineId: aba }));
+    expect((await add()).json().error.code).toBe('discipline_not_offered');
+    // Supervision alone has no weekly goal.
+    const supervision = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'ABA Supervision', 'client', $2) RETURNING id`, [WS, aba])).rows[0]!.id;
+    expect((await add()).json().error.code).toBe('discipline_not_offered');
+    await t.db.query(`UPDATE services SET discipline_id = $2 WHERE id = $1`, [notTaken, aba]);
+    const res = await add();
+    expect(res.statusCode).toBe(201);
+    const s = res.json() as AgreedSchedule;
+    expect(s.services).toEqual([]);
+    expect(s.goals.map((g) => g.name)).toEqual(['ABA']);
+    expect(s.disciplines.map((d) => [d.name, d.goal, d.serviceIds])).toEqual([
+      ['ABA', true, [notTaken, supervision]],
+      ['OT', true, [ot, otHome]],
+    ]);
+    // Back as it was for the tests below.
+    expect((await req('DELETE', `/api/clients/${nobody}/goals/${s.goals[0]!.id}`, h.scheduler!)).statusCode).toBe(200);
+    await t.db.query(`DELETE FROM services WHERE id = $1`, [supervision]);
+    await t.db.query(`UPDATE services SET discipline_id = NULL WHERE id = $1`, [notTaken]);
   });
 
   it('a renewal from a later date ends the current goal the day before', async () => {

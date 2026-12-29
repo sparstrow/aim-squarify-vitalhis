@@ -1309,7 +1309,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     input: z.object({
       clientId: id,
       goalId: id.optional(),
-      disciplineId: id.optional().describe('The disciplineId of one of the client’s services in client_schedule'),
+      disciplineId: id.optional().describe('The id of one of the disciplines in client_schedule. The client doesn’t need a service of it yet'),
       serviceId: id.optional().describe('Only for a service with no discipline: its id in client_schedule (not the one from get_booking_options)'),
       unit: z.enum(GOAL_UNITS).optional(),
       amount: z.number().positive().optional().describe('A week: hours in quarter hours up to 80, or whole sessions up to 40'),

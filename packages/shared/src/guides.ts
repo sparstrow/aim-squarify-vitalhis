@@ -24,7 +24,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
       },
       {
-        text: 'Agreed schedule starts with Services and weekly goals, grouped by discipline: the weekly goal beside each discipline, and a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, and its hours each week from the recurring sessions. Add service and the pencil on a row open a pop-up. Click a goal to change it, or Add goal. The recurring sessions are in the card below. The amber number on the tab is how many recurring sessions need checking.',
+        text: 'Agreed schedule starts with Services and weekly goals, a block per discipline: its weekly goal on the left, and on the right a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, and its hours each week from the recurring sessions. Add goal starts a discipline, and Add in its block adds a service of it. The pencils change the goal or the service. The … menu on a service has Pause, End and Remove. The recurring sessions are in the card below. The amber number on the tab is how many recurring sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
@@ -285,7 +285,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'duration-recurring.png', caption: 'A recurring session: day, start, end and length.' },
       },
       {
-        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Click the goal, or Add goal beside the discipline. Type the length when the family agreed on one, or leave it empty when any length is fine.',
+        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Click the pencil beside the discipline, or Add goal. Type the length when the family agreed on one, or leave it empty when any length is fine.',
         shot: { src: 'duration-goal.png', caption: 'A weekly goal of 9 h, in 3 h sessions.' },
       },
     ],
@@ -301,32 +301,35 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Set a client’s weekly goals',
     summary:
-      'The weekly goal is how much of a discipline (ABA, OT or Speech) the family agreed to. It sits beside the discipline’s name, with one number for all its services together, and shows whether the recurring sessions give enough. How the hours are split between home, clinic and online comes from the recurring sessions.',
+      'The weekly goal is how much of a discipline (ABA, OT or Speech) the family agreed to. It sits under the discipline’s name, with one number for all its services together, and shows whether the recurring sessions give enough. How the hours are split between home, clinic and online comes from the recurring sessions.',
     who: 'Owners, admins and schedulers',
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Services and weekly goals lists the services under their discipline. Beside the discipline you see the goal and how much of it the recurring sessions give. Each week, on a service’s row, says how many of those hours are there.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Services and weekly goals has a block per discipline. On the left you see the goal and how much of it the recurring sessions give. On the right are its services. Each week, on a service’s row, says how many of those hours are there.',
         shot: { src: 'goals-card.png', caption: 'One ABA goal of 8 h: 6 h at home and 2 h at the clinic.' },
       },
       {
-        text: 'Click Add goal beside a discipline. Pick hours or sessions a week, type the amount, and the session length if one was agreed. Click Add goal.',
+        text: 'Click Add goal. Pick the discipline, hours or sessions a week, the amount, and the session length if one was agreed. Click Add goal. They don’t need a service of that discipline yet: its block appears, ready for them. If the block is already there, click Set goal in it.',
       },
       {
-        text: 'To correct a goal, click it, change it and click Save goal. When the family agrees to a different amount from a date, click New goal from a date instead: the old goal ends the day before and is kept.',
+        text: 'Click Add in the discipline’s block to add each service they take, such as home and clinic. Only services of that discipline are listed. Pick its location and therapists, then click Add service. If the hours aren’t agreed yet, use Add a service without a goal under the blocks.',
+      },
+      {
+        text: 'To correct a goal, click the pencil beside the discipline, change it and click Save goal. When the family agrees to a different amount from a date, click New goal from a date instead: the old goal ends the day before and is kept.',
         shot: { src: 'goals-change.png', caption: 'A goal opened from its discipline.' },
       },
       {
         text: 'If the recurring sessions don’t give enough, click Add on the Recurring sessions card below. The location and length are filled in from the service and its goal.',
       },
       {
-        text: 'ABA supervision isn’t part of the weekly goal and isn’t booked: supervisors record it with a timer in Clockify. Under the ABA services you see how many hours a client needs this month, from their weekly goal, and how many are recorded so far. The hours for each size of goal are in Settings → Configuration → Scheduling rules.',
+        text: 'ABA supervision isn’t part of the weekly goal and isn’t booked: supervisors record it with a timer in Clockify. Under the ABA goal you see how many hours a client needs this month, from their weekly goal, and how many are recorded so far. The hours for each size of goal are in Settings → Configuration → Scheduling rules.',
         shot: { src: 'supervision-settings.png', caption: 'Hours of supervision a month for each weekly goal.' },
       },
     ],
     situations: [
-      { when: 'The recurring sessions meet the goal', shows: 'A green tick, for example “Recurring sessions give 6 of 6 h”.' },
-      { when: 'A new goal starts later', shows: 'Both are beside the discipline: the current one with its last day, and the next one with its first day.' },
+      { when: 'The recurring sessions meet the goal', shows: 'A green tick under Recurring sessions, for example “6 of 6 h”. It’s amber when they give less, or more.' },
+      { when: 'A new goal starts later', shows: 'Both are under the discipline: the current one with its last day, and the next one with its first day.' },
       { when: 'A goal has ended', shows: 'It’s under Show past goals, below the services.' },
       { when: 'A client has one service at home and one at the clinic', shows: 'One goal for both. Each service’s row says how much of it is there.' },
       { when: 'An assessment, supervision or a cancellation fee', shows: 'It doesn’t count towards the goal.' },
@@ -1761,7 +1764,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     prereqs: [
       { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
-      { text: 'Set the client’s weekly goals on the Agreed schedule tab, with Add goal beside each discipline: they say how many hours to place.' },
+      { text: 'Set the client’s weekly goals on the Agreed schedule tab, with Add goal: they say how many hours to place.' },
     ],
     steps: [
       {
@@ -2094,11 +2097,11 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile, go to the Agreed schedule tab and find the Services list. Under the service, click Pause. Pick the first day on hold: today, or a day ahead if they still come until then. Pick the day they expect to restart (you can leave it empty if nobody knows yet). Sessions before the first day stay. If sessions are booked or drafted during the pause, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
+        text: 'Open the client’s profile, go to the Agreed schedule tab and find the service. Open the … menu on its row and click Pause. Pick the first day on hold: today, or a day ahead if they still come until then. Pick the day they expect to restart (you can leave it empty if nobody knows yet). Sessions before the first day stay. If sessions are booked or drafted during the pause, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
         shot: { src: 'service-hold-pause.png', caption: 'Pausing ABA from Dec 29 until Jan 18: the sessions planned between those days are listed.' },
       },
       {
-        text: 'For a service that is finished, click End instead and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it. If sessions are still planned after that day (booked, in a draft, or standing), the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them.',
+        text: 'For a service that is finished, click End in the same menu and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it. If sessions are still planned after that day (booked, in a draft, or standing), the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them.',
         shot: { src: 'service-hold-end.png', caption: 'Ending Speech Therapy: a booked session inside 24 hours is a late cancellation, only cancelled if you tick the box.' },
       },
       {

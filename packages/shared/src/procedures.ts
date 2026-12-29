@@ -591,7 +591,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: click **Pause** under the service. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
+              '**Agreed schedule**, **Services and weekly goals**: open the **…** menu on the service and click **Pause**. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
             ],
             schedule: [
               'Sessions before the first day on hold stay. The pop-up lists the ones planned from then until they’re back. Choose cancel for the client, delete, or keep.',
@@ -619,7 +619,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Check that the recurring sessions still suit them and the therapist.',
             ],
-            app: 'The app never resumes a service by itself. The pause stays in the service’s history. If they stop again, click **Pause** again.',
+            app: 'The app never resumes a service by itself. The pause stays in the service’s history. If they stop again, click **Pause** in the service’s **…** menu again.',
             next: 'regular',
           },
           {
@@ -642,7 +642,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Agreed schedule**, **Services and weekly goals**: click **End** and pick its last day.',
+              '**Agreed schedule**, **Services and weekly goals**: open the **…** menu on the service, click **End** and pick its last day.',
             ],
             schedule: [
               'The pop-up lists what is planned after that day. Choose cancel, delete or keep.',
@@ -771,7 +771,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           client: [
             'A client added in Clockify appears with the status **New**.',
             'Add their **Date of birth**, parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
-            '**Agreed schedule**: pick a location and a therapist for each service, and click **Add goal** beside each discipline to set its weekly goal.',
+            '**Agreed schedule**: click **Add goal** for each discipline the family agreed to, then **Add** in its block for each service, with a location and a therapist.',
             '**Availability**: add when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
           ],
@@ -870,7 +870,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'It’s stopping',
             client: [
-              'If the whole service is ending, use **End** on the service instead.',
+              'If the whole service is ending, use **End** in the service’s **…** menu instead.',
             ],
             schedule: [
               'On **Weekly recurring sessions**, set the **Until** date to the last day it happens.',

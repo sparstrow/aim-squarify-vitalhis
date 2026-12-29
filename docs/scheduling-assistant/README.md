@@ -26,10 +26,10 @@ Each week's draft is built from them (step 5). Goals and recurring sessions are 
   - Clients with a goal stay listed when **Only clients with sessions** is on, so a client with nothing booked yet still shows.
 - **Agreed schedule panel** (side sheet):
   - The client's current and upcoming goals, with past goals behind **Show past goals**. Each has edit and remove.
-  - **Add goal** shows a form with a live summary ("6 h a week · 2 h sessions (3 a week)").
+  - **Add goal** (any discipline the clinic offers, even before the client has a service of it: `disciplines` on the agreed schedule) shows a form with a live summary ("6 h a week · 2 h sessions (3 a week)").
   - **Renewals:** adding a goal for a discipline that already has an ongoing one from an earlier date ends the old one the day before. The form says so ("The current ABA goal … will end on Feb 28").
   - **Remove** is for goals entered by mistake. To stop a goal, set an end date instead.
-- **On the client profile's Agreed schedule tab** the goals are in the [Services and weekly goals](../clients/README.md) card, beside the discipline's name. Clicking a goal opens the same form, with **Remove**, and **New goal from a date** for a renewal.
+- **On the client profile's Agreed schedule tab** the goals are in the [Services and weekly goals](../clients/README.md) card, under the discipline's name. The pencil opens the same form, with **Remove**, and **New goal from a date** for a renewal.
 - **Recurring sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
   - One card per recurring session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove. Past ones, with no date left before they end (`checkedOn` is null, the same rule as *Ended* on the [recurring sessions page](../standing-sessions/README.md)), are hidden. The **Show past (N)** switch beside **Add** lists them under the current ones, latest first, greyed with a dashed border and a **Past** badge. It's off each time the page opens, and isn't there when nothing is past.
   - Each current goal shows what its recurring sessions add up to: "✓ Recurring sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the recurring sessions that apply in the week the goal is in effect from today.
@@ -108,7 +108,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 
 | Column | |
 |---|---|
-| `client_id`, `discipline_id`, `service_id` | Exactly one of the last two (migration 0107): a discipline the client takes a service of, or a service without a discipline. Checked when the goal is added, or when that changes. |
+| `client_id`, `discipline_id`, `service_id` | Exactly one of the last two (migration 0107): a discipline the clinic offers a service of that counts towards a goal, or a service without a discipline. Checked when the goal is added, or when that changes. |
 | `unit` | `hours` or `sessions`. |
 | `amount` | `numeric(5,2)`, > 0 and ≤ 80. Whole numbers for sessions; the API also limits hours to quarter hours and sessions to 40. |
 | `session_minutes` | Nullable (flexible), 5–720. |

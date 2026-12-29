@@ -107,6 +107,17 @@ export const toGoal = (rules: NameRules) => (r: GoalRow): ClientGoal => ({
   note: r.note,
 });
 
+/** The disciplines the clinic offers client services of, by name, and whether any of those counts towards a goal. */
+export async function loadDisciplines(q: DbClient, workspaceId: string, rules: NameRules): Promise<AgreedSchedule['disciplines']> {
+  const { rows } = await q.query<{ id: string; name: string; services: ClientGoal['services'] }>(
+    `SELECT d.id, d.name, json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY lower(s.name), s.id) AS services
+       FROM disciplines d JOIN services s ON s.discipline_id = d.id AND s.kind = 'client' AND s.active AND s.workspace_id = $1
+      WHERE d.deleted_at IS NULL GROUP BY d.id, d.name ORDER BY lower(d.name)`,
+    [workspaceId],
+  );
+  return rows.map((d) => ({ id: d.id, name: d.name, goal: d.services.some((s) => countsTowardsGoal(s.name, rules)), serviceIds: d.services.map((s) => s.id) }));
+}
+
 export interface AgreedClient {
   id: string;
   workspace_id: string;
@@ -471,6 +482,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     clientId: client.id,
     projectId: client.clockify_project_id,
     services: services.rows,
+    disciplines: await loadDisciplines(q, client.workspace_id, rules),
     goals,
     supervision: await loadSupervision(q, config.timeZone, client, goals),
     standing,

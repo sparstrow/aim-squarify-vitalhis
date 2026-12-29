@@ -189,7 +189,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   );
 
   const { current, past } = splitGoals(data.goals);
-  const noServices = data.services.length === 0;
 
   const onSaved = (next: AgreedSchedule) => saveAgreedSchedule(queryClient, clientId, next);
   const goals = (
@@ -199,16 +198,14 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" data-fill="goal" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="goal" onClick={() => setEditing({ mode: 'add' })}>
           <Plus aria-hidden="true" />
           Add goal
         </Button>
       </div>
       {current.length === 0 ? (
         <EmptyState icon={<CalendarCheck />} title="No goals yet">
-          {noServices
-            ? 'This client has no services yet. Add one first, at the top of the Agreed schedule tab on their profile.'
-            : 'Add the weekly goal agreed with the family for each discipline, in hours or sessions.'}
+          Add the weekly goal agreed with the family for each discipline, in hours or sessions.
         </EmptyState>
       ) : (
         <ul className="space-y-2">
@@ -251,7 +248,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
         </h3>
         <div className="flex flex-wrap items-center gap-3">
           <PastStandingSwitch standing={data.standing} on={showPastStanding} onChange={setShowPastStanding} />
-          <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
+          <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={!data.services.length}>
             <Plus aria-hidden="true" />
             Add
           </Button>
@@ -366,9 +363,9 @@ export function GoalCard({
   );
 }
 
-/** What a client's goal can be for: each discipline they take, and each service that has none. */
+/** What a client's goal can be for: each discipline the clinic offers, and each service of theirs that has none. */
 function goalTargets(schedule: AgreedSchedule) {
-  const out = new Map<string, { id: string; name: string; discipline: boolean }>();
+  const out = new Map(schedule.disciplines.filter((d) => d.goal).map((d) => [d.id, { id: d.id, name: d.name, discipline: true }]));
   for (const s of schedule.services) {
     const id = s.disciplineId ?? s.id;
     out.set(id, { id, name: s.disciplineId ? (s.discipline ?? s.name) : s.name, discipline: !!s.disciplineId });
