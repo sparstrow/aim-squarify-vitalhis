@@ -8,15 +8,14 @@ import { formatRelative } from '@/lib/format';
 import { describeNotification, useCanSeeNotifications, useDismissNotification, useNotifications, useNotificationsSummary } from '@/lib/notifications';
 import { describeMine, sessionWhen, useHasMyNotifications, useMyNotifications, useMyUnread, useReadMine } from '@/lib/my-notifications';
 import { MY_ICONS } from '@/components/my-notifications/list';
-import { cn } from '@/lib/utils';
 
 const PREVIEW = 6;
 
 /**
  * The bell: a count of open notifications, and a short list with an X on each to close it.
- * The person's own news comes first (lib/my-notifications). Hidden for people with neither. `variant="nav"` sits in the sidebar like a nav item.
+ * The person's own news comes first (lib/my-notifications). Hidden for people with neither.
  */
-export function NotificationBell({ collapsed = false, variant = 'nav', onNavigate }: { collapsed?: boolean; variant?: 'nav' | 'icon'; onNavigate?: () => void }) {
+export function NotificationBell() {
   const clinic = useCanSeeNotifications();
   const mine = useHasMyNotifications();
   const [open, setOpen] = useState(false);
@@ -34,50 +33,24 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
   const news = own.data?.notifications.filter((n) => !n.readAt).slice(0, PREVIEW) ?? [];
   const items = list.data?.notifications.slice(0, PREVIEW) ?? [];
   const loading = (clinic && !list.data) || (mine && !own.data);
-  const close = () => {
-    setOpen(false);
-    onNavigate?.();
-  };
+  const close = () => setOpen(false);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        {variant === 'icon' ? (
-          <Button variant="ghost" size="icon" className="relative" aria-label={label} title={label}>
-            <Bell aria-hidden="true" />
-            {count > 0 && (
-              <span
-                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white"
-                aria-hidden="true"
-              >
-                {countText}
-              </span>
-            )}
-          </Button>
-        ) : (
-          <button
-            type="button"
-            aria-label={label}
-            title={collapsed ? label : undefined}
-            className={cn(
-              'relative flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-              open && 'bg-sidebar-accent text-sidebar-accent-foreground',
-            )}
-          >
-            <span className="relative shrink-0">
-              <Bell className="size-4" aria-hidden="true" />
-              {count > 0 && collapsed && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-destructive" aria-hidden="true" />}
+        <Button variant="ghost" size="icon" className="relative" aria-label={label} title={label}>
+          <Bell aria-hidden="true" />
+          {count > 0 && (
+            <span
+              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white"
+              aria-hidden="true"
+            >
+              {countText}
             </span>
-            <span className={cn('flex-1 truncate text-left transition-opacity duration-(--dur-fast)', collapsed && 'pointer-events-none opacity-0')}>Notifications</span>
-            {count > 0 && !collapsed && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-white" aria-hidden="true">
-                {countText}
-              </span>
-            )}
-          </button>
-        )}
+          )}
+        </Button>
       </PopoverTrigger>
-      <PopoverContent side={variant === 'nav' ? 'right' : 'bottom'} align={variant === 'nav' ? 'end' : 'end'} className="w-96 max-w-[calc(100vw-1rem)] p-0">
+      <PopoverContent side="bottom" align="end" className="w-96 max-w-[calc(100vw-1rem)] p-0">
         <div className="flex items-center justify-between border-b px-3 py-2.5">
           <h2 className="text-sm font-semibold">Notifications</h2>
           <Link

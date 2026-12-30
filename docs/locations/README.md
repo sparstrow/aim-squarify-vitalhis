@@ -1,7 +1,7 @@
 # Locations
 
 ## Overview
-The clinic's places at `/locations` (sidebar **Locations**, or the command palette): **Location → Unit (optional) → Room**. It also covers each location's opening hours, and how full each place got in a week. (Clinic holidays moved to **Settings → Holidays**; see [holidays](../holidays/README.md).)
+The clinic's places at `/locations` (menu, under Clinic, or the command palette): **Location → Unit (optional) → Room**. It also covers each location's opening hours, and how full each place got in a week. (Clinic holidays moved to **Settings → Holidays**; see [holidays](../holidays/README.md).)
 
 **Layout** (after the prototype's Locations page):
 - A **Structure** tree on the left (wide screens only): All locations, then each location, with its units when selected.

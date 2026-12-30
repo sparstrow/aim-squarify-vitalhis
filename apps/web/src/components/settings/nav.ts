@@ -2,7 +2,7 @@ import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, Clock, Receipt, 
 import { allowedTo, type Permission } from '@vitalhis/shared';
 
 /**
- * Settings navigation, as in the prototype: areas (the Settings flyout in the main sidebar) →
+ * Settings navigation, as in the prototype: areas (the Settings list in the main menu) →
  * groups → pages (the settings rail). Only pages that exist; add one when a feature needs it.
  */
 export type SettingsPath =

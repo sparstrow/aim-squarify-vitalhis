@@ -1,7 +1,8 @@
 {
   "name": "VitalHIS",
   "short_name": "VitalHIS",
-  "start_url": "/chat",
+  "id": "/chat",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",

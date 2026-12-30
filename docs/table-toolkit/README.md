@@ -60,10 +60,9 @@ Single-key shortcuts are automatically ignored while typing in an input/textarea
 ### Global
 | Shortcut | Action |
 |---|---|
-| `⌘ K` / `Ctrl K` | Open command palette (permitted pages, theme toggle, shortcuts, sidebar, sign out) |
+| `⌘ K` / `Ctrl K` | Open command palette (permitted pages, theme toggle, shortcuts, sign out) |
 | `?` | Open keyboard shortcuts reference dialog |
 | `Shift D` | Toggle light / dark theme |
-| `⌘ B` / `Ctrl B` | Collapse or expand sidebar |
 | `Esc` | Close open dialog, sheet, menu, or panel |
 
 ### Tables

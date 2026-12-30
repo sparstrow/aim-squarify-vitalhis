@@ -1,7 +1,7 @@
 # Knowledge center
 
 ## Overview
-`/knowledge` (sidebar and command palette, `knowledge.read`): step-by-step guides for each part of the app. Each guide has a summary, who it's for, **Steps**, **What you'll see** (situation → what the app shows) and screenshots that open larger on click. Guides are grouped by area and searchable (title, summary, steps and situations). The open guide is in the URL as `?guide=<id>` (an id, never a name).
+`/knowledge` (menu, under Guides, and command palette, `knowledge.read`): step-by-step guides for each part of the app. Each guide has a summary, who it's for, **Steps**, **What you'll see** (situation → what the app shows) and screenshots that open larger on click. Guides are grouped by area and searchable (title, summary, steps and situations). The open guide is in the URL as `?guide=<id>` (an id, never a name).
 
 What to do in a scheduling situation, across several parts of the app, is on [Scheduling procedures](../procedures/README.md), which links to the guides.
 
@@ -14,7 +14,7 @@ Screenshots never come from real data: the repo is public and the images ship in
 - The demo clinic also has made-up chat accounts and a stand-in AI when no provider is set (see `src/demo/chat.ts` and `src/demo/ai.ts`).
 - Images go in `apps/web/public/knowledge/`, guides in `packages/shared/src/guides.ts`. Each step can carry its own screenshot (`shot`), shown beside the step.
 - Prerequisites: a guide can set `prereqs: [{ guide?, text }]`, shown as **Before you start** between the summary and the steps. `text` says in one plain sentence what must be done first and why; `guide` is another guide's `id` and adds an "Open" link (an unknown id just drops the link). Leave `guide` out when no guide covers it. Add prereqs only when the feature truly depends on something done elsewhere first.
-- Keep screenshots sharp: take them at an 800px-wide viewport with the sidebar collapsed (the browser tool captures at most 800px across, so that's 1:1), crop each to the card or form the step is about, and save as PNG. The page never stretches an image beyond its own size.
+- Keep screenshots sharp: take them at an 800px-wide viewport (the browser tool captures at most 800px across, so that's 1:1), crop each to the card or form the step is about, and save as PNG. The page never stretches an image beyond its own size.
 - Rebuilding the demo signs everyone out of it; to undo a change made while taking screenshots, reverse it in the app instead.
 
 ## Data model

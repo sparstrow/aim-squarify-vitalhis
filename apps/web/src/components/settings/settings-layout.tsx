@@ -133,7 +133,7 @@ function RailLink({ page, pathname, caption, onNavigate }: { page: SettingsPage;
   );
 }
 
-/** The area title, which switches to another area (the same choice as the main sidebar's Settings menu). */
+/** The area title, which switches to another area (the same choice as the main menu's Settings menu). */
 function AreaSwitcher({ areas, current }: { areas: SettingsArea[]; current: SettingsArea }) {
   const navigate = useNavigate();
   if (areas.length < 2) return <h2 className="text-lg font-semibold tracking-tight">{current.label}</h2>;

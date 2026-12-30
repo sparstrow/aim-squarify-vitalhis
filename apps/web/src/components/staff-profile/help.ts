@@ -281,7 +281,7 @@ export const STAFF_HELP = {
   requests: {
     title: 'Requests',
     body: 'Time off requested by therapists. Approve one to put it on the calendars, or decline it. The therapist sees the decision on their own Time off page.',
-    note: 'The count in the sidebar shows how many are waiting. Only the scheduling team (and owners and admins) can decide.',
+    note: 'The number on Team in the menu shows how many are waiting. Only the scheduling team (and owners and admins) can decide.',
   },
   decided: {
     title: 'Decided recently',

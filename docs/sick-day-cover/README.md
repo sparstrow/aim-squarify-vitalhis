@@ -1,7 +1,7 @@
 # Sick-day cover
 
 ## Overview
-Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. By itself it only looks. A session marked **Therapist time off**, or cancelled by the therapist, with nothing decided has a **Decide** button, which books the cover or the new day, or records that the family declined ([sessions during time off](../therapist-time-off/README.md)).
+Its own page, **Sick-day cover** (`/cover`, menu under Planning and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. By itself it only looks. A session marked **Therapist time off**, or cancelled by the therapist, with nothing decided has a **Decide** button, which books the cover or the new day, or records that the family declined ([sessions during time off](../therapist-time-off/README.md)).
 
 **Above the sessions:**
 - How many sessions need cover, and how many have nobody free.
