@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Check, ChevronDown, ChevronRight, Loader2, Search, SearchX, UserRoundSearch, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +13,7 @@ import {
   type PickSession,
   type SessionCoverQuery,
   type SessionCoverResult,
+  type SlotProblem,
   type SlotGroup,
   type TherapistPick,
   type TherapistPickQuery,
@@ -40,6 +41,9 @@ import { PICKER_HELP } from './help';
 
 /** The session in a form, as far as it's filled in; null until it has a day and a time. */
 export type PickerSlot = TherapistPickQuery;
+
+/** The session is part of a weekly schedule the family hasn't agreed to yet: said before another one is changed for it. */
+const NotAgreed = createContext(false);
 
 /** The days and times to check. A session past midnight is checked up to midnight. */
 export function pickerTimes(starts: readonly (Date | null)[], minutes: number | null): Pick<PickerSlot, 'dates' | 'start' | 'end'> | null {
@@ -99,6 +103,7 @@ export function TherapistPicker({
   canPick,
   watch,
   disabled,
+  notAgreed = false,
   onPick,
   children,
 }: {
@@ -114,6 +119,8 @@ export function TherapistPicker({
   /** Check the therapist in the form too (something about the session changed, or it's new). */
   watch: boolean;
   disabled?: boolean;
+  /** A proposal's session: the family hasn't said yes yet. */
+  notAgreed?: boolean;
   onPick: (staffId: string) => void;
   children: ReactNode;
 }) {
@@ -153,19 +160,21 @@ export function TherapistPicker({
         </p>
       )}
       {open && (
-        <PickerDialog
-          slot={slot}
-          value={value}
-          currentStaffId={currentStaffId ?? null}
-          about={about}
-          canPick={canPick}
-          cover={open.cover}
-          onPick={(id) => {
-            onPick(id);
-            setOpen(null);
-          }}
-          onClose={() => setOpen(null)}
-        />
+        <NotAgreed value={notAgreed}>
+          <PickerDialog
+            slot={slot}
+            value={value}
+            currentStaffId={currentStaffId ?? null}
+            about={about}
+            canPick={canPick}
+            cover={open.cover}
+            onPick={(id) => {
+              onPick(id);
+              setOpen(null);
+            }}
+            onClose={() => setOpen(null)}
+          />
+        </NotAgreed>
       )}
     </div>
   );
@@ -444,6 +453,56 @@ function WhoCould({ s, slot }: { s: PickSession; slot: PickerSlot }) {
 }
 const namesText = (names: string[]) => (names.length > 2 ? `${names[0]}, ${names[1]} or ${names.length - 2} more` : names.join(' or '));
 
+const monthDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const shortDay = (d: string) => monthDay.format(new Date(`${d}T00:00:00`));
+/** "Jan 11", "Jan 11 and Feb 1", "Jan 11 and 2 more days". Said after the weekday. */
+export const daysText = (days: readonly string[]) => (days.length > 2 ? `${shortDay(days[0]!)} and ${days.length - 1} more days` : days.map(shortDay).join(' and '));
+
+/**
+ * Outside the list: a therapist who is free every week except a few single days, what each is, who
+ * could take the session that day, and the button that gives it to them.
+ */
+export function DaysToSort({ name, days, sessions, problems, slot, notAgreed = false }: { name: string; days: readonly string[]; sessions: readonly PickSession[]; problems: readonly SlotProblem[]; slot: PickerSlot; notAgreed?: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const seesStaff = useCan('staff.read');
+  return (
+    <NotAgreed value={notAgreed}>
+      <div className="space-y-1.5 text-xs">
+        <p className="text-sm">
+          <span className="font-medium">{name}</span> is free every {weekdayName(slot.dates[0]!)} except {daysText(days)}.
+        </p>
+        <ul className="space-y-1.5">
+          {sessions.map((s) => (
+            <li key={s.id} className="space-y-1">
+              <p className="text-warning">
+                {sessionText(s, 2)}
+                {seesStaff && s.clientId && <WhoCould s={s} slot={slot} />}
+              </p>
+              {seesStaff && s.clientId && (
+                <>
+                  <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-xs text-primary" aria-expanded={open === s.id} onClick={() => setOpen((o) => (o === s.id ? null : s.id))}>
+                    {open === s.id ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                    Who could take {s.clientName}’s session?
+                  </Button>
+                  {open === s.id && <CoverList s={s} freeing={name} slot={slot} currentStaffId={null} />}
+                </>
+              )}
+            </li>
+          ))}
+          {problems
+            .filter((p) => p.kind !== 'booked')
+            .map((p) => (
+              <li key={p.kind} className="text-warning">
+                {problemText(p, Infinity)}
+                {p.kind === 'time_off' && <span className="text-muted-foreground"> · find cover for the new session then</span>}
+              </li>
+            ))}
+        </ul>
+      </div>
+    </NotAgreed>
+  );
+}
+
 /** What to do about a session in the way of one that will repeat every week. */
 function nextStep(s: PickSession, freeing: string, free: string[]): string {
   if (s.kind === 'recurring' && s.until)
@@ -499,6 +558,7 @@ const coverQuery = (s: PickSession, slot: PickerSlot) => {
 
 function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freeing: string; slot: PickerSlot; currentStaffId: string | null }) {
   const [all, setAll] = useState(false);
+  const notAgreed = useContext(NotAgreed);
   const ignore = ignoreOf(slot);
   const covers = useQuery(coverQuery(s, slot));
   const plans = useCan('schedule.plan');
@@ -566,7 +626,7 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
                             `Give ${s.clientName}’s session (${day(s.date)}, ${time(s)}) to ${c.name}?`,
                             ...(warnings.length ? [`To check: ${warnings.join('. ')}.`] : []),
                             ...(r.notice ? ['This family wants to hear before a session is changed.'] : []),
-                            ...(slot.weekly ? ['The weekly schedule you’re planning isn’t agreed yet. You can also do this once the family says yes.'] : []),
+                            ...(notAgreed ? ['The family hasn’t agreed to this schedule yet. You can also do this once they say yes.'] : []),
                             ...(swap ? [`They also have the session you’re changing, until you give it to ${freeing} and save.`] : []),
                             s.kind === 'draft' ? 'This changes the draft now.' : 'This is saved to Clockify now.',
                           ];
@@ -622,8 +682,12 @@ function useGiveSession(s: PickSession) {
     onSuccess: (_, { name }) => toast.success(`${s.clientName}’s session is ${name}’s now`),
     onError: (e: Error) => toast.error(e.message),
     // Also after an error: what was shown may be out of date.
-    onSettled: () => {
-      for (const key of ['therapist-picker', 'calendar', 'draft-weeks', 'draft-week', 'standing-sessions', 'staff-availability', 'proposal-slot', 'proposal']) void queryClient.invalidateQueries({ queryKey: [key] });
+    onSettled: (_, failed) => {
+      // Once given away it isn't in the way (a booked one has a new id): don't look it up again while it's still on screen.
+      const given = (key: readonly unknown[]) => !failed && key[1] === 'cover' && (key[2] as SessionCoverQuery).id === s.id;
+      void queryClient.invalidateQueries({ queryKey: ['therapist-picker'], predicate: (q) => !given(q.queryKey) });
+      void queryClient.invalidateQueries({ queryKey: ['therapist-picker'], predicate: (q) => given(q.queryKey), refetchType: 'none' });
+      for (const key of ['calendar', 'draft-weeks', 'draft-week', 'standing-sessions', 'staff-availability', 'proposal-slot', 'proposal', 'proposal-accept-check']) void queryClient.invalidateQueries({ queryKey: [key] });
       void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
     },
   });

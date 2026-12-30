@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { WORK_SETTINGS } from './staff.ts';
 import { GOAL_UNITS } from './schedule.ts';
-import { slotProblemSchema } from './slot-finder.ts';
+import { pickSessionSchema, slotProblemSchema, WEEKLY_FITS } from './slot-finder.ts';
 
 /**
  * Schedule Proposals (scheduling plan step 11): a weekly schedule for a new client. 11b: recommend
@@ -37,6 +37,12 @@ export const proposalSessionSchema = z.object({
   location: z.string().nullable(),
   /** What's in the way for this therapist at this slot (the Slot Finder's reasons). */
   problems: z.array(slotProblemSchema),
+  /** Could the therapist take it every week (as in the therapist picker)? Null: no therapist, or something lasting is in the way. */
+  weekly: z.enum(WEEKLY_FITS).nullable(),
+  /** The sessions the therapist has then, in the weeks checked and booked after them. */
+  inTheWay: z.array(pickSessionSchema),
+  /** weekly `sort`: the single days to sort out. */
+  sortDays: z.array(isoDate),
   /** About the client at this slot. */
   outsideAvailability: z.boolean(),
   clientAway: z.boolean(),

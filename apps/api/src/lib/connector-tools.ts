@@ -532,7 +532,7 @@ const pageOf = (make: (id: string) => string) => (ctx: ToolContext, a: { id: str
 const VIEWS = {
   client_profile: { about: 'everything on a client’s profile, with their rates', of: 'client', get: pageOf((x) => `/api/clients/${x}`) },
   client_schedule: { about: 'a client’s weekly goals, supervision hours this month, recurring sessions, availability and time off', of: 'client', get: pageOf((x) => `/api/clients/${x}/agreed-schedule`) },
-  client_proposal: { about: 'a client’s proposed schedule', of: 'client', get: pageOf((x) => `/api/clients/${x}/proposal`) },
+  client_proposal: { about: 'a client’s proposed schedule, with the single days to sort out for its therapists (sortDays, inTheWay)', of: 'client', get: pageOf((x) => `/api/clients/${x}/proposal`) },
   client_warnings: { about: 'a client’s upcoming sessions with something to check', of: 'client', get: (ctx, a) => call(ctx, 'POST', '/api/appointments/warnings/upcoming', { clientId: a.id }) },
   therapist_profile: { about: 'a therapist’s profile', of: 'therapist', get: pageOf((x) => `/api/staff/${x}`) },
   therapist_hours: { about: 'a therapist’s working hours', of: 'therapist', get: pageOf((x) => `/api/staff/${x}/availability`) },
@@ -918,7 +918,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'find_therapists',
     title: 'Find who can take a session',
     description:
-      'Every active therapist for one time, on one or more days, best first: fits = free, almost = one thing in the way, cant = more than one, or ruled out (in problems). Shows the sessions they have then and when two clients could share them (dyadWith). Draft sessions count. For a session that will repeat (a new client’s schedule), set weekly: everyWeek then says free, sort (free every week once the listed single days are sorted out) or busy (has another session every week, marked recurring). Give the client and service when known, or who suits them isn’t checked. Read-only. To see who could take a busy therapist’s own session, use find_cover with that therapist and day.',
+      'Every active therapist for one time, on one or more days, best first: fits = free, almost = one thing in the way, cant = more than one, or ruled out (in problems). Shows the sessions they have then and when two clients could share them (dyadWith). Draft sessions count. For a session that will repeat (a new client’s schedule or a recurring session), set weekly: everyWeek then says free, sort (free every week once the listed single days are sorted out) or busy (has another session every week, marked recurring). Give the client and service when known, or who suits them isn’t checked. Read-only. To see who could take a busy therapist’s own session, use find_cover with that therapist and day.',
     needs: PLAN,
     readOnly: true,
     input: z.object({
@@ -930,6 +930,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       location: place.optional().describe('From list_locations'),
       sessionId: id.optional().describe('The booked session being changed, so it isn’t in its own way'),
       weekly: z.boolean().optional().describe('It will repeat every week: give its first few days in dates'),
+      until: day.optional().describe('With weekly: its last day, when it has one'),
     }),
     run: async (ctx, { sessionId, ...a }) => {
       const r = await call<TherapistPickResult>(ctx, 'POST', '/api/therapist-picker', { ...a, ...(sessionId ? { entryId: sessionId } : {}) });

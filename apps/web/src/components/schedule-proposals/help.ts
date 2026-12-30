@@ -56,7 +56,7 @@ export const PROPOSAL_HELP = {
   },
   recommend: {
     title: 'Recommend schedule',
-    body: 'Builds a week from the client’s weekly goals and the times they can come, checking every slot like the Slot Finder. It keeps to one therapist per service where it can, tries preferred therapists first, and uses the same time on each day.',
+    body: 'Builds a week from the client’s weekly goals and the times they can come, checking every slot like the Slot Finder. It keeps to one therapist per service where it can, tries preferred therapists first, and uses the same time on each day. When nobody is free every week, it takes someone with one single day in the way, such as a one-off session or a day off, and lists it under Days to sort out.',
     note: 'It replaces the sessions shown. Adjust any session afterwards.',
   },
   goals: {
@@ -65,7 +65,12 @@ export const PROPOSAL_HELP = {
   },
   week: {
     title: 'The week',
-    body: 'Days across, hours down. Shaded blocks are the times the client can come; cards are the proposed sessions. A red card has something in the way: click it to see what and change it.',
+    body: 'Days across, hours down. Shaded blocks are the times the client can come; cards are the proposed sessions. A red card has something in the way: click it to see what and change it. A card that says Except and a day is fine every other week: see Days to sort out below.',
+  },
+  sortDays: {
+    title: 'Days to sort out',
+    body: 'Therapists who are free every week except a few single days: a one-off session, a day off, or a week over their hours. For a one-off session you see who could take it. If nobody can, move it, or start this client after that day.',
+    note: 'Give it to them changes that other session right away, for that day only. You can wait until the family says yes: this is shown again when you accept.',
   },
   otherFits: {
     title: 'Other fits',

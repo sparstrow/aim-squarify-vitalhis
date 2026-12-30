@@ -195,6 +195,8 @@ export const therapistPickQuerySchema = z
      * they have every week from the one-offs, and looks for sessions booked after the days asked too.
      */
     weekly: z.boolean().optional(),
+    /** A weekly session's last day, when it has one: what comes after isn't in its way. */
+    until: z.iso.date().nullable().optional(),
     ...pickIgnore,
   })
   .strict()
@@ -235,7 +237,8 @@ const SINGLE_DAY: readonly SlotProblemKind[] = ['booked', 'time_off', 'over_max'
 
 /** `days`: how many were checked. `sessions`: what they have then, weekly ones as `recurring`. */
 export function weeklyFit(problems: readonly Pick<SlotProblem, 'kind' | 'dates'>[], sessions: readonly { kind: string }[], days: number): WeeklyFit | null {
-  const some = (p: Pick<SlotProblem, 'dates'>) => p.dates.length > 0 && p.dates.length < days;
+  // With one week checked, being booked or away then says nothing about the other weeks.
+  const some = (p: Pick<SlotProblem, 'kind' | 'dates'>) => p.dates.length > 0 && (p.dates.length < days || (days === 1 && (p.kind === 'booked' || p.kind === 'time_off')));
   const everyWeek = sessions.some((s) => s.kind === 'recurring') || problems.some((p) => p.kind === 'booked' && !some(p));
   if (!problems.every((p) => p.kind === 'booked' || (SINGLE_DAY.includes(p.kind) && some(p)))) return null;
   if (everyWeek) return 'busy';

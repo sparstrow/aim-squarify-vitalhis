@@ -109,7 +109,7 @@ describe('schedule proposals: recommend and adjust', () => {
       ['PT - Clinic', 0, false, 'No therapist who offers this service is free in the times they can come.'],
       ['Speech - Clinic', 1, true, null],
     ]);
-    expect(await lastAudit('proposal.recommended')).toEqual({ version: 1, sessions: 4, goals: 3, goalsMet: 2 });
+    expect(await lastAudit('proposal.recommended')).toEqual({ version: 1, sessions: 4, goals: 3, goalsMet: 2, toSort: 0 });
   });
 
   it('changes a session and re-checks it', async () => {

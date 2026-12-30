@@ -12,6 +12,7 @@ import {
   type ProposalStatus,
   type ProposalList,
   type ProposalListStatus,
+  type ScheduleProposal,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -45,6 +46,12 @@ type ProposalAction =
   | 'proposal.version_created'
   | 'proposal.withdrawn'
   | 'proposal.accepted';
+
+/** How many other clients a proposal names: whose sessions are in a therapist's way. */
+const othersNamed = (p: ScheduleProposal) => {
+  const n = new Set(p.sessions.flatMap((s) => s.inTheWay.flatMap((x) => x.clientId ?? []))).size;
+  return n ? { clients: n } : {};
+};
 
 export async function scheduleProposalRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
@@ -85,7 +92,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       return { proposal: null, last: r ? { status: r.status, version: r.number, startDate: r.start_date, at: r.updated_at.toISOString() } : null };
     }
     const proposal = await loadProposalView(db, config, client, p);
-    await audit(req, db, 'proposal.viewed', p.id, { version: p.number, sessions: proposal.sessions.length });
+    await audit(req, db, 'proposal.viewed', p.id, { version: p.number, sessions: proposal.sessions.length, ...othersNamed(proposal) });
     return { proposal };
   });
 
@@ -128,6 +135,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
         sessions: sessions.length,
         goals: proposal.goals.length,
         goalsMet: proposal.goals.filter((g) => g.met).length,
+        toSort: proposal.sessions.filter((s) => s.weekly === 'sort').length,
       });
       return { proposal };
     });
@@ -338,7 +346,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
     if (p.version_status !== 'proposed') throw new HttpError(409, 'not_proposed', 'Only a proposed schedule can be accepted. Reload the page.');
     if (startDate < clinicToday(config.timeZone)) throw new HttpError(400, 'start_in_past', 'Pick a start date from today on.');
     const monday = addDaysIso(startDate, 1 - isoWeekday(startDate));
-    return { p, client, view: await loadProposalView(tx, config, client, { ...p, week_of: monday }) };
+    return { p, client, view: await loadProposalView(tx, config, client, { ...p, week_of: monday }, startDate) };
   }
 
   /** Re-runs every check from the start date, so the dialog can show what no longer fits. */
@@ -347,7 +355,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
     const { startDate } = proposalAcceptSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
       const { p, view } = await acceptable(tx, id, startDate, false);
-      await audit(req, tx, 'proposal.viewed', p.id, { version: p.number, sessions: view.sessions.length });
+      await audit(req, tx, 'proposal.viewed', p.id, { version: p.number, sessions: view.sessions.length, ...othersNamed(view) });
       return { proposal: view };
     });
   });

@@ -1702,7 +1702,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
       },
       {
-        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then (Proposal check weeks in Settings), because time off or bookings may have changed. A red line says what no longer fits.',
+        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then (Proposal check weeks in Settings), because time off or bookings may have changed. A red line says what no longer fits. An orange one says which single day to sort out, with who could take the session that day and Give it to them.',
         shot: { src: 'proposal-accept.png', caption: 'Checked again from the start date: everything still fits.' },
       },
       {
@@ -1712,6 +1712,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'A session no longer fits on the start date', shows: 'It’s listed in red with the reason. Accepting asks first; fix the recurring session afterwards, or record changes instead.' },
+      { when: 'A therapist has a one-off session or a day off after the start date', shows: 'It’s listed in orange with the day. Hand the session over there, pick a start date after that day, or accept anyway: the app asks first, because the therapist would be double-booked or away then.' },
       { when: 'The start date is in the past', shows: '“Pick a date from today on”, and Accept is greyed out.' },
       { when: 'A therapist is now on the client’s avoid list', shows: 'Accepting is refused with that reason. Make a new version with someone else.' },
       { when: 'The schedule is accepted', shows: 'The client leaves Needs a schedule and is listed as Accepted. The Proposal tab offers Start a new proposal.' },
@@ -1781,11 +1782,15 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
       },
       {
-        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks (Proposal check weeks in Settings): therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
+        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks (Proposal check weeks in Settings): therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day. Only when nobody is free every week, it takes a therapist with one single day in the way.',
         shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Tuesday at 3 PM.' },
       },
       {
         text: 'Check Goals: a tick means the schedule gives the full weekly amount. A goal it couldn’t meet says why, for example “No therapist who offers this service is free in the times they can come”.',
+      },
+      {
+        text: 'Look at Days to sort out under the week. It lists each therapist who is free every week except a single day, what they have that day and who could take it. Click Who could take …’s session? and then Give it to them to hand it over. Or leave it for now: it stays listed, and is shown again when you accept.',
+        shot: { src: 'proposal-sort-days.png', caption: 'Free every Monday except one, and who could take the session that day.' },
       },
       {
         text: 'Click a session to change it: the day, times, service, therapist or location. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
@@ -1800,7 +1805,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-picker-list.png', caption: 'One therapist only has a one-off session on Jan 11. The other has a client every week.' },
       },
       {
-        text: 'Click What to do about …’s session? to see who could take the session in the way. A one-off can be handed over there with Give it to them. For a weekly one, change its therapist on that client’s profile, under Agreed schedule. Then click Choose on the therapist you want and save the session.',
+        text: 'Click What to do about …’s session? to see who could take the session in the way. A one-off can be handed over there with Give it to them. For a weekly one, change its therapist on that client’s profile, under Recurring sessions. Then click Choose on the therapist you want and save the session.',
         shot: { src: 'proposal-picker-sort.png', caption: 'Nobody else is free for this one-off: move it, or start the new weekly session after it.' },
       },
       {
@@ -1815,6 +1820,8 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist’s last day or time off falls in the weeks checked (4 unless changed)', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
       { when: 'A therapist is free every week except for a one-off session', shows: 'They’re under “Free every week, once these are sorted out”, and the session says who could take it, or that nobody is free to. One-off sessions are found up to 26 weeks ahead, further than the weeks checked for hours and time off.' },
       { when: 'A therapist’s weekly client is already booked for the coming weeks', shows: 'It counts as one session “every week”, not as several one-offs.' },
+      { when: 'Nobody is free every week, and a therapist has one single day in the way', shows: 'Recommend picks them, and lists the day under Days to sort out. With two or more days in the way they aren’t picked: choose them yourself with the button beside the therapist.' },
+      { when: 'Nobody can take the one-off session', shows: '“Nobody is free to take it: move it, or start later.” Once it’s moved or given away, the day goes from the list.' },
       { when: 'You give away a one-off session before the family says yes', shows: 'It’s handed over right away, for that day only. The question reminds you the new schedule isn’t agreed yet: you can also do it once they accept.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
       { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
@@ -1983,8 +1990,8 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'Nobody is free', shows: '“Nobody is free with nothing in the way.” The people below it are the closest, with what would have to change.' },
       { when: 'A therapist has another client then, and both clients are set to Yes for dyads in that service', shows: '“Could be a dyad with …” and they come before the others who are busy. If the parents or a clinician said no, it says so.' },
-      { when: 'The session repeats', shows: 'A new weekly series and a recurring session are checked on their coming days: “Free 3 of 4 days”. Editing one booked session checks that day only. For a change that lasts, look in the Slot Finder.' },
-      { when: 'The session is in a new client’s proposal', shows: 'The list is about every week: who is free for good, who only has single days to sort out, and who has another client every week. See Recommend a schedule for a new client.' },
+      { when: 'The session repeats', shows: 'A new weekly series is checked on its days: “Free 3 of 4 days”. Editing one booked session checks that day only. For a change that lasts, look in the Slot Finder.' },
+      { when: 'It’s a recurring session, or in a new client’s proposal', shows: 'The list is about every week: who is free for good, who only has single days to sort out, and who has another client every week. See Recommend a schedule for a new client.' },
       { when: 'The client or service isn’t picked yet', shows: 'A line saying they aren’t counted. Times, time off and other sessions still are.' },
       { when: 'Someone says Can’t be picked', shows: 'The reason is beside their name, such as the client’s avoid list or being away, or that form’s own list doesn’t offer them.' },
       { when: 'The session in the way repeats every week', shows: 'Who could cover it, but no Give it to them. Change its therapist on the client’s profile, under Recurring sessions.' },

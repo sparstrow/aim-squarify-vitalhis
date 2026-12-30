@@ -404,7 +404,7 @@ export function StandingForm({
   const checkWeeks = useClinicSettings().data?.proposalCheckWeeks ?? 1;
   const weeks = first ? Array.from({ length: checkWeeks }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7 * i, first.getHours(), first.getMinutes())) : [];
   const times = pickerTimes(weeks.filter((d, i) => i === 0 || !endsOn || format(d, 'yyyy-MM-dd') <= endsOn), minutes);
-  const pickerSlot = times && { ...times, clientId, serviceId: serviceId || null, location: location.trim() || null, ...(standing ? { standingId: standing.id } : {}) };
+  const pickerSlot = times && { ...times, clientId, serviceId: serviceId || null, location: location.trim() || null, weekly: true, ...(endsOn ? { until: endsOn } : {}), ...(standing ? { standingId: standing.id } : {}) };
 
   const canTouchMade = useCanTouchMade('update');
   const madePrompt = useMadePrompt(onDone);
@@ -480,7 +480,7 @@ export function StandingForm({
             slot={pickerSlot}
             value={staffId}
             currentStaffId={standing?.staffId}
-            about={['Every week', services.find((x) => x.id === serviceId)?.name]}
+            about={[services.find((x) => x.id === serviceId)?.name]}
             canPick={(id) => staff.some((x) => x.id === id) && !avoid.has(id)}
             watch={!standing || moving}
             onPick={setStaffId}
