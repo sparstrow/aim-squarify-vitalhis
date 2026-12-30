@@ -45,7 +45,7 @@ export const ADMIN_HELP = {
   },
   inClockify: {
     title: 'In Clockify',
-    body: 'Every value staff have used in the Location and Room no. fields over the last year, how many sessions used it, and which place here it links to. “Not linked” means no place here matches it, so those sessions don’t count toward a room.',
+    body: 'Every value staff have used in the Location and Room no. fields over the last year, how many sessions used it, and which place here it links to. “Not linked” means no place here matches it, so those sessions don’t count toward a room: add the room, or fix the value on those sessions in Clockify.',
   },
   clockifyLocationField: {
     title: 'Location field',

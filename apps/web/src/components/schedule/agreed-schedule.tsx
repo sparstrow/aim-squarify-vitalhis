@@ -273,7 +273,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
   );
   const availability = <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const timeOff = <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
-  const note = <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>;
 
   if (part) {
     const card = (node: ReactNode, key: string) => (
@@ -286,10 +285,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
         {form}
         {madePrompt.element}
         {part === 'plan' ? (
-          <>
-            {top}
-            {note}
-          </>
+          top
         ) : part === 'recurring' ? (
           calendar ? standing : card(standing, 'standing')
         ) : (
@@ -311,7 +307,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
         {standing}
         {availability}
         {timeOff}
-        {note}
       </div>
     </div>
   );
@@ -477,7 +472,9 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
           </p>
         )}
         <div className="space-y-2">
-          <Label htmlFor="goal-for">Discipline</Label>
+          <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>
+            <Label htmlFor="goal-for">Discipline</Label>
+          </HelpTarget>
           <Combobox
             id="goal-for"
             value={target}
@@ -486,7 +483,6 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
             searchPlaceholder="Search…"
             onChange={setTarget}
           />
-          <p className="text-xs text-muted-foreground">Sessions at the clinic, at home and online all count towards it. Supervision and assessments don’t.</p>
         </div>
 
         <fieldset className="space-y-2">
@@ -532,7 +528,9 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
         </fieldset>
 
         <div className="space-y-2">
-          <Label htmlFor="goal-length">Session length (optional)</Label>
+          <HelpTarget help={SCHEDULE_HELP.sessionShape}>
+            <Label htmlFor="goal-length">Session length (optional)</Label>
+          </HelpTarget>
           <DurationField
             id="goal-length"
             label="Session length"
@@ -540,12 +538,9 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
             onChange={setLength}
             className="w-48 max-md:w-full"
             aria-invalid={!!lengthBad}
-            aria-describedby="goal-length-note"
+            aria-describedby={lengthBad ? 'goal-length-error' : undefined}
           />
-          {lengthBad && <p className="text-xs text-destructive">{lengthBad}</p>}
-          <p id="goal-length-note" className="text-xs text-muted-foreground">
-            Leave it empty when any length is fine. As agreed, e.g. 6 h as 2 h × 3. Sessions of another length are noted in the week views.
-          </p>
+          {lengthBad && <p id="goal-length-error" className="text-xs text-destructive">{lengthBad}</p>}
         </div>
 
         <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-1 max-md:gap-3">

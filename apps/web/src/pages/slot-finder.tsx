@@ -215,7 +215,7 @@ export function SlotFinderPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Slot Finder" description="Pick a time and a service to see who can take it." help={SLOT_FINDER_HELP.page} />
+      <PageHeader title="Slot Finder" help={SLOT_FINDER_HELP.page} />
       {booking.sheet}
 
       <Card>

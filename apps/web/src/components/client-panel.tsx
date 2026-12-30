@@ -179,7 +179,6 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
           <CareStatusBadge status={c.careStatus} />
         </div>
       )}
-      <p className="text-xs text-muted-foreground">New, active, on hold, or stopped service. Kept in VitalHIS only.</p>
       <StartDateField key={`${c.id}-s-${c.startDate ?? ''}`} c={c} canEdit={canEdit} />
       <LastDayField key={`${c.id}-${c.lastDay ?? ''}`} c={c} canEdit={canEdit} />
     </section>

@@ -892,11 +892,14 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                 <Repeat className="size-4" />
               </span>
               <span className="flex-1">
-                <span className="block text-sm font-medium">Repeats weekly</span>
-                <span className="block text-xs text-muted-foreground">{canRepeat ? 'Makes a recurring session for each day you pick' : 'Needs the “Plan schedules” permission'}</span>
+                <HelpTarget help={APPOINTMENTS_HELP.repeats}>
+                  <span className="text-sm font-medium">Repeats weekly</span>
+                </HelpTarget>
+                {!canRepeat && <span className="block text-xs text-muted-foreground">Needs the “Plan schedules” permission</span>}
               </span>
               <Switch
                 id={`${ids}-repeat`}
+                aria-label="Repeats weekly"
                 checked={form.repeat}
                 disabled={!canRepeat}
                 onCheckedChange={(repeat) => set({ repeat, ...(repeat && !form.weekdays.length ? { weekdays: [fromInputDate(form.date)?.getDay() ?? 1] } : {}) })}
@@ -1074,10 +1077,12 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                 <ReceiptText className="size-4" />
               </span>
               <span className="flex-1">
-                <span className="block text-sm font-medium">Billable</span>
-                <span className="block text-xs text-muted-foreground">{neverBilled ? 'Not billed: the clinic is closed' : 'Counts toward invoices'}</span>
+                <HelpTarget help={APPOINTMENTS_HELP.billable}>
+                  <span className="text-sm font-medium">Billable</span>
+                </HelpTarget>
+                {neverBilled && <span className="block text-xs text-muted-foreground">Not billed: the clinic is closed</span>}
               </span>
-              <Switch id={`${ids}-billable`} checked={form.billable && !neverBilled} onCheckedChange={(billable) => set({ billable })} disabled={locked || neverBilled} />
+              <Switch id={`${ids}-billable`} aria-label="Billable" checked={form.billable && !neverBilled} onCheckedChange={(billable) => set({ billable })} disabled={locked || neverBilled} />
             </label>
           )}
         </fieldset>

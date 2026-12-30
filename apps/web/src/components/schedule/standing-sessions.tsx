@@ -628,10 +628,6 @@ export function StandingForm({
             {NOTICE_TEXT}
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          Kept in VitalHIS only; nothing is booked in Clockify. After saving, it’s checked against the therapist’s hours, location, last day and other recurring
-          sessions.
-        </p>
         {save.isError && (
           <p className="text-sm text-destructive" role="alert">
             {save.error.message}

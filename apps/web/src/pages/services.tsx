@@ -1187,7 +1187,6 @@ export function ServicesPage() {
         help={SERVICES_HELP.services}
         title="Services"
         tabTitle={openService ? openService.name : undefined}
-        description={`Services are the task names in Clockify${seesMoney ? '; prices come from the Clockify project templates' : ''}. Set each service’s discipline and mark which are internal hours here.`}
         actions={
           canEdit &&
           data && (
@@ -1589,7 +1588,7 @@ export function ServicesPage() {
                 </Table>
                 )}
                 <p className="border-t bg-card px-4 py-2 text-xs text-muted-foreground">
-                  {rows.length.toLocaleString()} of {data.services.length.toLocaleString()} services. Rates are per hour, from each “Project Template” project in Clockify; change them there and they update here on the next sync.
+                  {rows.length.toLocaleString()} of {data.services.length.toLocaleString()} services
                 </p>
               </Card>
               {openService && (

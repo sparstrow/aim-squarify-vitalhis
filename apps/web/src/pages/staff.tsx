@@ -902,10 +902,9 @@ export function StaffPage() {
   const heading = (place: 'compact' | 'inToolbar') => (
     <PageHeader
       {...{ [place]: true }}
-      actions={usersLink || undefined}
+      actions={(place === 'compact' && usersLink) || undefined}
       title="Staff"
       help={STAFF_HELP.staffList}
-      description="Staff are found from sessions in Clockify (limited members included). Names follow Clockify; active is set here."
     />
   );
 

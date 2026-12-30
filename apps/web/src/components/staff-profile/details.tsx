@@ -154,7 +154,6 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
             <Input id="details-clinic" type="date" value={clinicStartOn} onChange={(e) => setClinicStartOn(e.target.value)} className="w-48" />
             {clinicStartOn && !clinicInFuture && <p className="text-xs text-muted-foreground">{yearsText(yearsSince(clinicStartOn))} at the clinic</p>}
             {clinicInFuture && <p className="text-xs text-muted-foreground">Starts in the future.</p>}
-            <p className="text-xs text-muted-foreground">Their first day with clients: sessions before it are flagged.</p>
           </div>
 
           <div className="space-y-2">
@@ -162,10 +161,6 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
               <HelpTarget help={STAFF_HELP.lastDay}>Last day</HelpTarget>
             </Label>
             <Input id="details-last-day" type="date" value={lastDay} min={clinicStartOn || undefined} onChange={(e) => setLastDay(e.target.value)} className="w-48" />
-            <p className="text-xs text-muted-foreground">
-              Leave empty if they aren’t leaving. Saving one sets booking to No new clients; the day after it, they’re set to inactive and Not bookable, and their
-              app account is turned off. A date already past does all of that when you save.
-            </p>
             {lastDayNew && toHandOver > 0 && (
               <p role="alert" className="flex items-start gap-1.5 rounded-md border border-warning/50 bg-warning/10 px-2.5 py-2 text-xs">
                 <AlertTriangle className="mt-px size-3.5 shrink-0 text-amber-800 dark:text-warning" aria-hidden="true" />
@@ -219,7 +214,6 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
             <legend className="text-sm leading-none font-medium">
               <HelpTarget help={STAFF_HELP.experienceInput}>Experience</HelpTarget>
             </legend>
-            <p className="text-xs text-muted-foreground">When their career started. Years of experience are worked out from it and go up each year.</p>
             <div role="radiogroup" aria-label="Enter experience as" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
               {(
                 [

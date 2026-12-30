@@ -106,6 +106,11 @@ export const APPOINTMENTS_HELP = {
     body: 'Makes this appointment repeat every week as one of the client’s recurring sessions. You see what will happen and confirm first.',
     note: 'Appointments already booked at the same weekly time join it. The weekly job books the weeks after that.',
   },
+  repeats: {
+    title: 'Repeats weekly',
+    body: 'Makes a recurring session for the client on each day you pick.',
+    note: 'Needs the “Plan schedules” permission.',
+  },
   repeatDays: {
     title: 'Repeats weekly: days',
     body: 'Each day becomes a recurring session for the client, from the date above. The first weeks are listed below and booked now; any one can be left out, for example a holiday.',

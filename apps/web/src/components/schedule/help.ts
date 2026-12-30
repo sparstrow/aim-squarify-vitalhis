@@ -90,7 +90,7 @@ export const SCHEDULE_HELP = {
       { value: 'draft', label: 'Copy of an earlier draft', desc: 'Another draft week’s sessions, on the same days and times.' },
       { value: 'empty', label: 'Empty', desc: 'Nothing to start with.' },
     ],
-    note: 'A session that’s already in Clockify that week (same client, therapist, service and start, e.g. from a weekly series) isn’t drafted again.',
+    note: 'A session that’s already in Clockify that week (same client, therapist, service and start, e.g. from a weekly series) isn’t drafted again. In a copy, one-time sessions are left out, and coverage goes back to the therapist who was covered. While a week is a draft, Make sessions ahead leaves booking it to you, for everyone.',
   },
   onlyDrafts: {
     title: 'Only draft sessions',
@@ -144,7 +144,7 @@ export const SCHEDULE_HELP = {
   },
   sessionShape: {
     title: 'Session shape',
-    body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',
+    body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one. Sessions of another length are noted in the week views.',
   },
   clientAvailability: {
     title: 'Client availability',

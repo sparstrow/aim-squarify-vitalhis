@@ -44,7 +44,6 @@ function useSave<T>(fn: () => Promise<T>, done: string, onDone: (v: T) => void) 
 function FormDialog({
   title,
   help,
-  description,
   submit,
   error,
   pending,
@@ -55,7 +54,6 @@ function FormDialog({
 }: {
   title: string;
   help?: HelpEntry;
-  description: ReactNode;
   submit: string;
   error: string | undefined;
   pending: boolean;
@@ -70,10 +68,9 @@ function FormDialog({
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{help ? <HelpTarget help={help}>{title}</HelpTarget> : title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={handle} className="space-y-4" noValidate>
           {children}
@@ -130,7 +127,7 @@ export function LocationDialog({ location, onClose, onSaved }: { location: Locat
   return (
     <FormDialog
       title={location ? `Edit ${location.name}` : 'Add a location'}
-      description="A clinic site. Sessions are linked to it by Clockify’s Location field."
+      help={ADMIN_HELP.locationsStructure}
       submit={location ? 'Save' : 'Add location'}
       error={save.isError ? save.error.message : undefined}
       pending={save.isPending}
@@ -145,7 +142,7 @@ export function LocationDialog({ location, onClose, onSaved }: { location: Locat
         id="loc-value"
         label="Value in Clockify’s Location field"
         help={ADMIN_HELP.clockifyLocation}
-        hint={renamed ? 'Sessions in Clockify keep the old value until they are edited there.' : 'What staff pick or type in Clockify for this place.'}
+        hint={renamed ? 'Sessions in Clockify keep the old value until they are edited there.' : undefined}
       >
         <Input
           id="loc-value"
@@ -179,7 +176,7 @@ export function UnitDialog({ location, unit, onClose }: { location: Location; un
   return (
     <FormDialog
       title={unit ? `Rename ${unit.name}` : `Add a unit to ${location.name}`}
-      description="A building or suite within the location, such as “Unit 212”. Rooms can sit in a unit or directly under the location."
+      help={ADMIN_HELP.locationsStructure}
       submit={unit ? 'Save' : 'Add unit'}
       error={save.isError ? save.error.message : undefined}
       pending={save.isPending}
@@ -236,7 +233,6 @@ export function RoomDialog({
   return (
     <FormDialog
       title={room ? `Edit ${room.name}` : `Add a room at ${location.name}`}
-      description="Capacity is in sessions at once. A child with their therapist is one session; an assistant or supervisor joining, or a dyad, is still one."
       submit={room ? 'Save' : 'Add room'}
       error={save.isError ? save.error.message : !check.success && name ? check.error.issues[0]?.message : undefined}
       pending={save.isPending}
@@ -264,7 +260,7 @@ export function RoomDialog({
           </Select>
         </Field>
       )}
-      <Field id="room-value" label="Value in Clockify’s Room no. field" help={ADMIN_HELP.clockifyRoom} hint="Unique at this location. Staff type it on the session in Clockify.">
+      <Field id="room-value" label="Value in Clockify’s Room no. field" help={ADMIN_HELP.clockifyRoom}>
         <Input
           id="room-value"
           value={valueTouched ? value : suggested}

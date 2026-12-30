@@ -53,7 +53,7 @@ export function AmountsCheckPage() {
 
   return (
     <>
-      <PageHeader title="Amounts check" help={HELP.page} description="What VitalHIS works out for each session, next to Clockify’s amounts." />
+      <PageHeader title="Amounts check" help={HELP.page} />
       {q.isPending ? (
         <Skeleton className="h-96 w-full" />
       ) : q.isError ? (

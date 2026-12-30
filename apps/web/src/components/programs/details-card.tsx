@@ -73,7 +73,6 @@ export function DetailsCard({
                 />
               </div>
             </LockedHint>
-            <p className="text-xs text-muted-foreground">The shared project the therapists&apos; hours go on.</p>
           </div>
         </div>
 

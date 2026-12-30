@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { TIME_OFF_DECIDED_DAYS, TIME_OFF_LABELS, type MyTimeOff, type TimeOffRequest, type TimeOffRequests, type TimeOffSummary } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Combobox } from '@/components/appointment-panel';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -77,13 +77,6 @@ export function TimeOffPage() {
       <PageHeader
         title="Time off"
         help={STAFF_HELP.timeOffPage}
-        description={
-          both
-            ? 'Review time off and new hours from the team, and ask for your own.'
-            : canApprove
-              ? 'Time off and new hours from therapists, waiting for a decision. Approved ones show on the calendars.'
-              : 'Ask for time off or send new hours. The scheduling team approves them, then they count.'
-        }
       />
       {both ? (
         <>
@@ -143,7 +136,6 @@ function Requests() {
             </Badge>
           )}
         </CardTitle>
-        <CardDescription>Approve to put it on the calendars. The therapist sees the decision on this page.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {query.isError ? (
@@ -261,7 +253,6 @@ function Mine() {
             <Sun className="size-4 text-muted-foreground" aria-hidden="true" />
             <HelpTarget help={STAFF_HELP.myTimeOff}>My time off</HelpTarget>
           </CardTitle>
-          <CardDescription>Requests wait for the scheduling team. You can withdraw one until it’s decided.</CardDescription>
         </div>
         {askButton}
       </CardHeader>

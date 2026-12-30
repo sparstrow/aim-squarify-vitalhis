@@ -34,7 +34,6 @@ export function ProceduresPage() {
       <PageHeader
         title="Scheduling procedures"
         tabTitle={procedure?.title}
-        description="What happened, and what to update on the therapist’s profile, the client’s profile and the schedule."
         help={PROCEDURES_HELP.page}
       />
       {procedure ? (
@@ -149,7 +148,6 @@ function Overview() {
           <h2 id="procedures-warnings" className="text-base font-semibold">
             <HelpTarget help={PROCEDURES_HELP.warnings}>A warning shows on a session</HelpTarget>
           </h2>
-          <p className="text-sm text-muted-foreground">Click the session to read all its warnings. Fix the cause and the warning goes away by itself.</p>
         </div>
         <ul className="divide-y rounded-xl border bg-card px-4 text-sm">
           {PROCEDURE_WARNINGS.map((w) => (
@@ -178,7 +176,6 @@ function Overview() {
           <h2 id="procedures-weekly" className="text-base font-semibold">
             <HelpTarget help={PROCEDURES_HELP.weekly}>Weekly check</HelpTarget>
           </h2>
-          <p className="max-w-3xl text-sm text-muted-foreground">A suggested routine, before the app makes the coming weeks’ sessions from the recurring sessions (if that job is switched on).</p>
         </div>
         <ol className="grid gap-x-8 gap-y-4 @2xl:grid-cols-2 @5xl:grid-cols-5 @5xl:gap-x-6">
           {PROCEDURE_WEEKLY_CHECK.map((c, i) => (

@@ -56,7 +56,7 @@ export function InvoicesPage() {
   if (!allowed) return <NoAccess />;
   return (
     <>
-      <PageHeader title="Invoices" help={HELP.page} description="Turn a week’s sessions into invoices, check them, and send them through Square." />
+      <PageHeader title="Invoices" help={HELP.page} />
       <SectionTabs
         label="Invoices"
         idPrefix="invoices-tab"
@@ -217,16 +217,12 @@ function ProposedCard({ week, kind, list, found, connected }: { week: string; ki
         <CardTitle className="text-base">
           <HelpTarget help={fees ? HELP.lateFees : HELP.toInvoice}>{fees ? 'Late cancellations and no-shows' : 'Ready to invoice'}</HelpTarget>
         </CardTitle>
-        <CardDescription>
-          {fees ? (
-            <>Charged as a fee on a separate invoice, never listed as therapy. Tick the ones to charge.</>
-          ) : (
-            <>
-              {plural(list.length, 'invoice')}, {hoursLabel(list.reduce((n, p) => n + p.hours, 0))}, <Money cents={sum(list)} currency={list[0]!.currency} />.{' '}
-              {toCheck > 0 && <HelpTarget help={HELP.problems}>{toCheck} to check</HelpTarget>}
-            </>
-          )}
-        </CardDescription>
+        {!fees && (
+          <CardDescription>
+            {plural(list.length, 'invoice')}, {hoursLabel(list.reduce((n, p) => n + p.hours, 0))}, <Money cents={sum(list)} currency={list[0]!.currency} />.{' '}
+            {toCheck > 0 && <HelpTarget help={HELP.problems}>{toCheck} to check</HelpTarget>}
+          </CardDescription>
+        )}
         {canPrepare && connected && (
           <CardAction>
             <Button disabled={picked.length === 0 || !!progress} onClick={() => setConfirming(true)}>
@@ -368,7 +364,6 @@ function LeftOffCard({ week }: { week: InvoiceWeek }) {
         <CardTitle className="text-base">
           <HelpTarget help={HELP.leftOff}>Not on an invoice</HelpTarget>
         </CardTitle>
-        <CardDescription>Marked billable, but left out.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         {LEFT_OFF_REASONS.map((reason) => ({ reason, list: week.leftOff.filter((l) => l.reason === reason) }))

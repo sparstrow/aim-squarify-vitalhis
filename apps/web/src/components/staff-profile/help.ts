@@ -13,7 +13,7 @@ export const STAFF_HELP = {
   },
   timeOffPage: {
     title: 'Time off',
-    body: 'Therapists ask for time off here, and the scheduling team approves or declines it. Approved time off shows on the calendars and warns when booking sessions then.',
+    body: 'Therapists ask for time off here, and the scheduling team approves or declines it. Approved time off shows on the calendars and warns when booking sessions then. New weekly hours are sent and approved here too, and count only once approved.',
     note: 'Time off added on a staff profile is approved straight away.',
   },
   teamRequestsTab: {
@@ -101,7 +101,7 @@ export const STAFF_HELP = {
   weekHours: {
     title: 'Weekly hours goal',
     body: 'The least and the most hours a week this person should be booked for, for example 20–30 h. Their booked hours this week are shown against it here and under their name in the Staff week view: a tick inside the range, “under” below it and “over” above it.',
-    note: 'Leave either end empty for no limit. It’s a guide only: booking is never blocked. Changing it needs permission to edit staff.',
+    note: 'Leave either end empty for no limit, or both to remove the goal. It’s a guide only: booking is never blocked. Changing it needs permission to edit staff.',
   },
   booking: {
     title: 'Booking',
@@ -167,7 +167,7 @@ export const STAFF_HELP = {
   services: {
     title: 'Services offered',
     body: 'The client services this person provides, kept by hand. Pickers list only these, and a session for another service, or outside its dates, gets a warning. When a session is booked for one that isn’t here, a notification asks whether to add it or ignore it as a one-off.',
-    note: 'Only people who can edit staff can change it. The number under each one shows how much it’s used.',
+    note: 'Kept in VitalHIS only: Clockify isn’t changed, and sessions never change this list. Only people who can edit staff can change it. The number under each one shows how much it’s used.',
   },
   serviceDates: {
     title: 'First and last day',

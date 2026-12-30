@@ -203,7 +203,6 @@ export function HoursRequestsCard() {
             </Badge>
           )}
         </CardTitle>
-        <CardDescription>Weekly hours therapists sent. They count only once approved, and replace the old hours from their first day.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {query.isError ? (
@@ -292,9 +291,7 @@ export function MyHoursCard() {
             <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
             <HelpTarget help={HOURS_HELP.myHours}>My hours</HelpTarget>
           </CardTitle>
-          <CardDescription>
-            {data ? `New hours need ${data.noticeDays} days’ notice and wait for the scheduling team.` : 'The hours you can work.'}
-          </CardDescription>
+          {data && <CardDescription>New hours need {data.noticeDays} days’ notice.</CardDescription>}
         </div>
         {sendButton}
       </CardHeader>

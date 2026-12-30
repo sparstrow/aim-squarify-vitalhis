@@ -343,7 +343,6 @@ export function ServicesEditorBody({ editor, id, onClients }: { editor: Services
         onReview={(serviceId, action) => review.mutate({ serviceId, action })}
       />
       <ServiceLegend />
-      <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed, and sessions never change this list.</p>
       {editor.dialog}
     </>
   );

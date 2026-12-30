@@ -965,14 +965,14 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
               <ReceiptText className="size-4" />
             </span>
             <span className="flex-1">
-              <span className="block text-sm font-medium">Billable</span>
-              <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
+              <HelpTarget help={APPOINTMENTS_HELP.billable}>
+                <span className="text-sm font-medium">Billable</span>
+              </HelpTarget>
             </span>
-            <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} />
+            <Switch id={`${ids}-billable`} aria-label="Billable" checked={form.billable} onCheckedChange={(billable) => set({ billable })} />
           </label>
         )}
 
-        <p className="text-xs text-muted-foreground">Staff and notes stay as they are in Clockify.</p>
       </div>
 
       <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">

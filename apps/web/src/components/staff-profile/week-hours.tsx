@@ -135,9 +135,11 @@ function WeekHoursDialog({ member, onClose }: { member: StaffMember; onClose: ()
             </div>
             <span className="pb-2 text-sm text-muted-foreground">hours a week</span>
           </div>
-          <p className={issue ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'} role={issue ? 'alert' : undefined}>
-            {issue ?? 'Leave either empty for no limit. Empty both to remove the goal.'}
-          </p>
+          {issue && (
+            <p className="text-xs text-destructive" role="alert">
+              {issue}
+            </p>
+          )}
           {save.isError && (
             <p className="text-sm text-destructive" role="alert">
               {save.error.message}

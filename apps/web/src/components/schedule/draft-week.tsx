@@ -616,13 +616,6 @@ export function DraftBar({
   );
 }
 
-const SOURCE_TEXT: Record<DraftSource, string> = {
-  standing: 'Each client’s weekly recurring sessions in effect that week.',
-  last_week: 'Last week’s client sessions in Clockify, a week later.',
-  draft: 'The sessions of another draft week, on the same days and times.',
-  empty: 'Start with nothing and add sessions by hand.',
-};
-
 function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /** Opened from one person's profile: their sessions only, or everyone's. */ person?: DraftPerson; onClose: () => void }) {
   const queryClient = useQueryClient();
   const ids = useId();
@@ -703,7 +696,6 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
                     {DRAFT_SOURCE_LABELS[s]}
                     {s === 'standing' && <span className="font-normal text-muted-foreground"> (usual)</span>}
                   </span>
-                  <span className="block text-xs text-muted-foreground">{SOURCE_TEXT[s]}</span>
                 </span>
               </label>
             ))}
@@ -733,7 +725,6 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
               )}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Sessions already in Clockify that week (same client, therapist, service and start) aren’t drafted again.{source !== 'standing' && source !== 'empty' && ' One-time sessions are left out, and coverage goes back to the therapist who was covered.'} While a week is a draft, Make sessions ahead leaves booking it to you, for everyone.</p>
           {create.isError && (
             <p className="text-sm text-destructive" role="alert">
               {create.error.message}
@@ -1234,7 +1225,6 @@ export function DraftSessionForm({
           <p className="text-sm text-muted-foreground">Pick a client to see their services.</p>
         )}
 
-        <p className="text-xs text-muted-foreground">Kept in VitalHIS only; nothing is booked in Clockify until the week is published.</p>
         {error && (
           <p className="text-sm text-destructive" role="alert">
             {error.message}

@@ -18,7 +18,7 @@ export function MyNotificationSettingsPage() {
   const settings = useMyNotificationSettings();
   return (
     <>
-      <PageHeader title="My notification settings" help={HELP.page} description="Choose what VitalHIS tells you about, and where." />
+      <PageHeader title="My notification settings" help={HELP.page} />
       {settings.isError ? (
         <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
       ) : !settings.data ? (
@@ -33,7 +33,6 @@ export function MyNotificationSettingsPage() {
               <CardTitle>
                 <HelpTarget help={HELP.device}>Alerts on this device</HelpTarget>
               </CardTitle>
-              <CardDescription>Turn them on once on each phone or computer you want alerts on.</CardDescription>
             </CardHeader>
             <CardContent className="max-w-sm space-y-3">
               <DeviceAlerts />
@@ -58,11 +57,7 @@ function What({ data }: { data: MyNotificationSettingsResponse }) {
         <CardTitle>
           <HelpTarget help={HELP.what}>What you hear about</HelpTarget>
         </CardTitle>
-        <CardDescription>
-          {data.linked
-            ? 'Alerts on your phone never say who, when or where. Open VitalHIS to see.'
-            : 'Your account isn’t linked to a staff member, so there are no sessions, time off or hours of your own to hear about. An owner or admin can link it.'}
-        </CardDescription>
+        {!data.linked && <CardDescription>{'Your account isn’t linked to a staff member, so there are no sessions, time off or hours of your own to hear about. An owner or admin can link it.'}</CardDescription>}
       </CardHeader>
       <CardContent className="space-y-6">
         {groups.map((g) => (
@@ -117,7 +112,6 @@ function Quiet({ quiet }: { quiet: MyNotificationSettingsResponse['quiet'] }) {
         <CardTitle>
           <HelpTarget help={HELP.quiet}>Quiet hours</HelpTarget>
         </CardTitle>
-        <CardDescription>Phone alerts about your sessions, time off and hours wait until quiet hours end. Team chat alerts still come through.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-4">

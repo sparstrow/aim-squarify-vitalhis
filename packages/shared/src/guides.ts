@@ -714,7 +714,7 @@ export const GUIDES: Guide[] = [
     needs: 'billing.edit',
     steps: [
       {
-        text: 'Open Clients and click Add client, at the end of the bar above the list.',
+        text: 'Open Clients and click Add client, beside the page title.',
         shot: { src: 'client-add-button.png', caption: 'Add client on the Clients page.' },
       },
       {
@@ -1769,7 +1769,7 @@ export const GUIDES: Guide[] = [
     steps: [
       {
         text: 'Open Schedule Proposals under Planning in the menu. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
-        shot: { src: 'proposals-list.png', caption: 'One client needs a schedule, one proposal is being drafted.' },
+        shot: { src: 'proposals-list.png', caption: 'Two clients with a weekly goal who still need a schedule.' },
       },
       {
         text: 'When every session has a therapist, click Mark as proposed as you offer the schedule to the family. This version is frozen and can’t be changed any more.',

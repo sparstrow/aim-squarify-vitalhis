@@ -115,7 +115,6 @@ function WorkSettingsDialog({ member, onClose }: { member: StaffMember; onClose:
               </div>
             ))}
           </fieldset>
-          <p className="text-xs text-muted-foreground">Leave all unticked if it doesn’t matter: nothing is checked then.</p>
           {save.isError && (
             <p className="text-sm text-destructive" role="alert">
               {save.error.message}

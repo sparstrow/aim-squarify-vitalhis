@@ -91,11 +91,6 @@ export function ProgramsPage() {
     <div className="mx-auto w-full max-w-5xl space-y-4">
       <PageHeader
         title="Programs & events"
-        description={
-          isOwnOnly
-            ? 'Camps and weekly groups you’re assigned to.'
-            : 'Camps, and groups that repeat every week: days, therapists, clients and Clockify booking.'
-        }
         help={PROGRAMS_HELP.listPage}
         actions={newButton}
       />
