@@ -96,6 +96,21 @@ describe('field changes', () => {
     expect((await query({ ...CSRF, authorization: `Bearer ${key}` })).statusCode).toBe(403);
   });
 
+  it('hides money and billable from someone who can’t see them', async () => {
+    const ADMIN = { email: 'admin@example.test', name: 'Test Admin', role: 'admin' as const, password: 'admin-password-123' };
+    await createUser(t.db, ADMIN, { userId: null, via: 'cli' });
+    await t.db.query(`DELETE FROM role_permissions WHERE role = 'admin' AND permission IN ('billing.read', 'billing.status')`);
+    await t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, start_at, end_at, billable, rate_cents, tags, raw, source_hash)
+       VALUES ('ws', 'e1', 'p1', now(), now() + interval '1 hour', true, 12345, '{"Invoice: Non-Billable",Home}', '{}', 'h')`,
+    );
+    const admin = await signIn(t, ADMIN.email, ADMIN.password);
+    const sessions = async (headers: Record<string, string>) =>
+      Object.fromEntries(((await query(headers, byKey(CLIENT))).json() as ChangeQueryResponse).changes.filter((c) => c.table === 'clockify_time_entries').map((c) => [c.field, c.newValue]));
+    expect(await sessions(owner)).toMatchObject({ rate_cents: '$123.45', billable: 'Yes', tags: 'Invoice: Non-Billable, Home' });
+    expect(await sessions(admin)).toMatchObject({ rate_cents: '(no access)', billable: '(no access)', tags: 'Home' });
+  });
+
   it('audits the read without the searched value', async () => {
     await query(owner, byKey(CLIENT));
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'audit.viewed' AND entity_type = 'record_changes' ORDER BY id DESC LIMIT 1`);

@@ -2507,8 +2507,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'audit-log-filter.png', caption: 'What the audit log filters on.' },
       },
       { text: 'Each filter shows as a chip. Click the chip to change it, or its X to remove it. The tabs and filters stay on top as you scroll.' },
-      { text: 'To see what a value was before, click Field changes. Each row is one field that was added, changed or removed, with its old and new value.' },
-      { text: 'To follow one record, paste its key into Search by record key, or click the key in any row. A client’s or therapist’s key is the last part of their profile’s address, and brings up what belongs to them too.' },
+      {
+        text: 'To see what a value was before, click Field changes. Each row is one field that was added, changed or removed, with its old and new value.',
+        shot: { src: 'audit-log-field-changes.png', caption: 'Each changed field, with what it was and what it became.' },
+      },
+      {
+        text: 'To follow one record, paste its key into Search by record key, or click the key in any row. A client’s or therapist’s key is the last part of their profile’s address, and brings up what belongs to them too.',
+        shot: { src: 'audit-log-record-key.png', caption: 'Every change to one session.' },
+      },
     ],
     situations: [
       { when: 'You want to know who changed something', shows: 'Click Changes, then filter When to the days you have in mind.' },

@@ -114,7 +114,7 @@ export function FieldChanges() {
         return (
           <button
             type="button"
-            className="block max-w-32 truncate text-left font-mono text-xs text-primary underline-offset-2 hover:underline"
+            className="block max-w-28 truncate text-left font-mono text-xs text-primary underline-offset-2 hover:underline"
             title={`${c.recordKey}: show every change to this record`}
             onClick={() => searchKey(c.recordKey)}
           >
@@ -127,7 +127,7 @@ export function FieldChanges() {
         return CHANGE_TYPE_LABELS[c.type];
       default: {
         const value = key === 'old' ? c.oldValue : c.newValue;
-        return value === null ? <span className="text-muted-foreground">—</span> : <span className="block max-w-56 break-words whitespace-pre-wrap">{value}</span>;
+        return value === null ? <span className="text-muted-foreground">—</span> : <span className="block max-w-56 min-w-36 whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</span>;
       }
     }
   };
