@@ -1,11 +1,12 @@
 import type { HoursOutside, HoursPreview } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
+import { stoppedSql } from './client-left.ts';
 import { cancelledSql, loadNameRules } from './clinic-settings.ts';
 
 /**
  * A therapist's client sessions ahead: booked in Clockify, drafts not published yet, and standing
- * ones. Read before a change to their hours or services, to say which it would leave out.
+ * ones (not of a client who has stopped). Read before a change to their hours or services, to say which it would leave out.
  */
 
 interface Who {
@@ -45,7 +46,8 @@ export async function plannedSessions(q: DbClient, config: Config, staffId: stri
     `SELECT s.weekday, left(s.start_time::text, 5) AS start, s.minutes, s.location, to_char(s.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(s.ends_on, 'YYYY-MM-DD') AS "endsOn",
             c.name AS client, sv.name AS service, sv.id AS "serviceId"
        FROM standing_sessions s JOIN clients c ON c.id = s.client_id JOIN services sv ON sv.id = s.service_id
-      WHERE s.staff_id = $1 AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date)`,
+      WHERE s.staff_id = $1 AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date)
+        AND NOT ${stoppedSql('c', 's.service_id', 'greatest($2::date, s.starts_on)')}`,
     [staffId, from],
   );
   return { booked: booked.rows, drafts: drafts.rows, standing: standing.rows };

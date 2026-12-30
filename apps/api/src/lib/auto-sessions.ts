@@ -13,7 +13,7 @@ import { writeAudit, type AuditInput } from '../audit/audit.ts';
 import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
-import { clientLeftSql, clientOnHoldSql } from './client-left.ts';
+import { clientLeftSql, clientOnHoldSql, stoppedSql } from './client-left.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
@@ -141,7 +141,7 @@ export interface FillCounts {
   created: number;
   /** Left out: already in Clockify that week. */
   linked: number;
-  /** Left out: the service is on hold or ended, or the client is away and it's a copy, or Settings leaves those out. */
+  /** Left out: the client stopped service, the service is on hold or ended, or the client is away and it's a copy, or Settings leaves those out. */
   away: number;
   /** Among the ones created: recurring sessions in the client's time off. They're kept to show as cancelled. */
   clientAway: number;
@@ -159,7 +159,8 @@ const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAw
 /**
  * Add the sessions of `source` to a week's draft. A candidate that's already in Clockify that week
  * (same client, therapist, service and start, for example from a weekly series) is left out and counted
- * as linked; one of a service that's on hold or ended is counted as away.
+ * as linked; one of a client who has stopped by then (copies: a recurring one isn't a candidate at all), or of
+ * a service that's on hold or ended, is counted as away.
  * A recurring one on a clinic holiday is added, and saved with the holiday status, not billed, when it's
  * published. A copy is left out and counted as closed.
  * A recurring one in the client's time off is added, and saved as cancelled by them when it's published
@@ -231,8 +232,8 @@ export async function fillWeek(
                  AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
                       AND cand.start_time::interval < t.end_time::interval))
             ) AS client_off,
-            ${serviceOffSql('cand.client_id', 'cand.service_id', 'cand.on_date')} AS held
-       FROM cand WHERE ${only.join(' AND ')}`,
+            (${serviceOffSql('cand.client_id', 'cand.service_id', 'cand.on_date')} OR ${stoppedSql('cl', 'cand.service_id', 'cand.on_date')}) AS held
+       FROM cand JOIN clients cl ON cl.id = cand.client_id WHERE ${only.join(' AND ')}`,
     params,
   );
   const counts: FillCounts = { ...NOTHING };

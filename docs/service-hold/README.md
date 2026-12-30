@@ -40,7 +40,7 @@ States: loading, error and no-access come from the client page; the buttons need
 
 ## Notes
 - **The whole client on hold** is a status, not a paused service: publishing refuses all their drafts ([scheduling-assistant](../scheduling-assistant/README.md)). A draft of one paused service that somebody chose to keep is still published, with its warning.
-- **Drafts:** `lib/auto-sessions.ts` counts a candidate session as `away` (left out) when its service is on hold or the session falls after `ended_on`. The draft message reads "left out: client away or service paused".
+- **Drafts:** `lib/auto-sessions.ts` counts a candidate session as `away` (left out) when its service is on hold or the session falls after `ended_on`, or the client has stopped by then. The draft message reads "left out: client away or stopped, or service paused".
 - **Settings:** the notice hours (default 24) and the two cancellation statuses live in the cancellation policy (`statusBilling.noticeHours`, `clientCancelStatus`, `clientLateStatus`; **Settings → Cancellations → Client cancellations**). Older saved policies get the defaults.
 - **Booking checks:** `POST /api/staff-availability/check` and `check-many` now return `serviceHold` (`service_held` / `service_ended` or null; `check-many` needs `projectId` and `service`). Matches the service by name within the client's workspace, like the rest of the session checks.
 - **Not built:** the client's care status isn't derived from its services ("Partly on hold" is not shown); the reminder lead time is a constant, not a setting.

@@ -331,7 +331,7 @@ export function DraftBar({
         next.linked && `${next.linked} already in Clockify`,
         next.clientAway && `${next.clientAway} during a client’s time off`,
         next.holiday && `${next.holiday} on a day the clinic is closed`,
-        next.away && `${next.away} left out: client away or service paused`,
+        next.away && `${next.away} left out: client away or stopped, or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
       ].filter(Boolean);
       toast.success([next.added ? `${count(next.added, 'recurring session', 'recurring sessions')} added` : 'No recurring sessions to add', ...leftOut].join(' · '));
@@ -639,7 +639,7 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
       const off = next.clientAway ? ` · ${next.clientAway} during a client’s time off` : '';
       const holiday = next.holiday ? ` · ${next.holiday} on a day the clinic is closed` : '';
-      const away = next.away ? ` · ${next.away} left out: client away or service paused` : '';
+      const away = next.away ? ` · ${next.away} left out: client away or stopped, or service paused` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
       const oneOff = next.oneOff ? ` · ${count(next.oneOff, 'left out: only for that day', 'left out: only for that day')}` : '';
       const back = next.givenBack ? ` · ${count(next.givenBack, 'cover given back to its therapist', 'covers given back to their therapists')}` : '';

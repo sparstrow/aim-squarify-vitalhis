@@ -656,7 +656,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             ],
             schedule: [
               'Sessions booked after that day are _not_ removed. Cancel or delete them.',
-              'Leave their recurring sessions as they are: they stay on the profile as a record, and none is drafted or published after the last day.',
+              'Leave their recurring sessions as they are: they stay on the profile as a record, and none is drafted or published after the last day. Their therapist shows as free then.',
               'If they come to a weekly group, open it under **Programs & events** and click **Take out…** beside their name.',
             ],
             app: 'The day after, their status changes to Stopped service. Draft sessions after the last day get a warning and aren’t published. The last day itself is published as usual.',
