@@ -3,10 +3,15 @@
 ## Overview
 The base every feature builds on: people sign in with email and password, get a role, and everything security-relevant is written to an append-only audit log. No clinic features yet.
 
-Screens: **Sign in** (`/login`), **Home** (`/`, empty until modules exist), **Audit log** (Settings → Organization, `/settings/audit-log`; anyone with `audit.read`). The sidebar hides items the role can't use; the API enforces it regardless.
+Screens: **Sign in** (`/login`), **Audit log** (Settings → Organization, `/settings/audit-log`; anyone with `audit.read`). There is no home page: `/` opens the calendar, or the first page the person may open (`startPage`).
 
 ## App shell
-The sidebar can be **pinned** (15rem, labels shown) or **collapsed** to an icon rail (3.5rem) with the button at its top or **Ctrl/⌘+B**. A collapsed rail widens over the page while hovered or focused, without moving the content, and closes shortly after the pointer leaves. The choice is remembered in `localStorage` (`vitalhis.sidebar.pinned`, not sensitive). Below 1024px the sidebar becomes a drawer opened from the top bar.
+One list of pages, groups and access: `packages/shared/src/app-menu.ts`. The menu, the phone's bar and the first page after signing in all come from it, by the person's **permissions** (never the role's name, since roles can be edited). Add a page there and its icon in `components/app-menu.tsx`. The API enforces access regardless.
+
+- **Computers and tablets** (768px and up): a rail (76px) with each name under its icon. Calendar, Chat, Clients and Notes are links; **Sessions, Planning, Team, Billing, Clinic** and **Guides** open a list beside the rail. A group with one page the person may open is shown as that page; an empty one is left out. Rows share the window's height (39 to 52px) so everything fits a 625px window; a shorter one scrolls. Ask VitalHIS and Settings are at the bottom.
+- **Phones:** a bar at the bottom with up to four pages and **More**, which holds the rest, Settings and the account. `phoneBarFor` picks them: Calendar first, Chat last, and between them Clients, then Invoices (who can see invoices but not plan schedules), Time off (who has no client list, such as a therapist), then Appointments, then the rest of the menu in order.
+- **Counts:** new chats on Chat; requests waiting on Team, on Time off in its list, and on More on a phone.
+- Tests: `apps/api/test/app-menu.test.ts` (every role, and access taken away).
 
 ## Data model (`apps/api/migrations/0001_foundation.sql`)
 | Table | Purpose |

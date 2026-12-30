@@ -39,7 +39,7 @@ export function NotFound() {
   useTabTitle('Page not found');
   return (
     <div className="p-6">
-      <EmptyState icon={<SearchX />} title="Page not found" action={<Button asChild variant="outline" size="sm"><Link to="/">Go home</Link></Button>}>
+      <EmptyState icon={<SearchX />} title="Page not found" action={<Button asChild variant="outline" size="sm"><Link to="/">Go to the start</Link></Button>}>
         The link may be old, or the page may have moved.
       </EmptyState>
     </div>

@@ -3,8 +3,8 @@
 ## Overview
 One-to-one chats and groups between staff who sign in to VitalHIS, with replies, `@mentions`, reactions, forwarding, and shared records (appointments, clients, staff).
 
-- **Where:** sidebar item **Team chat** at `/chat` (`?chat=<id>&at=<message number>`; ids only).
-  - **Left:** list of chats with search, a **New chat** button (choose a person, or **New group** with name and people), a bell for phone alerts, and for owners the tabs **My chats** and **All chats** (read only). **VitalHIS AI** is pinned at the top of the list when Ask VitalHIS is on, set up, and the role may use it; it shares its conversation with the sidebar's Ask VitalHIS and isn't stored. It has the same **Share** button as a chat (see [Ask VitalHIS](../ai-chat/README.md)).
+- **Where:** menu item **Chat** at `/chat` (`?chat=<id>&at=<message number>`; ids only).
+  - **Left:** list of chats with search, a **New chat** button (choose a person, or **New group** with name and people), a bell for phone alerts, and for owners the tabs **My chats** and **All chats** (read only). **VitalHIS AI** is pinned at the top of the list when Ask VitalHIS is on, set up, and the role may use it; it shares its conversation with the menu's Ask VitalHIS and isn't stored. It has the same **Share** button as a chat (see [Ask VitalHIS](../ai-chat/README.md)).
   - **Right:** the conversation. On a phone, the conversation fills the screen with a back arrow.
 - **Conversation header:** name, people, search in this chat, and info (people, add people, rename, make admin, remove, mute, leave). Chat info tells staff: *"Messages are kept by the clinic as part of its records."*
 - **Writing a message:** **Share** (a paperclip on a phone: Appointment by date, Client, Staff), an emoji button in the message box on a computer, text with `@mentions`, and Send (`Enter`; `Shift+Enter` for a new line). Before sending a shared record, the message box names anyone in the chat who can't open it.

@@ -42,7 +42,7 @@ function recordExamples(granted: readonly Permission[], r: ChatRecord): string[]
 const ARRIVE = 'animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)';
 const wrote = 'max-w-[85%] rounded-2xl rounded-br-md px-3 py-2 text-sm chat-bubble-mine';
 
-/** The conversation with the AI and its question box, for the sidebar panel and Team chat. */
+/** The conversation with the AI and its question box, for the side panel and Team chat. */
 export function AskConversation({
   onNavigate,
   onOpenAppointment,

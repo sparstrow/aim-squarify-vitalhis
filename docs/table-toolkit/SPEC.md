@@ -60,7 +60,7 @@ Rebuild its toolbar and table with the toolkit, keeping every existing behaviour
 
 ### 6. Keyboard (global) — single registry `apps/web/src/lib/shortcuts.ts`
 Every shortcut must be listed in the registry; the `?` dialog renders from it, grouped by scope, highlighting the current page's scope (copy the prototype's idea). Ignore single-key shortcuts while typing in inputs or while a dialog/sheet/menu is open.
-- Global: `Ctrl/⌘+K` command palette (shadcn `CommandDialog`: go to each page the user can access, toggle theme, open shortcuts, sign out); `?` shortcuts dialog; `Shift+D` toggle light/dark (uses `useTheme` from `apps/web/src/lib/theme.tsx`); `Ctrl/⌘+B` sidebar (exists, list it); `Esc` closes.
+- Global: `Ctrl/⌘+K` command palette (shadcn `CommandDialog`: go to each page the user can access, toggle theme, open shortcuts, sign out); `?` shortcuts dialog; `Shift+D` toggle light/dark (uses `useTheme` from `apps/web/src/lib/theme.tsx`); `Esc` closes.
 - Tables: `/` focus search; `J`/`↓` and `K`/`↑` move a visible focus ring between rows (keep it scrolled into view in the rows scroller); `Enter` open the focused row; `X` toggle selection of the focused row; `Shift+X` select all on page; `Esc` clear selection / focus; `E` edit focused (appointments, with permission); `Delete` delete selected (with permission, existing confirm dialog); `F` open Filter; `Shift+F` open Advanced; `G` Group by; `V` Views; `[` `]` previous/next tab; `Alt+←` / `Alt+→` previous/next page.
 - Add a small keyboard button in the toolbar (the prototype's "⌘?") that opens the shortcuts dialog.
 - Rows: `role` / `aria-selected` / focus styles that are visible in light and dark.

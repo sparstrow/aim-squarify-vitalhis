@@ -34,7 +34,7 @@ Where they live in the code:
 - Profile header: `ProfileHeader` in `pages/client-profile.tsx` and `pages/staff-profile.tsx`, and the spacing in `components/app-shell.tsx`.
 - Calendars: `hourSpan` and the fixed hour height in `components/calendar/time-columns.tsx`; `components/schedule/person-recurring.tsx`, which also never scrolls to the first session or switches to one day on phones.
 - Tables: the default columns in `pages/appointments.tsx` and the phone cards in `components/data-table/row-cards.tsx`.
-- Menu: the flat link list in `components/app-shell.tsx`.
+- Menu: was a flat link list; since 2026-12-29 the grouped menu and phone bar in `components/app-menu.tsx`.
 - Phone tabs: `section-tabs.tsx` only scrolls to the open tab when it changes, not when the tabs finish loading.
 
 ## Findings by page
@@ -104,7 +104,7 @@ Where they live in the code:
 | Serious | Scheduling rules | 4 to 6 screens long with no way to jump to a section | Compact rows and jump links |
 | Serious | Roles and access | 86 rows of checkboxes, and the role names scroll away | Keep the headings and Save in view |
 | Serious | Knowledge center | The list of 82 guides can’t be scrolled by itself, so later ones are out of reach beside a guide | Its own scroll |
-| Serious | Home | The first page after signing in says “Nothing here yet” | Needs your decision; not drawn |
+| Serious | Home | The first page after signing in says “Nothing here yet” | Removed: the app opens on the calendar |
 | Serious | Scheduled jobs | On a phone, the time reads “01:00 A” | Wider time box |
 | Medium | Audit log | IP address is cut off on a laptop | Tighter columns |
 | Medium | Scheduling procedures | 9 screens long on a phone with no search | Search and jump links |
@@ -126,4 +126,4 @@ Where they live in the code:
 
 ## Notes
 - Data model, API, access and audit: no change.
-- The mockups are kept outside the repository. Home was not drawn: what belongs there is still to be decided.
+- The mockups are kept outside the repository. Home was removed on 2026-12-29; the app opens on the calendar.

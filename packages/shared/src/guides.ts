@@ -179,7 +179,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'notes-appointment.png', caption: 'The Notes section at the bottom of the appointment details.' },
       },
       {
-        text: 'Open Notes in the sidebar to see every note you have access to in one list, with search, record type, status and author filters. An appointment’s note also shows its date, time, service and therapist. Click any row to open that record.',
+        text: 'Open Notes in the menu to see every note you have access to in one list, with search, record type, status and author filters. An appointment’s note also shows its date, time, service and therapist. Click any row to open that record.',
         shot: { src: 'notes-page.png', caption: 'The Notes page with filters and a list of notes across records.' },
       },
       {
@@ -581,7 +581,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
       },
       {
-        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
+        text: 'To stop these notifications, open Settings in the menu, choose Configuration, then Notifications. Under Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
         shot: { src: 'last-day-settings.png', caption: 'Settings → Notifications: switches grouped by module.' },
       },
     ],
@@ -743,7 +743,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-last-day-schedule.png', caption: 'A last day of Wednesday: Thursday onwards shows Left.' },
       },
       {
-        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
+        text: 'To stop these notifications, open Settings in the menu, choose Configuration, then Notifications. Under Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
         shot: { src: 'client-last-day-settings.png', caption: 'Settings → Notifications: the client switch.' },
       },
     ],
@@ -836,7 +836,7 @@ export const GUIDES: Guide[] = [
     needs: 'users.manage',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
+        text: 'Open Settings in the menu, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
         shot: { src: 'users-add.png', caption: 'The Add a user form, with what the Therapist role can do.' },
       },
       {
@@ -876,7 +876,7 @@ export const GUIDES: Guide[] = [
     needs: 'users.manage',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Organization, then Users. Click the person’s name, then Password reset link.',
+        text: 'Open Settings in the menu, choose Organization, then Users. Click the person’s name, then Password reset link.',
         shot: { src: 'reset-button.png', caption: 'An account that already has a password.' },
       },
       {
@@ -1047,7 +1047,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those with no date left. Narrow the list with Search, Filter and Group by.',
+        text: 'Open Weekly recurring sessions under Sessions in the menu. Current shows the sessions still running, To check the ones with a warning, Ended those with no date left. Narrow the list with Search, Filter and Group by.',
         shot: { src: 'standing-list.png', caption: 'Every client’s weekly sessions, with how many have a warning.' },
       },
       {
@@ -1342,7 +1342,7 @@ export const GUIDES: Guide[] = [
         text: 'Narrow it down with the search box, the Billable and Non-billable tabs or Filter, for example to one therapist. The totals follow.',
       },
       {
-        text: 'Before you share your screen, click the eye at the top (or press Shift+H). On a phone, open the menu, tap your name and choose Hide amounts.',
+        text: 'Before you share your screen, click the eye at the top (or press Shift+H). On a phone, tap More, then your name, and choose Hide amounts.',
         shot: { src: 'amounts-hidden.png', caption: 'The crossed-out eye means amounts are hidden.' },
       },
       {
@@ -1370,7 +1370,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Every client needs a price group, on the Billing tab of their profile. Services shows how many have none, and can assign them for you.' }],
     steps: [
       {
-        text: 'Open Amounts check in the sidebar. Each line is a week, Monday to Sunday, with the total in Clockify and in VitalHIS. All match means every session has the same amount.',
+        text: 'Open Amounts check under Billing in the menu. Each line is a week, Monday to Sunday, with the total in Clockify and in VitalHIS. All match means every session has the same amount.',
         shot: { src: 'amounts-check-weeks.png', caption: 'The last eight weeks, with the sessions to check.' },
       },
       {
@@ -1409,7 +1409,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Invoices in the sidebar. It starts on last week; the arrows go to another one. The first time, click Link clients, check the Square customer beside each client, pick the missing ones, and Save. You do this once per client.',
+        text: 'Open Invoices under Billing in the menu. It starts on last week; the arrows go to another one. The first time, click Link clients, check the Square customer beside each client, pick the missing ones, and Save. You do this once per client.',
         shot: { src: 'invoices-link.png', caption: 'Customers with the same name are filled in for you to check.' },
       },
       {
@@ -1453,7 +1453,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
-        text: 'Open Calendar in the sidebar. It opens on this week, on the hours you have sessions; Full day shows the rest of the day. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        text: 'Open Calendar in the menu. It opens on this week, on the hours you have sessions; Full day shows the rest of the day. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
         shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week.' },
       },
       {
@@ -1469,7 +1469,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'my-calendar-agenda.png', caption: 'Agenda: the month as a list.' },
       },
       {
-        text: 'For the sessions you have every week, open Weekly recurring sessions in the sidebar. Calendar shows them as a usual week, with no dates; List shows them day by day. You can look but not change them: ask the scheduling team. My calendar shows the same when you change Booked sessions to Recurring sessions.',
+        text: 'For the sessions you have every week, open Weekly recurring sessions under Sessions in the menu. Calendar shows them as a usual week, with no dates; List shows them day by day. You can look but not change them: ask the scheduling team. My calendar shows the same when you change Booked sessions to Recurring sessions.',
         shot: { src: 'my-recurring.png', caption: 'A therapist’s usual week.' },
       },
     ],
@@ -1574,7 +1574,7 @@ export const GUIDES: Guide[] = [
       { when: 'You switch off Last days', shows: 'It asks to confirm: until it runs again, staff and clients past their last day keep their access and status.' },
       { when: 'Clockify isn’t connected on the server', shows: 'Clockify sync says so and can’t be run or scheduled. Make sessions ahead makes drafts only.' },
       { when: 'A run failed', shows: 'Failed beside it, with a short reason code. The next run tries again.' },
-      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu.' },
     ],
   },
   {
@@ -1590,7 +1590,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Programs & events in the sidebar to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
+        text: 'Open Programs & events under Sessions in the menu to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
         shot: { src: 'programs-list.png', caption: 'The Programs & events list: a weekly group and a camp, with booking status.' },
       },
       {
@@ -1730,7 +1730,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
+        text: 'Open Schedule Proposals under Planning in the menu. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
         shot: { src: 'proposals-list.png', caption: 'One client needs a schedule, one proposal is being drafted.' },
       },
       {
@@ -1760,7 +1760,7 @@ export const GUIDES: Guide[] = [
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days in Settings, Configuration, Scheduling rules (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the menu and the Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -1896,7 +1896,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you.',
+        text: 'Open Slot Finder under Planning in the menu. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you.',
         shot: { src: 'slot-finder-from-client-view.png', caption: 'Find a therapist under a client short of their goal (6 of 9 h).' },
       },
       {
@@ -1928,7 +1928,7 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
       { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
       { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
-      { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the sidebar, and the page says you don’t have access.' },
+      { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the menu, and the page says you don’t have access.' },
     ],
   },
   {
@@ -1991,7 +1991,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Sick-day cover in the sidebar and pick the therapist. The day starts as today; change it to plan ahead. The top line says how many sessions need cover, and Also off lists who else is away.',
+        text: 'Open Sick-day cover under Planning in the menu and pick the therapist. The day starts as today; change it to plan ahead. The top line says how many sessions need cover, and Also off lists who else is away.',
         shot: { src: 'cover-pick.png', caption: 'Who’s out, and who else is off that day.' },
       },
       {
@@ -2031,7 +2031,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session was already cancelled', shows: 'It isn’t listed; the top says how many were left out. Its therapist counts as free.' },
       { when: 'Recurring sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Weekly recurring sessions. Book or draft the day to see them here.' },
       { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
-      { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+      { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the menu, and the page says you don’t have access.' },
     ],
   },
   {
@@ -2334,7 +2334,7 @@ export const GUIDES: Guide[] = [
     needs: ['time_off.request', 'time_off.approve'],
     steps: [
       {
-        text: 'Therapist: open Time off in the sidebar (on the My time off tab if you see tabs). In My time off, click Request time off.',
+        text: 'Therapist: open Time off in the menu (on the My time off tab if you see tabs). In My time off, click Request time off.',
         shot: { src: 'my-time-off.png', caption: 'My time off, with the Request time off button.' },
       },
       {
@@ -2346,8 +2346,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'my-time-off-waiting.png', caption: 'A request waiting for approval. The amber badge counts sessions already booked on those days.' },
       },
       {
-        text: 'Scheduling team: the number next to Time off in the sidebar counts everything waiting (time off and new hours).',
-        shot: { src: 'sidebar-count.png', caption: 'The sidebar count on Time off.' },
+        text: 'Scheduling team: the number on Team in the menu counts everything waiting (time off and new hours). Click Team, then Time off. On a phone the number is on More.',
+        shot: { src: 'sidebar-count.png', caption: 'Team in the menu, open, with the number waiting on Time off.' },
       },
       {
         text: 'Open Time off (the Team requests tab opens first if you see tabs). Check each request’s badges (short notice, sessions booked then), then click Approve or Decline.',
@@ -2363,7 +2363,7 @@ export const GUIDES: Guide[] = [
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
       { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. When you approve, a pop-up lists them and marks the ticked ones; nothing is moved or cancelled.' },
       { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 not covered”, and green once none are left.' },
-      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar or on the Team requests tab.' },
+      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the menu or on the Team requests tab.' },
       { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
     ],
@@ -2386,7 +2386,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'owner-ok-form.png', caption: 'Add time off: the day it was asked for, waiting for the owner, with a short-notice warning.' },
       },
       {
-        text: 'The request waits under Waiting for approval, with its badges: short notice, and sessions already booked on those days. It also counts next to Time off in the sidebar.',
+        text: 'The request waits under Waiting for approval, with its badges: short notice, and sessions already booked on those days. It also counts in the number on Team in the menu.',
         shot: { src: 'owner-ok-waiting.png', caption: 'A request waiting for the owner, sent at short notice.' },
       },
       {
@@ -2455,8 +2455,8 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Click Settings at the foot of the sidebar and pick an area: Organization or Configuration.',
-        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the sidebar.' },
+        text: 'Click Settings at the bottom of the menu and pick an area: Organization or Configuration.',
+        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the menu.' },
       },
       {
         text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
@@ -2472,7 +2472,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
       { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
@@ -2508,7 +2508,8 @@ export const GUIDES: Guide[] = [
       { when: 'A time is set and you’ve been signed in for 12 hours', shows: 'The sign-in page opens by itself and says your session ended, even if you were active. Sign in to go back to the page you were on.' },
       { when: 'The internet or the app is down when you open a page', shows: '“Can’t reach the server”. It keeps trying, and the page opens by itself once it’s connected.' },
       { when: 'You sign in again after being signed out', shows: 'Every tab goes back to the page it was on, with fresh information. You only sign in on one of them.' },
-      { when: 'Someone else signs in on that browser', shows: 'All tabs start at Home, not at the pages you had open.' },
+      { when: 'You click Sign out yourself', shows: 'The next time you sign in, that tab opens on the calendar.' },
+      { when: 'Someone else signs in on that browser', shows: 'All tabs start on the calendar, not at the pages you had open.' },
     ],
   },
   {
@@ -2521,7 +2522,7 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Open Settings in the sidebar and choose Configuration. Scheduling rules opens first.',
+        text: 'Open Settings in the menu and choose Configuration. Scheduling rules opens first.',
         shot: { src: 'settings-configuration.png', caption: 'Settings → Configuration → Scheduling rules.' },
       },
       {
@@ -2545,7 +2546,7 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
+        text: 'Open Settings in the menu, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
         shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
       },
       {
@@ -2862,7 +2863,7 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
+        text: 'Open Settings in the menu, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
         shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
       },
       {
@@ -2992,7 +2993,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Time off in the sidebar (on the My time off tab if you see tabs) and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
+        text: 'Open Time off in the menu (on the My time off tab if you see tabs) and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
         shot: { src: 'my-hours.png', caption: 'My hours: your current hours, and the Send new hours button.' },
       },
       {
@@ -3072,7 +3073,7 @@ export const GUIDES: Guide[] = [
     needs: 'everyone',
     steps: [
       {
-        text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click VitalHIS (or a parent name like Calendar or Settings) to go back.',
+        text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click a parent name like Calendar or Settings to go back to it. VitalHIS opens the calendar.',
         shot: { src: 'top-bar.png', caption: 'The bar at the top on a computer: breadcrumb on the left, tools and account on the right.' },
       },
       {
@@ -3088,11 +3089,45 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'On a phone', shows: 'The top bar shows the menu button on the left, and Ask VitalHIS and the notification bell on the right. Your account, with Change name and Sign out, is at the bottom of the menu.' },
+      { when: 'On a phone', shows: 'The top bar shows Ask VitalHIS and the notification bell. The menu is the bar at the bottom. Your account, with Change name and Sign out, is under More.' },
       { when: 'You change your name and have a staff profile', shows: 'Only your account’s name changes. The name on the staff profile and in Clockify stays as it was.' },
       { when: 'You open a client or staff profile', shows: 'Prev and Next buttons appear beside Search pages…. They open the next person on the same tab.' },
       { when: 'In a narrow computer window', shows: 'Search pages… shrinks to a magnifying glass icon and your name hides beside your initials so nothing overflows.' },
       { when: 'You type a client’s or therapist’s name in Search pages…', shows: 'It only finds pages, not clients or staff. Use the search box on Clients or Staff to find a person.' },
+    ],
+  },
+  {
+    id: 'menu',
+    area: 'Getting started',
+    title: 'Find your way around the menu',
+    summary:
+      'VitalHIS opens on the calendar. The menu is on the left on a computer and at the bottom on a phone, and holds only the pages you have access to.',
+    who: 'Everyone',
+    needs: 'everyone',
+    steps: [
+      {
+        text: 'Sign in. The calendar opens. On a computer the menu is on the left: each button has its name under the icon, and the page you’re on is blue.',
+        shot: { src: 'menu-computer.png', caption: 'The menu on a computer, for someone who can open everything.' },
+      },
+      {
+        text: 'Calendar, Chat, Clients and Notes open right away. The others are groups: click one, then pick the page. Sessions has Appointments, Weekly recurring sessions, and Programs & events. Planning has Slot Finder, Sick-day cover and Schedule Proposals. Team has Staff and Time off. Billing has Invoices and Amounts check. Clinic has Services and Locations. Guides has Scheduling procedures and the Knowledge center.',
+        shot: { src: 'menu-group.png', caption: 'Sessions, open beside the menu.' },
+      },
+      {
+        text: 'A blue number means something is waiting: chats with new messages on Chat, and requests to answer on Team (under Time off).',
+      },
+      {
+        text: 'On a phone, the bar at the bottom has the pages your work needs most. Tap More for all the others, Settings and your account.',
+        shot: { src: 'phone-bar.png', caption: 'A therapist’s bar on a phone: Calendar, Time off, Appointments, Chat and More.' },
+      },
+    ],
+    situations: [
+      { when: 'You have only one page of a group', shows: 'That page itself, without the group. A therapist sees Time off, not Team.' },
+      { when: 'A page in a guide isn’t in your menu', shows: 'You don’t have access to it. An owner or admin sets that under Settings → Organization → Roles & access.' },
+      { when: 'Your access changes', shows: 'The menu and the phone’s bar change with it the next time the app loads.' },
+      { when: 'You don’t have the calendar', shows: 'The app opens on the first page in your menu.' },
+      { when: 'You know the page’s name', shows: 'On a computer, press Ctrl+K (⌘+K on a Mac), type it and press Enter.' },
+      { when: 'The window is very short', shows: 'The menu scrolls. Nothing is left out.' },
     ],
   },
   {
@@ -3113,7 +3148,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'my-notifications.png', caption: 'A session taken off the schedule, one moved, three new ones, and time off approved.' },
       },
       {
-        text: 'To choose what you hear about, open the account menu (your name at the top right; on a phone, at the bottom of the menu) and click My notification settings. In VitalHIS is the bell and the Notifications page. On my phone also sends an alert. Each switch saves right away.',
+        text: 'To choose what you hear about, open the account menu (your name at the top right; on a phone, under More) and click My notification settings. In VitalHIS is the bell and the Notifications page. On my phone also sends an alert. Each switch saves right away.',
         shot: { src: 'my-notification-settings.png', caption: 'My notification settings: here, changes to weekly hours don’t alert the phone.' },
       },
       {
@@ -3145,11 +3180,11 @@ export const GUIDES: Guide[] = [
     needs: 'ai_chat.use',
     steps: [
       {
-        text: 'Owners and admins: open Settings in the sidebar, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
+        text: 'Owners and admins: open Settings in the menu, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
         shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch in Settings.' },
       },
       {
-        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). You can also open VitalHIS AI at the top of Team chat; both share the same conversation. Pick an example or type your own question and press Enter.',
+        text: 'Click Ask near the bottom of the menu (on a phone, the question mark at the top). You can also open VitalHIS AI at the top of Team chat; both share the same conversation. Pick an example or type your own question and press Enter.',
         shot: { src: 'ask-open.png', caption: 'The panel, with example questions.' },
       },
       {
@@ -3180,7 +3215,7 @@ export const GUIDES: Guide[] = [
       { when: 'You ask about a week that isn’t booked yet', shows: 'The booked sessions, and the draft week and recurring sessions if you plan schedules.' },
       { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
       { when: 'You’ve asked all your questions for the day', shows: '“You’ve asked all your questions for today.” You can ask again tomorrow.' },
-      { when: 'Ask VitalHIS isn’t in the sidebar', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
+      { when: 'Ask VitalHIS isn’t in the menu', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
     ],
   },
   {
@@ -3193,7 +3228,7 @@ export const GUIDES: Guide[] = [
     needs: 'procedures.read',
     steps: [
       {
-        text: 'Open Scheduling procedures in the sidebar and click what happened. Below the tree are the rules for every situation, what each warning means, and a weekly check.',
+        text: 'Open Scheduling procedures under Guides in the menu and click what happened. Below the tree are the rules for every situation, what each warning means, and a weekly check.',
         shot: { src: 'procedures-tree.png', caption: 'The tree of situations.' },
       },
       {
@@ -3220,7 +3255,7 @@ export const GUIDES: Guide[] = [
     needs: 'chat.use',
     steps: [
       {
-        text: 'Open Team chat in the sidebar. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
+        text: 'Open Chat in the menu. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
         shot: { src: 'chat-list.png', caption: 'The list of chats, with VitalHIS AI pinned at the top.' },
       },
       {
@@ -3289,8 +3324,8 @@ export const GUIDES: Guide[] = [
     needs: 'everyone',
     steps: [
       {
-        text: 'Open VitalHIS in your phone’s browser and sign in as usual. Tap the three lines at the top left for the menu. Your account and Sign out are at the bottom of it.',
-        shot: { src: 'phone-menu.png', caption: 'The menu on a phone.' },
+        text: 'Open VitalHIS in your phone’s browser and sign in as usual. It opens on the calendar. The bar at the bottom has the pages you use most; tap More for the rest, and for your account and Sign out.',
+        shot: { src: 'phone-menu.png', caption: 'More on a phone, with the bar’s other pages.' },
       },
       {
         text: 'The first time you use VitalHIS on a device, it asks if you want alerts: new Team chat messages and, for therapists, changes to your own schedule and time off. Tap Turn on, then Allow when your phone or browser asks. On an iPhone, first add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen) and open it from there.',

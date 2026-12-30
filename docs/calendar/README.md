@@ -1,7 +1,7 @@
 # Calendar
 
 ## Overview
-Three screens of sessions from Clockify, under **Calendar** in the sidebar. Links at the top switch between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
+Three screens of sessions from Clockify, under **Calendar** in the menu. Links at the top switch between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
 
 Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
 
@@ -38,7 +38,7 @@ Every calendar has the same toolbar (`CalendarToolbar`, `components/calendar/cal
 2. What narrows them: the search box, **Filter**, **Advanced**, **Views**, then that screen's own switch (Only staff with sessions).
 3. How it is shown: Day / Week / …, and New session.
 
-It goes by its own width, not the window's (a container query), so an open sidebar or a profile counts: one row where it all fits (the search box gives way first), else two. On a phone it is three rows (dates; search, Filter and **Options**, which folds the rest; the view and New session), and the year is left out of the dates when it is this year.
+It goes by its own width, not the window's (a container query), so a profile counts: one row where it all fits (the search box gives way first), else two. On a phone it is three rows (dates; search, Filter and **Options**, which folds the rest; the view and New session), and the year is left out of the dates when it is this year.
 
 **The grid gets the height.** On the three screens and My calendar there is one line above the toolbar (`CalendarHeader`): the links, Booked or Recurring sessions, **Draft** (Staff and Client view), the totals and the Key. There is no page heading: the top bar names the page. On a profile and on a phone, Booked or Recurring sessions and Draft are in the toolbar, and a profile has the totals under it.
 

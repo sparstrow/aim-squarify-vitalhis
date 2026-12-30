@@ -1,10 +1,9 @@
 # Top bar
 
 ## Overview
-On desktop (`md` and up), a fixed 56px (`h-14`) bar sits above `main`, to the right of the sidebar, with `bg-background` and a bottom border. Phones keep their existing header unchanged (menu button, Ask VitalHIS, notification bell; the drawer keeps its account menu).
+On desktop (`md` and up), a fixed 56px (`h-14`) bar sits above `main`, to the right of the menu, with `bg-background` and a bottom border. Phones have a short header (Ask VitalHIS, notification bell); their menu and account are in the [bar at the bottom](../foundation/README.md#app-shell).
 
-- **Left — breadcrumb:** shows where you are, starting with **VitalHIS** (links home) and ending with the current page (`aria-current="page"`).
-  - Home shows `VitalHIS > Home`.
+- **Left — breadcrumb:** shows where you are, starting with **VitalHIS** (opens the calendar) and ending with the current page (`aria-current="page"`).
   - Sub-pages add a level with parent crumbs as links: `Calendar > Staff view` / `Client view`, `Clients > Client profile`, `Staff > Staff profile`, and `Settings > <page>` (for any settings page).
   - Never shows a client's or staff member's name (PHI stays out of the shell).
 - **Right — controls (in order):**
@@ -15,8 +14,8 @@ On desktop (`md` and up), a fixed 56px (`h-14`) bar sits above `main`, to the ri
   4. **Light/dark toggle** icon button: switches theme.
   5. **Notification bell:** the existing bell, icon variant.
   6. **Account button:** initials, name, role line (role only if `users.manage`, else email), and chevron; opens the existing account menu (change name, [My notification settings](../my-notifications/README.md), theme, hide amounts, sign out) downwards, aligned right.
-- **Narrower desktops (below `lg`):** **Search pages…** shrinks to an icon button and the name/role text beside the initials hides and Prev / Next become arrows (their “3 of 14” count shows from `xl`), so nothing overflows at 768px with the sidebar pinned.
-- **Sidebar foot:** on desktop the bell and account button move out of the sidebar foot into the top bar; **Ask VitalHIS** and **Settings** stay in the sidebar foot.
+- **Narrower desktops (below `lg`):** **Search pages…** shrinks to an icon button and the name/role text beside the initials hides and Prev / Next become arrows (their “3 of 14” count shows from `xl`), so nothing overflows at 768px.
+- **Ask VitalHIS** and **Settings** are at the bottom of the menu, not in this bar.
 
 The component is `apps/web/src/components/top-bar.tsx`.
 

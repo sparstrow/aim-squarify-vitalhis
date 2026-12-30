@@ -50,7 +50,6 @@ function breadcrumbsFor(pathname: string, nav: readonly { to: string; label: str
   const labelOf = (to: string, fallback: string) => nav.find((n) => n.to === to)?.label ?? fallback;
   const root: Crumb = { label: 'VitalHIS', to: '/' };
 
-  if (path === '/') return [root, { label: labelOf('/', 'Home') }];
   if (path === '/calendar/staff') return [root, { label: labelOf('/calendar', 'Calendar'), to: '/calendar' }, { label: 'Staff view' }];
   if (path === '/calendar/clients') return [root, { label: labelOf('/calendar', 'Calendar'), to: '/calendar' }, { label: 'Client view' }];
   if (path === '/clients/profile') return [root, { label: labelOf('/clients', 'Clients'), to: '/clients' }, { label: 'Client profile' }];
@@ -65,22 +64,20 @@ function breadcrumbsFor(pathname: string, nav: readonly { to: string; label: str
 
   const exact = nav.find((n) => n.to === path);
   if (exact) return [root, { label: exact.label }];
-  const prefix = nav.find((n) => n.to !== '/' && path.startsWith(`${n.to}/`));
+  const prefix = nav.find((n) => path.startsWith(`${n.to}/`));
   if (prefix) return [root, { label: prefix.label }];
   return [root];
 }
 
 /**
  * Account menu trigger and dropdown. `variant="topbar"` shows a chevron, hides name/role below lg,
- * and opens downwards aligned right; `variant="sidebar"` keeps the phone drawer footprint.
+ * and opens downwards aligned right; `variant="menu"` is the wide row under More on a phone.
  */
 export function UserMenu({
-  variant = 'sidebar',
-  collapsed = false,
+  variant = 'menu',
   onSignOut,
 }: {
-  variant?: 'sidebar' | 'topbar';
-  collapsed?: boolean;
+  variant?: 'menu' | 'topbar';
   onSignOut: () => void;
 }) {
   const { data } = useSession();
@@ -121,12 +118,7 @@ export function UserMenu({
           ) : (
             <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 overflow-hidden px-1.5 py-1.5" aria-label={`Account: ${user.name}`}>
               <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{initials}</span>
-              <span
-                className={cn(
-                  'min-w-0 text-left transition-opacity duration-(--dur-fast) ease-(--ease-standard)',
-                  collapsed && 'pointer-events-none opacity-0',
-                )}
-              >
+              <span className="min-w-0 text-left">
                 <span className="block truncate text-sm font-medium">{user.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{subline}</span>
               </span>
@@ -284,7 +276,7 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
         >
           {resolved === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
         </Button>
-        <NotificationBell variant="icon" />
+        <NotificationBell />
         <UserMenu variant="topbar" onSignOut={onSignOut} />
       </div>
     </header>

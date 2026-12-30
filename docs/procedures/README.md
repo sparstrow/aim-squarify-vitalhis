@@ -1,7 +1,7 @@
 # Scheduling procedures
 
 ## Overview
-`/procedures` (sidebar, command palette and a button on the Knowledge center, `procedures.read`): what the admin team does in each scheduling situation. **What happened?** is a tree of situations in groups. Each one opens as a small decision tree: a first box, a question, and a branch per answer. Every box says what to update on the **therapist profile**, the **client profile** and the **schedule**, or that nothing changes there, plus what the app does by itself and which situation comes next. Under the tree: the rules for every situation, a table of every warning with the situation that fixes it, and a suggested weekly check.
+`/procedures` (menu, under Guides, command palette and a button on the Knowledge center, `procedures.read`): what the admin team does in each scheduling situation. **What happened?** is a tree of situations in groups. Each one opens as a small decision tree: a first box, a question, and a branch per answer. Every box says what to update on the **therapist profile**, the **client profile** and the **schedule**, or that nothing changes there, plus what the app does by itself and which situation comes next. Under the tree: the rules for every situation, a table of every warning with the situation that fixes it, and a suggested weekly check.
 
 The open situation is in the URL as `?situation=<id>` (an id, never a name), so a link to it can be shared.
 
