@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { FieldChanges } from '@/components/field-changes';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
@@ -41,6 +42,9 @@ const OUTCOME_STYLE: Record<AuditEvent['outcome'], string> = {
   denied: 'border-transparent bg-destructive/10 text-destructive',
 };
 const OUTCOME_LABEL: Record<AuditEvent['outcome'], string> = { success: 'Success', failure: 'Failed', denied: 'Denied' };
+
+type View = 'events' | 'changes';
+const VIEW_TABS: StatusTabItem<View>[] = [{ id: 'events', label: 'Events' }, { id: 'changes', label: 'Field changes' }];
 
 type KindTab = 'all' | AuditKind;
 const KIND_TABS: StatusTabItem<KindTab>[] = [{ id: 'all', label: 'All' }, ...AUDIT_KINDS.map((id) => ({ id, label: AUDIT_KIND_LABELS[id] }))];
@@ -85,6 +89,7 @@ export function AuditLogPage() {
   const allowed = useCanAll(['audit.read', 'settings.access']);
   const phone = usePhone();
   const canExport = useCan('data.export');
+  const [view, setView] = useState<View>('events');
   const [exportOpen, setExportOpen] = useState(false);
   const [filterTree, setFilterTree] = useState<AuditFilterTree>(emptyFilterTree<AuditFilterField>());
   const [kind, setKind] = useState<KindTab>('all');
@@ -112,7 +117,7 @@ export function AuditLogPage() {
 
   const query = useInfiniteQuery({
     queryKey: ['audit-events', search],
-    enabled: allowed,
+    enabled: allowed && view === 'events',
     initialPageParam: { page: 1 } as { page: number; upTo?: string },
     queryFn: ({ pageParam }) => api<AuditQueryResponse>('/audit-events/query', { method: 'POST', body: { ...search, ...pageParam, limit: 50 } }),
     getNextPageParam: (last, pages) => (last.hasMore && last.upTo ? { page: pages.length + 1, upTo: last.upTo } : undefined),
@@ -154,7 +159,7 @@ export function AuditLogPage() {
         help={ADMIN_HELP.auditLog}
         title="Audit log"
         actions={
-          canExport ? (
+          canExport && view === 'events' ? (
             <span className="inline-flex items-center gap-1">
               <Button
                 type="button"
@@ -174,112 +179,124 @@ export function AuditLogPage() {
           ) : undefined
         }
       />
-      {/* Stays in view: the log is long, and the filters are how to find anything in it. */}
-      <div className="sticky top-0 z-20 -mx-3 -my-2 flex flex-wrap items-center gap-2 bg-background px-3 py-2 md:-mx-5 md:px-5">
-        <div className="flex max-w-full min-w-0 items-center gap-1">
-          <StatusTabs label="Kind of event" items={KIND_TABS} value={kind} onChange={setKind} />
-          <HelpTarget help={ADMIN_HELP.auditKind} label="Kind of event">
-            {null}
-          </HelpTarget>
-        </div>
-        <FilterMenu
-          fields={FILTERS}
-          value={filterTree}
-          onChange={setFilterTree}
-          open={filterOpen}
-          onOpenChange={(open) => (open ? openFilter(null) : setFilterOpen(false))}
-          initialField={filterField}
-        />
-        <PhoneSort columns={PHONE_COLUMNS} sort={sort} onSort={setSort} />
-        <FilterChips fields={FILTERS} value={filterTree} onChange={setFilterTree} onOpenField={openFilter} />
+      <div className="flex items-center gap-1">
+        <StatusTabs label="What to show" items={VIEW_TABS} value={view} onChange={setView} />
+        <HelpTarget help={ADMIN_HELP.auditView} label="What to show">
+          {null}
+        </HelpTarget>
       </div>
-      {query.isError ? (
-        <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
-      ) : !query.isPending && events.length === 0 && hasFilter ? (
-        <EmptyState
-          icon={<ScrollText />}
-          title="No events match these filters"
-          action={
-            <Button variant="outline" size="sm" onClick={clearFilters}>
-              <X aria-hidden="true" /> Clear filters
-            </Button>
-          }
-        >
-          Try widening your filters.
-        </EmptyState>
-      ) : !query.isPending && events.length === 0 ? (
-        <EmptyState icon={<ScrollText />} title="No events yet">Events appear here as people use the app.</EmptyState>
+      {view === 'changes' ? (
+        <FieldChanges />
       ) : (
         <>
-        <Card className="gap-0 overflow-hidden py-0">
-          {phone ? (
-            <RowCards
-              label="Audit events"
-              rows={events}
-              loading={query.isPending}
-              columns={PHONE_COLUMNS}
-              titleKey="when"
-              badgeKey="result"
-              wideKeys={['user', 'event', 'record']}
-              renderCell={renderCell}
-              rowId={(e) => e.id}
-              rowLabel={(e) => AUDIT_ACTION_LABELS[e.action] ?? e.action}
-            />
-          ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {COLUMNS.map((c) => (
-                  <TableHead key={c.key} className={c.className} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-                    <SortHeader
-                      label={c.label}
-                      dir={sort?.key === c.key ? sort.dir : null}
-                      onToggle={() => toggleSort(c.key)}
-                      help={c.key === 'result' ? ADMIN_HELP.auditResult : c.key === 'record' ? ADMIN_HELP.auditRecord : undefined}
-                    />
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.isPending
-                ? Array.from({ length: 8 }, (_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 6 }, (__, j) => (
-                        <TableCell key={j} className={j === 4 ? 'hidden lg:table-cell' : j === 5 ? 'hidden md:table-cell' : undefined}>
-                          <Skeleton className="h-4 w-full max-w-32" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                : events.map((e) => (
-                    <TableRow key={e.id}>
-                      <TableCell className="whitespace-nowrap tabular-nums" title={e.occurredAt}>
-                        {dateFmt.format(new Date(e.occurredAt))}
-                      </TableCell>
-                      <TableCell className="max-w-44 truncate" title={e.actorEmail ?? undefined}>{e.actorEmail ?? <span className="text-muted-foreground">{e.metadata.via === 'cli' ? 'Command line' : 'Unknown'}</span>}</TableCell>
-                      <TableCell className="min-w-44 whitespace-normal">{AUDIT_ACTION_LABELS[e.action] ?? e.action}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={OUTCOME_STYLE[e.outcome]}>{OUTCOME_LABEL[e.outcome]}</Badge>
-                      </TableCell>
-                      <TableCell className="hidden max-w-40 truncate font-mono text-xs text-muted-foreground lg:table-cell">
-                        {e.entityType ? `${e.entityType}${e.entityId ? `:${e.entityId}` : ''}` : '—'}
-                      </TableCell>
-                      <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">{e.ipAddress ?? '—'}</TableCell>
-                    </TableRow>
-                  ))}
-            </TableBody>
-          </Table>
-          )}
-          {query.hasNextPage && (
-            <div className="flex justify-center border-t p-3">
-              <Button variant="outline" size="sm" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
-                {query.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {sort ? 'Load more events' : 'Load older events'}
-              </Button>
+          {/* Stays in view: the log is long, and the filters are how to find anything in it. */}
+          <div className="sticky top-0 z-20 -mx-3 -my-2 flex flex-wrap items-center gap-2 bg-background px-3 py-2 md:-mx-5 md:px-5">
+            <div className="flex max-w-full min-w-0 items-center gap-1">
+              <StatusTabs label="Kind of event" items={KIND_TABS} value={kind} onChange={setKind} />
+              <HelpTarget help={ADMIN_HELP.auditKind} label="Kind of event">
+                {null}
+              </HelpTarget>
             </div>
+            <FilterMenu
+              fields={FILTERS}
+              value={filterTree}
+              onChange={setFilterTree}
+              open={filterOpen}
+              onOpenChange={(open) => (open ? openFilter(null) : setFilterOpen(false))}
+              initialField={filterField}
+            />
+            <PhoneSort columns={PHONE_COLUMNS} sort={sort} onSort={setSort} />
+            <FilterChips fields={FILTERS} value={filterTree} onChange={setFilterTree} onOpenField={openFilter} />
+          </div>
+          {query.isError ? (
+            <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+          ) : !query.isPending && events.length === 0 && hasFilter ? (
+            <EmptyState
+              icon={<ScrollText />}
+              title="No events match these filters"
+              action={
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  <X aria-hidden="true" /> Clear filters
+                </Button>
+              }
+            >
+              Try widening your filters.
+            </EmptyState>
+          ) : !query.isPending && events.length === 0 ? (
+            <EmptyState icon={<ScrollText />} title="No events yet">Events appear here as people use the app.</EmptyState>
+          ) : (
+            <>
+            <Card className="gap-0 overflow-hidden py-0">
+              {phone ? (
+                <RowCards
+                  label="Audit events"
+                  rows={events}
+                  loading={query.isPending}
+                  columns={PHONE_COLUMNS}
+                  titleKey="when"
+                  badgeKey="result"
+                  wideKeys={['user', 'event', 'record']}
+                  renderCell={renderCell}
+                  rowId={(e) => e.id}
+                  rowLabel={(e) => AUDIT_ACTION_LABELS[e.action] ?? e.action}
+                />
+              ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {COLUMNS.map((c) => (
+                      <TableHead key={c.key} className={c.className} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <SortHeader
+                          label={c.label}
+                          dir={sort?.key === c.key ? sort.dir : null}
+                          onToggle={() => toggleSort(c.key)}
+                          help={c.key === 'result' ? ADMIN_HELP.auditResult : c.key === 'record' ? ADMIN_HELP.auditRecord : undefined}
+                        />
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {query.isPending
+                    ? Array.from({ length: 8 }, (_, i) => (
+                        <TableRow key={i}>
+                          {Array.from({ length: 6 }, (__, j) => (
+                            <TableCell key={j} className={j === 4 ? 'hidden lg:table-cell' : j === 5 ? 'hidden md:table-cell' : undefined}>
+                              <Skeleton className="h-4 w-full max-w-32" />
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      ))
+                    : events.map((e) => (
+                        <TableRow key={e.id}>
+                          <TableCell className="whitespace-nowrap tabular-nums" title={e.occurredAt}>
+                            {dateFmt.format(new Date(e.occurredAt))}
+                          </TableCell>
+                          <TableCell className="max-w-44 truncate" title={e.actorEmail ?? undefined}>{e.actorEmail ?? <span className="text-muted-foreground">{e.metadata.via === 'cli' ? 'Command line' : 'Unknown'}</span>}</TableCell>
+                          <TableCell className="min-w-44 whitespace-normal">{AUDIT_ACTION_LABELS[e.action] ?? e.action}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={OUTCOME_STYLE[e.outcome]}>{OUTCOME_LABEL[e.outcome]}</Badge>
+                          </TableCell>
+                          <TableCell className="hidden max-w-40 truncate font-mono text-xs text-muted-foreground lg:table-cell">
+                            {e.entityType ? `${e.entityType}${e.entityId ? `:${e.entityId}` : ''}` : '—'}
+                          </TableCell>
+                          <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">{e.ipAddress ?? '—'}</TableCell>
+                        </TableRow>
+                      ))}
+                </TableBody>
+              </Table>
+              )}
+              {query.hasNextPage && (
+                <div className="flex justify-center border-t p-3">
+                  <Button variant="outline" size="sm" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+                    {query.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden="true" />}
+                    {sort ? 'Load more events' : 'Load older events'}
+                  </Button>
+                </div>
+              )}
+            </Card>
+            </>
           )}
-        </Card>
         </>
       )}
       {canExport && (

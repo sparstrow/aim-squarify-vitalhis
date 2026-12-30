@@ -103,8 +103,21 @@ export const ADMIN_HELP = {
   // ─── Audit log ───
   auditLog: {
     title: 'Audit log',
-    body: 'A record of every sign-in and every time protected records are viewed or changed: who, what, when and from where. Entries hold ids and counts only, never names or notes.',
+    body: 'A record of every sign-in and every time protected records are viewed or changed: who, what, when and from where. Events hold ids and counts only, never names or notes; Field changes also shows the values.',
     note: 'Entries can’t be edited or deleted. Only people with audit access see this page.',
+  },
+  auditView: {
+    title: 'Events or field changes',
+    body: 'Events: who did what, and when. Field changes: one row for each field that was added, changed or removed, with the value before and after.',
+  },
+  changeKey: {
+    title: 'Record key',
+    body: 'The record’s own id. Search for it, or click it in the table, to see every change to that record together. A client’s or therapist’s id (the last part of their profile’s address) also brings up what belongs to them.',
+  },
+  changeValues: {
+    title: 'Old and new value',
+    body: 'What the field held before and after. Notes, descriptions and passwords are never kept: they read “(not kept)”.',
+    note: 'Changes made before this was recorded have no values.',
   },
   auditKind: {
     title: 'Kind of event',

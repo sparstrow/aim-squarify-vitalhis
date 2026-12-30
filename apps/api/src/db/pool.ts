@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { Config } from '../config.ts';
+import { markActor } from '../lib/change-actor.ts';
 
 // Return BIGINT (int8) as string so audit ids never lose precision.
 pg.types.setTypeParser(pg.types.builtins.INT8, (v) => v);
@@ -26,6 +27,7 @@ export async function withTransaction<T>(db: Db, fn: (client: pg.PoolClient) => 
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    await markActor(client);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
