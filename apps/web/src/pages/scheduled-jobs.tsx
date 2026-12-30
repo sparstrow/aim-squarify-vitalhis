@@ -17,7 +17,7 @@ import {
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
+import { SettingsBody } from '@/components/settings/parts';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
@@ -96,24 +97,24 @@ export function ScheduledJobsPage() {
   const jobs = useJobs();
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Scheduled jobs" description="What the app does by itself, and when." help={JOBS_HELP.page} />
+    <SettingsBody>
+      <PageHeader compact title="Scheduled jobs" help={JOBS_HELP.page} />
       {jobs.isError ? (
         <ErrorState message={jobs.error.message} onRetry={() => void jobs.refetch()} />
       ) : !jobs.data ? (
-        <div className="max-w-3xl space-y-4">
+        <div className="grid items-start gap-3 @4xl/settings:grid-cols-2">
           <Skeleton className="h-40 w-full" />
           <Skeleton className="h-40 w-full" />
           <Skeleton className="h-40 w-full" />
         </div>
       ) : (
-        <div className="max-w-3xl space-y-4">
+        <div className="grid items-start gap-3 @4xl/settings:grid-cols-2">
           {jobs.data.jobs.map((j) => (
             <JobCard key={j.id} job={j} />
           ))}
         </div>
       )}
-    </div>
+    </SettingsBody>
   );
 }
 
@@ -151,14 +152,13 @@ function JobCard({ job }: { job: JobStatus }) {
   const last = job.lastRun;
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-start justify-between gap-4">
+    <Card className="gap-3 rounded-lg py-4 shadow-none">
+      <CardHeader className="px-4">
+        <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <CardTitle>
               <HelpTarget help={JOB_HELP[job.id]}>{def.name}</HelpTarget>
             </CardTitle>
-            <CardDescription>{def.description}</CardDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <HelpTarget help={JOBS_HELP.enabled}>
@@ -168,7 +168,7 @@ function JobCard({ job }: { job: JobStatus }) {
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3 px-4">
         {!job.available && <p className="text-sm text-muted-foreground">Clockify isn’t connected on this server, so this job can’t run.</p>}
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
@@ -189,7 +189,7 @@ function JobCard({ job }: { job: JobStatus }) {
             <HelpTarget help={JOBS_HELP.runNow} label="Run now">{''}</HelpTarget>
           </div>
         </div>
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           <dt className="text-muted-foreground">Runs</dt>
           <dd>{job.enabled ? describeSchedule(job.schedule) : 'Off'}</dd>
           <dt className="text-muted-foreground">Next run</dt>
@@ -277,7 +277,7 @@ function ScheduleControl({ schedule, onChange, disabled }: { schedule: Schedule;
     );
   }
   const time = (
-    <TimeField stepMinutes={1} value={schedule.time} disabled={disabled} className="w-32" aria-label="Time"
+    <TimeField stepMinutes={1} value={schedule.time} disabled={disabled} className="w-32 max-md:w-36" aria-label="Time"
       onChange={(t) => t && onChange({ ...schedule, time: t })} />
   );
   if (schedule.kind === 'daily') return <div className="flex flex-wrap items-center gap-2"><span className="text-sm">Every day at</span>{time}</div>;

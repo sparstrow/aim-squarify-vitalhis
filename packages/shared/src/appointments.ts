@@ -7,6 +7,7 @@ import { SESSION_STATUS_KINDS } from './name-rules.ts';
 import { sessionTypeChange, sessionTypeFields } from './session-type.ts';
 import { timeOffFields } from './time-off-sessions.ts';
 import { draftWarningSchema } from './schedule.ts';
+import { cancellationResultSchema, type CancellationResult } from './status-billing.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
@@ -277,6 +278,8 @@ export const appointmentUpdateSchema = z
     room: optionalText,
     /** One of the edit options' statuses, as listed there. Left out to keep it as it is. */
     status: z.string().trim().min(1).max(100).optional(),
+    /** With a late cancellation status, while the cancellation policy is on: false charges the fee and keeps the client's free one. Left out: the free one is used when there is one. */
+    useFree: z.boolean().optional(),
     /**
      * A new therapist (our staff id). Clockify can't move an entry to another user, so the session is
      * created for them and the old one deleted. Needs appointments.create and appointments.delete too.
@@ -290,6 +293,9 @@ export const appointmentUpdateSchema = z
     path: ['end'],
   });
 export type AppointmentUpdate = z.input<typeof appointmentUpdateSchema>;
+
+/** What saving a session answers with besides the session: what the cancellation policy did, for the pop-up. */
+export type AppointmentSaved = AppointmentDetail & { cancellations?: CancellationResult[] };
 
 // ─── Bulk edit: the same change applied to many sessions ───
 
@@ -307,10 +313,12 @@ export const appointmentBulkChangesSchema = z
     location: optionalText.optional(),
     room: optionalText.optional(),
     status: z.string().trim().min(1).max(100).optional(),
+    /** As on a single session: false charges the fee and keeps each client's free one. */
+    useFree: z.boolean().optional(),
     ...sessionTypeChange,
     tags: z.object({ mode: z.enum(TAG_MODES), tagIds: z.array(clockifyId).max(50) }).optional(),
   })
-  .refine((c) => Object.values(c).some((v) => v !== undefined), { message: 'pick at least one field to change' })
+  .refine((c) => Object.entries(c).some(([k, v]) => k !== 'useFree' && v !== undefined), { message: 'pick at least one field to change' })
   .refine((c) => !c.tags || c.tags.mode === 'replace' || c.tags.tagIds.length > 0, { message: 'pick tags', path: ['tags'] });
 export type AppointmentBulkChanges = z.input<typeof appointmentBulkChangesSchema>;
 
@@ -334,6 +342,8 @@ export const appointmentBulkResultSchema = z.object({
   updated: z.number().int(),
   unchanged: z.number().int(),
   failed: z.number().int(),
+  /** Late and free cancellations among them: what the cancellation policy did with each. */
+  cancellations: z.array(cancellationResultSchema).optional(),
 });
 export type AppointmentBulkResult = z.infer<typeof appointmentBulkResultSchema>;
 

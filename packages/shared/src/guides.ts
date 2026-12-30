@@ -16,7 +16,11 @@ export const GUIDES: Guide[] = [
     needs: 'clients.read',
     steps: [
       {
-        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The top row has their status (click it to change it), age, next and last session, and their first contact, with buttons to call or email them. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab.',
+        text: 'Open Clients. On a computer it’s a list, with each client’s status, missing information, services and next and last session. The bar above has the tabs, search, Filter, Advanced, Group by, Display (columns and row height), Views and Export. Cards, on the same bar, shows a card for each client instead; on a phone you start with the cards.',
+        shot: { src: 'clients-list.png', caption: 'The client list, with all its tools above.' },
+      },
+      {
+        text: 'In the list, double-click a row to open the client’s profile, or click it and choose View profile. With Cards, tap the card. The top row has their status (click it to change it), age, next and last session, and their first contact, with buttons to call or email them. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab.',
         shot: { src: 'profile-header.png', caption: 'The top row, and the tabs.' },
       },
       {
@@ -73,7 +77,7 @@ export const GUIDES: Guide[] = [
     needs: 'clients.read',
     steps: [
       {
-        text: 'Open Clients and switch to List. Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
+        text: 'Open Clients (choose List if you see cards). Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
         shot: { src: 'missing-column.png', caption: 'The Missing info column.' },
       },
       {
@@ -517,7 +521,7 @@ export const GUIDES: Guide[] = [
     needs: 'staff.read',
     steps: [
       {
-        text: 'Open Staff and switch to List. Missing info shows how many things are missing for each person, and which. Point at it to see them all. Click the column title to put the people with the most missing first. In Cards, each card says how many are missing.',
+        text: 'Open Staff (choose List if you see cards). Missing info shows how many things are missing for each person, and which. Point at it to see them all. Click the column title to put the people with the most missing first. In Cards, each card says how many are missing.',
         shot: { src: 'staff-missing-column.png', caption: 'The Missing info column.' },
       },
       {
@@ -689,7 +693,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You’re on Staff or Clients', shows: 'Cards is the default view; switch to List in the toolbar to see the full table with sortable column headers, column picking and bulk edit.' },
+      { when: 'You’re on Staff or Clients', shows: 'A list on a computer, with sortable column headers, column picking (Display) and bulk edit; cards on a phone. Cards and List on the bar switch between them, and your choice is remembered on that device.' },
       { when: 'A column’s name has an ⓘ', shows: 'Click the name to sort. The ⓘ beside it appears when you point at the header and explains the column.' },
       { when: 'Nothing matches', shows: 'The table says so, with a button to clear the filters.' },
       { when: 'You can’t find a client on Clients', shows: 'Look at the tab. Active shows only clients set to Active; New, On hold and Stopped service have their own tabs, and All has everyone.' },
@@ -817,7 +821,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and anyone who can edit staff',
     needs: 'staff.edit',
     steps: [
-      { text: 'On Staff (Cards is the default view; switch to List in the toolbar for the table), click the staff member’s card to open their profile (or double-click their row in List view), then click Edit details.' },
+      { text: 'On Staff, double-click the person’s row to open their profile (or tap their card, if you see cards), then click Edit details.' },
       { text: 'Type their full name in Full name and click Save. The Clockify name stays as it is: it can only be changed in Clockify.' },
     ],
     situations: [
@@ -1427,7 +1431,7 @@ export const GUIDES: Guide[] = [
       },
       { text: 'Later, click Update from Square to see what was paid. Drafts and unpaid shows every week’s open invoices, with the overdue ones marked.' },
       {
-        text: 'Owners and admins: titles, due days, rounding, and what each service is called on an invoice are in Settings → Invoices. Put the supervisor’s name and registration number in each group’s Text on the invoice.',
+        text: 'Owners and admins: titles, due days, rounding, and what each service is called on an invoice are in Settings → Invoices. Put the supervisor’s name and registration number in each group’s Text on the invoice. Nothing changes until you click Save changes at the top.',
         shot: { src: 'invoices-settings.png', caption: 'Each group is one invoice, with its services and their names.' },
       },
     ],
@@ -2187,7 +2191,7 @@ export const GUIDES: Guide[] = [
     needs: ['schedule.plan', 'settings.access'],
     steps: [
       {
-        text: 'Open Settings, Scheduling rules and find No male therapists for female clients. It’s on from the start. Under the switch you see how many sessions ahead break the rule, and how many people have no gender set. Click Show them to open that list.',
+        text: 'Open Settings, Scheduling rules and find No male therapists for female clients. It’s on from the start. Under its name you see how many sessions ahead break the rule, and how many people have no gender set. Click Show them to open that list.',
         shot: { src: 'gender-rule-setting.png', caption: 'The switch, the sessions to fix and the people still to fill in.' },
       },
       {
@@ -2488,15 +2492,25 @@ export const GUIDES: Guide[] = [
     steps: [
       {
         text: 'Click Settings at the bottom of the menu and pick an area: Organization or Configuration.',
-        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the menu.' },
+        shot: { src: 'settings-menu.png', caption: 'Settings, open beside the menu.' },
       },
       {
-        text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
+        text: 'The settings menu opens beside the page, with the two areas on top and the open area’s pages in groups. Click a page to open it; the one you’re on is highlighted.',
         shot: { src: 'idle-sign-out-setting.png', caption: 'Organization: People & access, and Security & data.' },
       },
       {
-        text: 'To switch area, click the area name (Organization or Configuration) at the top of the settings menu.',
-        shot: { src: 'settings-configuration.png', caption: 'Configuration: Scheduling, Communications and Integrations.' },
+        text: 'To switch area, click Organization or Configuration at the top of the settings menu.',
+        shot: { src: 'settings-configuration.png', caption: 'Configuration: Scheduling rules, with its settings two to a row.' },
+      },
+      {
+        text: 'Long pages have a Jump to bar that stays at the top: click a section to go straight to it. The one you’re reading is blue. On Roles & access it’s a list to pick from, and Discard and Save changes stay beside it.',
+      },
+      {
+        text: 'Not sure what a setting does? Point at the ⓘ beside its name (tap it on a phone). It says what it does and what you can put in.',
+      },
+      {
+        text: 'On Cancellations, Invoices and Clockify names, nothing changes while you type. As soon as something is different, Cancel and Save changes show at the top: Save changes keeps everything you edited on the page, Cancel puts it all back.',
+        shot: { src: 'settings-save.png', caption: 'Something was edited: it isn’t saved until you click Save changes.' },
       },
       {
         text: 'Not sure where something is? Type in Search settings: it finds pages in both areas, and says which area and group each is in. Press Esc to clear it.',
@@ -2506,7 +2520,9 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
-      { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
+      { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area. Settings are one below the other, and the Jump to bar slides sideways.' },
+      { when: 'You leave a page with changes you haven’t saved', shows: 'It asks whether to discard them. Cancel keeps you on the page.' },
+      { when: 'Something you typed can’t be saved', shows: 'Its box is red, and Save changes can’t be clicked until it’s fixed.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
     ],
   },
@@ -2558,7 +2574,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'settings-configuration.png', caption: 'Settings → Configuration → Scheduling rules.' },
       },
       {
-        text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Click outside the box or press Enter: “Settings saved” confirms it.',
+        text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Cancel and Save appear beside the box: click Save (or press Enter), and “Settings saved” confirms it.',
         shot: { src: 'settings-notice.png', caption: 'Notice days, set to 14.' },
       },
     ],
@@ -2847,11 +2863,19 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cancellation-fees.png', caption: 'Free monthly allowance and the fee service mapping.' },
       },
       {
-        text: 'Switch the cancellation policy on.',
+        text: 'Switch the cancellation policy on, then click Save changes at the top. Nothing you changed on the page applies before that.',
       },
       {
         text: 'Open a session (or bulk-edit sessions), pick a status, and read the line under the status picker before you save—it tells you whether the session will be free, billed with a fee service, not billed, or restored.',
-        shot: { src: 'cancellation-preview.png', caption: 'The preview line under Status before saving.' },
+        shot: { src: 'cancellation-preview.png', caption: 'The preview line and the tick box under Status before saving.' },
+      },
+      {
+        text: 'For a late cancellation or no-show, check the box Use the free emergency cancellation. It is ticked by itself when the client still has one that month. Untick it to charge the fee and keep the free one for later in the month.',
+        shot: { src: 'cancellation-unticked.png', caption: 'Unticked: the fee applies and the client keeps the free one.' },
+      },
+      {
+        text: 'Save, and read the pop-up. It says whether the free one was used or the fee was charged, and how many are left that month. Click OK to close it.',
+        shot: { src: 'cancellation-popup.png', caption: 'The pop-up after saving.' },
       },
     ],
     situations: [
@@ -2861,11 +2885,19 @@ export const GUIDES: Guide[] = [
       },
       {
         when: 'The client has none left this month',
-        shows: 'The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
+        shows: 'The box can’t be ticked and says which day the free one was used. The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
       },
       {
         when: 'A client has two late cancellations on the same day',
         shows: 'When free cancellations cover the day, both are covered by that one free cancellation; when set to one session, the second one uses the fee service.',
+      },
+      {
+        when: 'You change the status of several sessions at once',
+        shows: 'One box covers them all: each client who still has a free one uses it. The pop-up lists which clients used theirs and which were charged.',
+      },
+      {
+        when: 'You change the therapist and the status in the same save',
+        shows: 'The policy isn’t applied, and a line under the status says so. Save the status on its own to use it.',
       },
       {
         when: 'You picked a cancellation status by mistake and change it back',
@@ -2899,7 +2931,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
       },
       {
-        text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
+        text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Then click Save changes at the top: “Settings saved” confirms it.',
       },
       {
         text: 'Supervision: list the start of the services a supervising therapist is booked for, such as ABA Supervision. They sit in on a client’s session, so the two aren’t shown as a double booking.',
@@ -2915,7 +2947,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'name-rules-settings.png', caption: 'Session settings: a Home visit tag added to In-home.' },
       },
       { text: 'Session type: which option in Clockify’s Session Type field means Recurring (called Standing in Clockify), One-time and Coverage. Change these only if the options are renamed in Clockify.' },
-      { text: 'To undo every change, click Restore defaults.' },
+      { text: 'To go back to the app’s own rules, click Restore defaults, then Save changes.' },
     ],
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },

@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import {
+  CANCELLATION_OUTCOMES,
   decideStatusBilling,
   feeServiceFor,
   freeLeft,
+  freeRemaining,
   isTherapistOff,
   normName,
   startsWithAny,
   type BillingState,
+  type CancellationResult,
   type NameRules,
   type StatusBilling,
   type StatusDecision,
@@ -133,6 +136,8 @@ export interface StatusPolicyDeps {
   simulated?: ReadonlyMap<string, SimulatedSession>;
   /** Preview for someone who may not see billable: answer as if every session were, so the answer can't tell them. */
   assumeBillable?: boolean;
+  /** False: charge the fee and keep the client's free one. */
+  useFree?: boolean;
 }
 
 export interface ResolvedStatusDecision extends StatusDecision {
@@ -145,6 +150,12 @@ export interface ResolvedStatusDecision extends StatusDecision {
   monthKey: string;
   /** Whether the session counts as a free cancellation after this decision. */
   countsAsFree: boolean;
+  /** For the tick box: null when there is no free one to choose. */
+  freeChoice: { left: boolean; usedOn: string | null } | null;
+  /** Free ones left that month after this decision. */
+  freeLeft: number;
+  /** Another session that day already used the free one. */
+  sameDay: boolean;
 }
 
 /**
@@ -193,7 +204,8 @@ export async function decideSessionStatusBilling(
   const off = isTherapistOff(picked, deps.nameRules);
   const isPickedFree = normName(picked) === normName(deps.rules.freeStatus);
   const isPickedLate = !isPickedFree && startsWithAny(picked, deps.rules.lateFee);
-  let free = false;
+  let left = false;
+  const usedDays: string[] = [];
   if ((isPickedFree || (isPickedLate && base.billable)) && deps.rules.freePerMonth > 0) {
     const dbUsed = await queryUsedFreeSessions(deps.db, {
       workspaceId: ws,
@@ -204,7 +216,6 @@ export async function decideSessionStatusBilling(
       freeStatus: deps.rules.freeStatus,
       timeZone: deps.timeZone,
     });
-    const usedDays: string[] = [];
     for (const u of dbUsed) {
       if (!deps.simulated?.has(u.id)) usedDays.push(u.day);
     }
@@ -215,8 +226,10 @@ export async function decideSessionStatusBilling(
         }
       }
     }
-    free = freeLeft(usedDays, day, deps.rules);
+    left = freeLeft(usedDays, day, deps.rules);
   }
+  const freeChoice = isPickedLate && base.billable && deps.rules.freePerMonth > 0 ? { left, usedOn: [...usedDays].sort().at(-1) ?? null } : null;
+  const free = left && (isPickedFree || deps.useFree !== false);
 
   let feeTask: { id: string; name: string } | null = null;
   if (isPickedLate && base.billable && !free && !isFee) {
@@ -273,7 +286,24 @@ export async function decideSessionStatusBilling(
   const countsAsFree =
     startsWithAny(finalStatus, [deps.rules.freeStatus]) || row.tags.some((tg) => startsWithAny(tg, [deps.rules.freeStatus]));
 
-  return { ...decision, status: finalStatus, serviceName, statusUndo, day, monthKey, countsAsFree };
+  return {
+    ...decision,
+    status: finalStatus,
+    serviceName,
+    statusUndo,
+    day,
+    monthKey,
+    countsAsFree,
+    freeChoice,
+    freeLeft: freeRemaining(countsAsFree ? [...usedDays, day] : usedDays, deps.rules),
+    sameDay: countsAsFree && deps.rules.freeCovers === 'day' && usedDays.includes(day),
+  };
+}
+
+/** What the pop-up after a save says about this decision; null when it wasn't a late or free cancellation. */
+export function cancellationResult(id: string, d: ResolvedStatusDecision): CancellationResult | null {
+  const outcome = CANCELLATION_OUTCOMES.find((o) => o === d.outcome);
+  return outcome ? { id, outcome, day: d.day, freeLeft: d.freeLeft, sameDay: d.sameDay } : null;
 }
 
 /** Outcomes that reveal billing status are returned as 'none' to people without billing.status. */

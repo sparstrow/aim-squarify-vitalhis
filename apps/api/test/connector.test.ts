@@ -318,6 +318,21 @@ describe('sessions', () => {
     expect(fake.deleted).toEqual([]);
   });
 
+  it('keeps the free cancellation when asked, and says so', async () => {
+    const id = await sessionId('e1');
+    await t.db.query(`UPDATE clinic_settings SET status_billing = status_billing || '{"enabled": true, "lateFee": ["Cancellation"], "notBilled": []}'::jsonb`);
+    try {
+      expect((await use('change_session', { sessionId: id, useFreeCancellation: false })).error).toMatch(/status/);
+      expect(await use('change_session', { sessionId: id, status: 'Cancellation', useFreeCancellation: false })).toMatchObject({
+        saved: true,
+        session: { status: 'Cancellation' },
+        freeCancellation: { result: expect.stringMatching(/^not used/), leftThatMonth: 1 },
+      });
+    } finally {
+      await t.db.query(`UPDATE clinic_settings SET status_billing = status_billing || '{"enabled": false}'::jsonb`);
+    }
+  });
+
   it('holds back a move the family wants to hear about first, but not one without warnings', async () => {
     const id = await sessionId('e1');
     await t.db.query(`UPDATE clients SET notice_before_change = true WHERE id = $1`, [clientId]);

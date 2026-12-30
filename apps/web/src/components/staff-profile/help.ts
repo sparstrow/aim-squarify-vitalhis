@@ -4,12 +4,12 @@ import type { HelpMap } from '@/components/help/types';
 export const STAFF_HELP = {
   staffList: {
     title: 'Staff',
-    body: 'Everyone who logs sessions in Clockify, with the services they offer and their app access. Tap a card to open their profile, or switch to List for the full table and details pane.',
+    body: 'Everyone who logs sessions in Clockify, with the services they offer and their app access. Click a row for their details, or double-click it to open their profile. With Cards, tap a card.',
     note: 'Names follow Clockify. Whether someone is active is set here.',
   },
   layoutView: {
     title: 'Cards and List views',
-    body: 'Cards shows one card per person, easy to tap on a phone to open their profile. List shows the table with columns you can sort, pick and bulk-edit.',
+    body: 'List is the table, with columns you can sort, pick and bulk-edit. Cards shows one card per person, easy to tap on a phone. Your choice is remembered on this device.',
   },
   timeOffPage: {
     title: 'Time off',

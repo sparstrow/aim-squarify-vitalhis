@@ -10,11 +10,11 @@ import {
   type SupervisionLimit,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { HelpTarget } from '@/components/help/help-target';
+import { useLeaveGuard } from './draft';
 import { SETTINGS_HELP } from './help';
+import { SettingsCard } from './parts';
 
 let rowKey = 1;
 const toRows = (r: SupervisionHours) => r.bands.map((b) => ({ key: rowKey++, limit: b.limit, week: String(b.weekHours), month: String(b.monthHours) }));
@@ -41,19 +41,14 @@ export function SupervisionCard({ value, saving, onSave }: { value: SupervisionH
   const next = { bands: rows.map((r) => ({ limit: r.limit, weekHours: num(r.week), monthHours: num(r.month) })), above: num(above) };
   const check = supervisionHoursSchema.safeParse(next);
   const changed = JSON.stringify(next) !== saved;
+  useLeaveGuard(changed);
   const bad = (index: number, field: 'weekHours' | 'monthHours') => !check.success && check.error.issues.some((i) => i.path[1] === index && i.path[2] === field);
   const order = !check.success && check.error.issues.some((i) => i.path.length === 1 && i.path[0] === 'bands');
   const set = (key: number, patch: Partial<(typeof rows)[number]>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={SETTINGS_HELP.supervisionHours}>Supervision hours</HelpTarget>
-        </CardTitle>
-        <CardDescription>How much supervision a client needs each month, from their weekly goal. The first row that fits counts.</CardDescription>
-      </CardHeader>
-      <CardContent className="@container space-y-3">
+    <SettingsCard id="supervision-hours" title="Supervision hours" help={SETTINGS_HELP.supervisionHours}>
+      <div className="@container space-y-2">
         <div className={`${COLS} text-xs text-muted-foreground`}>
           <span />
           <span>Goal, hours a week</span>
@@ -91,7 +86,7 @@ export function SupervisionCard({ value, saving, onSave }: { value: SupervisionH
             {order ? 'Each row needs more weekly hours than the one above it.' : 'Fill in every row with quarter hours, like 2 or 2.25.'}
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <Button type="button" variant="outline" size="sm" disabled={saving || rows.length >= SUPERVISION_BANDS_MAX} onClick={() => setRows((all) => [...all, { key: rowKey++, limit: 'up_to', week: '', month: '' }])}>
             <Plus className="size-4" aria-hidden="true" />
             Add row
@@ -100,13 +95,18 @@ export function SupervisionCard({ value, saving, onSave }: { value: SupervisionH
             <Button type="button" variant="outline" size="sm" disabled={saving || JSON.stringify(next) === JSON.stringify(DEFAULT_SUPERVISION_HOURS)} onClick={() => reset(DEFAULT_SUPERVISION_HOURS)}>
               Use the default hours
             </Button>
+            {changed && (
+              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => reset(value)}>
+                Cancel
+              </Button>
+            )}
             <Button type="button" size="sm" disabled={saving || !changed || !check.success} onClick={() => check.success && onSave(check.data)}>
               {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save
             </Button>
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsCard>
   );
 }

@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles, sign-in security, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles, sign-in security, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click an area to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
   },
   signIn: {
@@ -14,8 +14,8 @@ export const SETTINGS_HELP = {
   },
   idleSignOut: {
     title: 'Sign out after inactivity',
-    body: 'After this long without moving the mouse, typing or touching the screen, everyone is signed out. They get a warning one minute before. Activity in one tab counts for all the tabs open in that browser.',
-    note: 'With a time set, a sign-in also ends after 12 hours. Off: there is no time limit, and only signing out or closing the browser ends it.',
+    body: 'After this long without moving the mouse, typing or touching the screen, everyone is signed out. They get a warning one minute before. Activity in one tab counts for all the tabs open in that browser. A shorter time is safer.',
+    note: 'With a time set, a sign-in also ends after 12 hours. Off: there is no time limit, and only signing out or closing the browser ends it. Tabs already open follow a change within a few minutes.',
   },
   page: {
     title: 'Scheduling rules',
@@ -38,7 +38,7 @@ export const SETTINGS_HELP = {
   },
   appointmentWarnings: {
     title: 'Appointment warnings',
-    body: 'Which checks give a warning, in booking, the session form, calendars, drafts, recurring sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way.',
+    body: 'Which checks give a warning, in booking, the session form, calendars, drafts, recurring sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way. None of them stops a save.',
     note: 'Double bookings (except on Group program accounts), approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
   },
   checkHours: {
@@ -74,7 +74,7 @@ export const SETTINGS_HELP = {
   },
   supervisionHours: {
     title: 'Supervision hours',
-    body: 'How many hours of supervision a client should get each month, from the hours a week agreed for the discipline. A client’s profile shows this number next to the supervision recorded in Clockify that month.',
+    body: 'How many hours of supervision a client should get each month, from the hours a week agreed for the discipline. A client’s profile shows this number next to the supervision recorded in Clockify that month. The first row that fits counts.',
     note: '“Up to 6” includes exactly 6 hours; “Under 3” doesn’t include 3. It’s only a count: supervision isn’t booked, and nobody is warned when it’s short. Which services are supervision is under Clockify names.',
   },
   timeWindows: {
@@ -127,7 +127,7 @@ export const SETTINGS_HELP = {
   nameRules: {
     title: 'Name rules',
     body: 'Clockify has no field for “this is the assistant’s service”, “this session was cancelled” or “this session is in-home”, so the app reads them from service and tag names. These rules say which names mean what. Change them if your names in Clockify are different.',
-    note: 'Capitals and punctuation don’t matter: “In-home” and “in home” are the same. Changes apply straight away, everywhere.',
+    note: 'Capitals and punctuation don’t matter: “In-home” and “in home” are the same. Changes apply everywhere once you save them.',
   },
   assistantService: {
     title: 'Therapist assistant service',
@@ -145,7 +145,7 @@ export const SETTINGS_HELP = {
   },
   cancellationTags: {
     title: 'Cancelled: tags starting with',
-    body: 'For older sessions logged before the Session Status field was added: a session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”).',
+    body: 'For older sessions logged before the Session Status field was added: a session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”). Separate names with commas.',
     note: 'Newer sessions use the Session Status field instead of tags.',
   },
   statusRules: {
@@ -197,7 +197,7 @@ export const SETTINGS_HELP = {
   regularWeeks: {
     title: 'Regular without a recurring session',
     body: 'On a therapist’s Clients tab, a client with a recurring session is always regular. With this on, so is one who had a session with them in at least this many of the last 4 weeks. Regular clients are the ones offered for a switch when the therapist leaves or stops a service.',
-    note: 'Coverage doesn’t count. A cancelled session does, and a week with a clinic closure isn’t held against anyone. Off: only recurring sessions count.',
+    note: 'Coverage doesn’t count. A cancelled session does, and a week with a clinic closure isn’t held against anyone. Off: only recurring sessions count; leave it off while many therapists are away.',
   },
   sessionTypeRules: {
     title: 'Session type',
@@ -242,8 +242,8 @@ export const SETTINGS_HELP = {
   },
   statusBillingEnabled: {
     title: 'Set billing from the session status',
-    body: 'When turned on, changing a session’s status in the edit or bulk-edit form applies the rules below to whether the session is billed and which service it uses.',
-    note: 'While off, you can still edit and save the rules below, but nothing runs until you switch this on. Changes made directly in Clockify never trigger it.',
+    body: 'When turned on, changing a session’s status in the edit or bulk-edit form applies the rules on this page to whether the session is billed and which service it uses. Booking a new session never applies them.',
+    note: 'While off, you can still edit and save the rules on this page, but nothing runs until you switch this on. Changes made directly in Clockify never trigger it.',
   },
   cancellationStatuses: {
     title: 'What each status does',
@@ -252,7 +252,7 @@ export const SETTINGS_HELP = {
   },
   notBilledStatuses: {
     title: 'Not billed: statuses starting with',
-    body: 'Sessions changed to one of these statuses are marked non-billable while keeping their original service (for example, more than 24 hours’ notice or therapist cancellation).',
+    body: 'Sessions changed to one of these statuses are marked non-billable while keeping their original service (for example, more than 24 hours’ notice or therapist cancellation). Put each name on its own line.',
   },
   lateFeeStatuses: {
     title: 'Late cancellation: statuses starting with',
@@ -261,7 +261,7 @@ export const SETTINGS_HELP = {
   },
   latePercent: {
     title: 'Late cancellation charge',
-    body: 'What a late cancellation costs, as a percentage of the service’s normal price. At 50, a 3-hour session at $60 an hour costs $90 instead of $180. It’s the same for every service.',
+    body: 'What a late cancellation costs, as a percentage of the service’s normal price. At 50, a 3-hour session at $60 an hour costs $90 instead of $180. It’s the same for every service (0 to 100). VitalHIS uses it in the amounts it works out itself (Amounts check), also while the cancellation policy is off.',
     note: 'Until the clinic leaves Clockify, the real charge is the price of the Cancellation Fee service there. If you change one, change the other, or the Amounts check shows a difference.',
   },
   freeCancellations: {
@@ -288,11 +288,11 @@ export const SETTINGS_HELP = {
   clientCancellations: {
     title: 'Client cancellations',
     body: 'When a client pauses or ends one service, their booked sessions for it can be cancelled for them in one step. These settings decide what counts as enough notice and which Session Status each session is saved as.',
-    note: 'Sessions that start sooner than the notice are late cancellations: the rules above decide whether they’re free or billed a fee, and they’re only cancelled if you tick the box.',
+    note: 'Sessions that start sooner than the notice are late cancellations: the late cancellation rules decide whether they’re free or billed a fee, and they’re only cancelled if you tick the box.',
   },
   noticeHours: {
     title: 'Notice needed (hours)',
-    body: 'How many hours before a session a cancellation counts as having enough notice. Sessions that start sooner than this are late cancellations. The clinic’s policy is 24.',
+    body: 'How many hours before a session a cancellation counts as having enough notice. Sessions that start sooner than this are late cancellations. The clinic’s policy is 24; it can be 1 to 168.',
   },
   clientCancelStatus: {
     title: 'Status with enough notice',
@@ -310,20 +310,20 @@ export const SETTINGS_HELP = {
   },
   invoiceBasics: {
     title: 'Every invoice',
-    body: 'The title, due date and rounding used for each new draft.',
+    body: 'The title, due date and rounding used for each new draft. Invoices already made keep what they say.',
   },
   invoiceTitle: {
     title: 'Title',
-    body: 'The heading families see in Square, for example “ABA Therapy Week of March 23 2026”.',
+    body: 'The heading families see in Square, for example “ABA Therapy Week of March 23 2026”. {group} becomes ABA, OT and so on, and {date} the week’s Monday.',
     note: 'VitalHIS uses the title to notice an invoice that is already in Square. While the local invoicing app is still in use, keep both titles the same.',
   },
   invoiceFeeTitle: {
     title: 'Title for late cancellation fees',
-    body: 'Late cancellations and no-shows go on their own invoice with this title. Its lines always say they are a fee, because no therapy took place.',
+    body: 'Late cancellations and no-shows go on their own invoice with this title. Its lines always say they are a fee, because no therapy took place. {date} becomes the week’s Monday.',
   },
   invoiceDueDays: {
     title: 'Days until it’s due',
-    body: 'Counted from the day the draft is made. If a draft is sent after its due date, the date is counted again from the day it’s sent.',
+    body: 'Counted from the day the draft is made; 0 means due the same day. If a draft is sent after its due date, the date is counted again from the day it’s sent.',
   },
   invoiceRounding: {
     title: 'Round time to',
@@ -331,11 +331,11 @@ export const SETTINGS_HELP = {
   },
   invoiceSkip: {
     title: 'Never on an invoice',
-    body: 'Sessions with one of these tags, or one of these services, are listed under “Not on an invoice” instead of being billed.',
+    body: 'Sessions with one of these tags, or one of these services, are listed under “Not on an invoice” instead of being billed, even when they’re marked billable. Put each name on its own line, exactly as in Clockify.',
   },
   invoiceGroups: {
     title: 'Invoice groups',
-    body: 'Which services go together on one invoice, and what each is called there. A client with ABA and OT gets two invoices a week.',
+    body: 'Which services go together on one invoice, and what each is called there. A client with ABA and OT gets two invoices a week. A service in no group can’t be invoiced.',
   },
   invoiceDescription: {
     title: 'Text on the invoice',

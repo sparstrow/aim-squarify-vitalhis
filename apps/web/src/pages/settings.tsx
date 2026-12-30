@@ -14,18 +14,14 @@ import {
   WARNINGS_MAX_WEEKS,
   REGULAR_WEEKS_OF,
 } from '@vitalhis/shared';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { Input } from '@/components/ui/input';
 import { HOURS_HELP } from '@/components/hours/help';
-import { useState } from 'react';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { JumpBar, NumberSetting, SettingGrid, SettingRow, SettingsBody, SettingsColumns, SettingsSection, SwitchSetting } from '@/components/settings/parts';
 import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
 import { InvoicingCards } from '@/components/settings/invoicing-cards';
@@ -59,10 +55,19 @@ function useSaveSettings() {
 }
 
 const WARNING_CHECKS = [
-  { key: 'checkHours', label: 'Therapist’s hours', description: 'A session outside the therapist’s weekly hours.' },
-  { key: 'checkWorkLocation', label: 'Where the therapist is', description: 'A session at another location than the therapist’s hours at that time.' },
-  { key: 'checkPendingTimeOff', label: 'Time off waiting for approval', description: 'A session during time off that isn’t approved yet. Approved time off is always checked.' },
-  { key: 'checkClientAvailability', label: 'When the client can come', description: 'A session outside the times the client can come.' },
+  { key: 'checkHours', label: 'Therapist’s hours' },
+  { key: 'checkWorkLocation', label: 'Where the therapist is' },
+  { key: 'checkPendingTimeOff', label: 'Time off waiting for approval' },
+  { key: 'checkClientAvailability', label: 'When the client can come' },
+] as const;
+
+const SCHEDULING_SECTIONS = [
+  { id: 'features', label: 'Features' },
+  { id: 'appointment-warnings', label: 'Appointment warnings' },
+  { id: 'group-accounts', label: 'Group program accounts' },
+  { id: 'supervision-hours', label: 'Supervision hours' },
+  { id: 'limits', label: 'Limits and reminders' },
+  { id: 'therapist-assistant', label: 'Therapist assistant' },
 ] as const;
 
 /** Settings → Configuration → Scheduling rules: the scheduling switches and numbers. */
@@ -71,224 +76,155 @@ export function SchedulingSettingsPage() {
   const settings = useClinicSettings();
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
+  const v = settings.data;
+  const busy = save.isPending;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Scheduling rules" description="Clinic-wide rules for booking, recurring sessions and drafts, for everyone." help={SETTINGS_HELP.page} />
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.features}>Features</HelpTarget>
-          </CardTitle>
-          <CardDescription>Switched-off features are hidden and give no warnings. Nothing saved is deleted.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {settings.isError ? (
-            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
-          ) : !settings.data ? (
-            <Skeleton className="h-12 w-full" />
-          ) : (
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-0.5">
-                <HelpTarget help={SETTINGS_HELP.whereTheyWork}>
-                  <Label htmlFor="setting-where-they-work">Where they work</Label>
-                </HelpTarget>
-                <p className="text-sm text-muted-foreground">
-                  Settings each therapist works in (Clinic, In-home, Online…), and warnings when a session is in another one.
-                </p>
-              </div>
-              <Switch
+    <SettingsBody>
+      <PageHeader compact title="Scheduling rules" help={SETTINGS_HELP.page} />
+      {settings.isError ? (
+        <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+      ) : !v ? (
+        <SettingsLoading />
+      ) : (
+        <>
+          <JumpBar sections={SCHEDULING_SECTIONS} />
+          <SettingsSection id="features" title="Features" help={SETTINGS_HELP.features}>
+            <SettingGrid>
+              <SwitchSetting
                 id="setting-where-they-work"
-                checked={settings.data.whereTheyWork}
-                disabled={save.isPending}
-                onCheckedChange={(whereTheyWork) => save.mutate({ whereTheyWork })}
+                label="Where they work"
+                help={SETTINGS_HELP.whereTheyWork}
+                on={v.whereTheyWork}
+                disabled={busy}
+                onChange={(whereTheyWork) => save.mutate({ whereTheyWork })}
               />
-            </div>
-          )}
-          {settings.data && (
-            <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5">
-              <div className="min-w-0 space-y-0.5">
-                <HelpTarget help={SETTINGS_HELP.siblingsTogether}>
-                  <Label htmlFor="setting-siblings-together">Keep siblings together</Label>
-                </HelpTarget>
-                <p className="text-sm text-muted-foreground">
-                  Linked brothers and sisters are picked up at the same time, with any services before it. Sessions that aren’t are flagged.
-                </p>
-              </div>
-              <Switch
+              <SwitchSetting
                 id="setting-siblings-together"
-                checked={settings.data.siblingsTogether}
-                disabled={save.isPending}
-                onCheckedChange={(siblingsTogether) => save.mutate({ siblingsTogether })}
+                label="Keep siblings together"
+                help={SETTINGS_HELP.siblingsTogether}
+                on={v.siblingsTogether}
+                disabled={busy}
+                onChange={(siblingsTogether) => save.mutate({ siblingsTogether })}
               />
-            </div>
-          )}
-          {settings.data && <GenderRuleSetting on={settings.data.genderRule} />}
-          {settings.data && (
-            <NumberSetting
-              id="setting-notice-days"
-              label="Notice days"
-              help={HOURS_HELP.noticeDays}
-              description="How far ahead time off and new hours should be asked for. Later requests show “Short notice”."
-              min={0}
-              max={90}
-              value={settings.data.noticeDays}
-              disabled={save.isPending}
-              onSave={(noticeDays) => save.mutate({ noticeDays })}
-            />
-          )}
-          {settings.data && (
-            <NumberSetting
-              id="setting-proposal-hold-days"
-              label="Proposal hold days"
-              help={PROPOSAL_HELP.holdDays}
-              description="How long a proposed schedule holds its therapists’ times while the family decides."
-              min={1}
-              max={60}
-              value={settings.data.proposalHoldDays}
-              disabled={save.isPending}
-              onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
-            />
-          )}
-          {settings.data && (
-            <NumberSetting
-              id="setting-travel-gap"
-              label="Travel time between locations (minutes)"
-              help={SETTINGS_HELP.travelGapMinutes}
-              description="Time a therapist needs to get from one location to another. Sessions closer than this at different locations are flagged. 0 turns it off."
-              min={0}
-              max={TRAVEL_GAP_MAX}
-              value={settings.data.travelGapMinutes}
-              disabled={save.isPending}
-              onSave={(travelGapMinutes) => save.mutate({ travelGapMinutes })}
-            />
-          )}
-          {settings.data && (
-            <>
+              <GenderRuleSetting on={v.genderRule} />
+              <NumberSetting
+                id="setting-notice-days"
+                label="Notice days"
+                help={HOURS_HELP.noticeDays}
+                min={0}
+                max={90}
+                value={v.noticeDays}
+                disabled={busy}
+                onSave={(noticeDays) => save.mutate({ noticeDays })}
+              />
+              <NumberSetting
+                id="setting-proposal-hold-days"
+                label="Proposal hold days"
+                help={PROPOSAL_HELP.holdDays}
+                min={1}
+                max={60}
+                value={v.proposalHoldDays}
+                disabled={busy}
+                onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
+              />
+              <NumberSetting
+                id="setting-travel-gap"
+                label="Travel time between locations (minutes)"
+                help={SETTINGS_HELP.travelGapMinutes}
+                min={0}
+                max={TRAVEL_GAP_MAX}
+                value={v.travelGapMinutes}
+                disabled={busy}
+                onSave={(travelGapMinutes) => save.mutate({ travelGapMinutes })}
+              />
               <NumberSetting
                 id="setting-auto-session-weeks"
                 label="Weeks of sessions ahead"
                 help={SETTINGS_HELP.autoSessionWeeks}
-                description="How many weeks ahead the Make sessions ahead job creates sessions from recurring sessions."
                 min={1}
                 max={12}
-                value={settings.data.autoSessionWeeks}
-                disabled={save.isPending}
+                value={v.autoSessionWeeks}
+                disabled={busy}
                 onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
               />
               <SwitchSetting
                 id="setting-mark-time-off"
                 label="Mark sessions during time off"
                 help={SETTINGS_HELP.markTimeOffSessions}
-                description="Sessions made while their therapist is on approved time off get the “Therapist time off” status, so you can decide who covers them."
-                on={settings.data.markTimeOffSessions}
-                disabled={save.isPending}
+                on={v.markTimeOffSessions}
+                disabled={busy}
                 onChange={(markTimeOffSessions) => save.mutate({ markTimeOffSessions })}
               />
               <SwitchSetting
                 id="setting-mark-client-away"
                 label="Keep sessions while a client is away"
                 help={SETTINGS_HELP.markClientAwaySessions}
-                description="Recurring sessions during a client’s time off go on the schedule as cancelled by the client. Off: they’re left out."
-                on={settings.data.markClientAwaySessions}
-                disabled={save.isPending}
+                on={v.markClientAwaySessions}
+                disabled={busy}
                 onChange={(markClientAwaySessions) => save.mutate({ markClientAwaySessions })}
               />
-            </>
-          )}
-        </CardContent>
-      </Card>
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.appointmentWarnings}>Appointment warnings</HelpTarget>
-          </CardTitle>
-          <CardDescription>Which of these checks give a warning. None of them stops a save.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {settings.isError ? (
-            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
-          ) : !settings.data ? (
-            <Skeleton className="h-40 w-full" />
-          ) : (
-            <>
+            </SettingGrid>
+          </SettingsSection>
+          <SettingsSection id="appointment-warnings" title="Appointment warnings" help={SETTINGS_HELP.appointmentWarnings}>
+            <SettingGrid>
               {WARNING_CHECKS.map((c) => (
-                <SwitchSetting key={c.key} id={`setting-${c.key}`} label={c.label} help={SETTINGS_HELP[c.key]} description={c.description} on={settings.data[c.key]} disabled={save.isPending} onChange={(on) => save.mutate({ [c.key]: on })} />
+                <SwitchSetting key={c.key} id={`setting-${c.key}`} label={c.label} help={SETTINGS_HELP[c.key]} on={v[c.key]} disabled={busy} onChange={(on) => save.mutate({ [c.key]: on })} />
               ))}
               <NumberSetting
                 id="setting-warning-weeks"
                 label="Upcoming warnings: weeks ahead"
                 help={SETTINGS_HELP.warningWeeks}
-                description="How many weeks of appointments the warnings on client and staff profiles look through."
                 min={1}
                 max={WARNINGS_MAX_WEEKS}
-                value={settings.data.warningWeeks}
-                disabled={save.isPending}
+                value={v.warningWeeks}
+                disabled={busy}
                 onSave={(warningWeeks) => save.mutate({ warningWeeks })}
               />
-            </>
-          )}
-        </CardContent>
-      </Card>
-      <GroupAccountsCard />
-      {settings.data && <SupervisionCard value={settings.data.supervisionHours} saving={save.isPending} onSave={(supervisionHours) => save.mutate({ supervisionHours })} />}
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.timeWindows}>Limits and reminders</HelpTarget>
-          </CardTitle>
-          <CardDescription>How far ahead the app looks, how early it reminds you, and how exact booked time has to be.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {settings.isError ? (
-            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
-          ) : !settings.data ? (
-            <Skeleton className="h-40 w-full" />
-          ) : (
-            <>
+            </SettingGrid>
+          </SettingsSection>
+          <SettingsColumns>
+            <GroupAccountsCard />
+            <SupervisionCard value={v.supervisionHours} saving={busy} onSave={(supervisionHours) => save.mutate({ supervisionHours })} />
+          </SettingsColumns>
+          <SettingsSection id="limits" title="Limits and reminders" help={SETTINGS_HELP.timeWindows}>
+            <SettingGrid>
               <NumberSetting
                 id="setting-goal-tolerance"
                 label="Goal tolerance (minutes)"
                 help={SETTINGS_HELP.goalToleranceMinutes}
-                description="How far booked time may be from a client’s weekly goal, or a session from its agreed length, and still count as met."
                 min={0}
                 max={60}
-                value={settings.data.goalToleranceMinutes}
-                disabled={save.isPending}
+                value={v.goalToleranceMinutes}
+                disabled={busy}
                 onSave={(goalToleranceMinutes) => save.mutate({ goalToleranceMinutes })}
               />
               <NumberSetting
                 id="setting-proposal-check-weeks"
                 label="Proposal check weeks"
                 help={SETTINGS_HELP.proposalCheckWeeks}
-                description="How many weeks a proposed schedule is checked over for time off, last days and bookings."
                 min={1}
                 max={12}
-                value={settings.data.proposalCheckWeeks}
-                disabled={save.isPending}
+                value={v.proposalCheckWeeks}
+                disabled={busy}
                 onSave={(proposalCheckWeeks) => save.mutate({ proposalCheckWeeks })}
               />
               <NumberSetting
                 id="setting-resume-reminder"
                 label="Paused service reminder (days before)"
                 help={SETTINGS_HELP.resumeReminderDays}
-                description="How long before a paused service is due back you’re reminded to confirm with the family."
                 min={1}
                 max={60}
-                value={settings.data.resumeReminderDays}
-                disabled={save.isPending}
+                value={v.resumeReminderDays}
+                disabled={busy}
                 onSave={(resumeReminderDays) => save.mutate({ resumeReminderDays })}
               />
-              <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 max-md:flex-col">
-                <div className="min-w-0 space-y-0.5">
-                  <HelpTarget help={SETTINGS_HELP.regularWeeks}>
-                    <Label htmlFor="setting-regular-weeks">Regular without a recurring session</Label>
-                  </HelpTarget>
-                  <p className="text-sm text-muted-foreground">
-                    Also counts a client as a therapist’s regular client when they had a session in enough of the last {REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.
-                  </p>
-                </div>
-                <Select value={String(settings.data.regularWeeks)} onValueChange={(v) => save.mutate({ regularWeeks: Number(v) })} disabled={save.isPending}>
-                  <SelectTrigger id="setting-regular-weeks" className="w-36 shrink-0 max-md:w-full">
+              <SettingRow
+                id="setting-regular-weeks"
+                label="Regular without a recurring session"
+                help={SETTINGS_HELP.regularWeeks}
+              >
+                <Select value={String(v.regularWeeks)} onValueChange={(n) => save.mutate({ regularWeeks: Number(n) })} disabled={busy}>
+                  <SelectTrigger id="setting-regular-weeks" size="sm" className="w-32">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -300,73 +236,64 @@ export function SchedulingSettingsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </SettingRow>
               <NumberSetting
                 id="setting-leaving-soon"
                 label="Leaving soon (days)"
                 help={SETTINGS_HELP.leavingSoonDays}
-                description="How soon before their last day a therapist is listed as Leaving soon on the Staff page."
                 min={1}
                 max={180}
-                value={settings.data.leavingSoonDays}
-                disabled={save.isPending}
+                value={v.leavingSoonDays}
+                disabled={busy}
                 onSave={(leavingSoonDays) => save.mutate({ leavingSoonDays })}
               />
               <NumberSetting
                 id="setting-hours-end-soon"
                 label="Hours end soon (days)"
                 help={SETTINGS_HELP.hoursEndSoonDays}
-                description="How soon before a therapist’s weekly hours run out the “Hours end” badge shows."
                 min={1}
                 max={180}
-                value={settings.data.hoursEndSoonDays}
-                disabled={save.isPending}
+                value={v.hoursEndSoonDays}
+                disabled={busy}
                 onSave={(hoursEndSoonDays) => save.mutate({ hoursEndSoonDays })}
               />
-            </>
-          )}
-        </CardContent>
-      </Card>
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.therapistAssistant}>Therapist assistant</HelpTarget>
-          </CardTitle>
-          <CardDescription>How therapist assistants cover sessions for clients who need one.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {settings.isError ? (
-            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
-          ) : !settings.data ? (
-            <Skeleton className="h-12 w-full" />
-          ) : (
-            <div className="flex items-start justify-between gap-4 max-md:flex-col">
-              <div className="min-w-0 space-y-0.5">
-                <HelpTarget help={SETTINGS_HELP.assistantCoverage} current={settings.data.assistantCoverage}>
-                  <Label htmlFor="setting-assistant-coverage">Therapist assistant attends</Label>
-                </HelpTarget>
-                <p className="text-sm text-muted-foreground">How much of the session the therapist assistant covers.</p>
-              </div>
-              <Select
-                value={settings.data.assistantCoverage}
-                disabled={save.isPending}
-                onValueChange={(v) => save.mutate({ assistantCoverage: v as AssistantCoverage })}
+            </SettingGrid>
+          </SettingsSection>
+          <SettingsSection id="therapist-assistant" title="Therapist assistant" help={SETTINGS_HELP.therapistAssistant}>
+            <SettingGrid>
+              <SettingRow
+                id="setting-assistant-coverage"
+                label="Therapist assistant attends"
+                help={SETTINGS_HELP.assistantCoverage}
+                helpCurrent={v.assistantCoverage}
               >
-                <SelectTrigger id="setting-assistant-coverage" className="w-40 shrink-0 max-md:w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ASSISTANT_COVERAGE.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {ASSISTANT_COVERAGE_LABELS[c]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                <Select value={v.assistantCoverage} disabled={busy} onValueChange={(c) => save.mutate({ assistantCoverage: c as AssistantCoverage })}>
+                  <SelectTrigger id="setting-assistant-coverage" size="sm" className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ASSISTANT_COVERAGE.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {ASSISTANT_COVERAGE_LABELS[c]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+            </SettingGrid>
+          </SettingsSection>
+        </>
+      )}
+    </SettingsBody>
+  );
+}
+
+function SettingsLoading() {
+  return (
+    <div className="grid gap-2 @3xl/settings:grid-cols-2" aria-busy="true" aria-label="Loading settings">
+      {Array.from({ length: 8 }, (_, i) => (
+        <Skeleton key={i} className="h-14 w-full" />
+      ))}
     </div>
   );
 }
@@ -379,43 +306,27 @@ export function AskSettingsPage() {
   const ai = useAiChatStatus().data;
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Ask VitalHIS" description="Whether staff can ask the AI chat questions." help={AI_CHAT_HELP.setting} />
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={AI_CHAT_HELP.setting}>Ask VitalHIS</HelpTarget>
-          </CardTitle>
-          <CardDescription>An AI chat that answers questions from what each person can already see. It can’t change anything.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {settings.isError ? (
-            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
-          ) : !settings.data ? (
-            <Skeleton className="h-12 w-full" />
-          ) : (
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1 text-sm text-muted-foreground">
-                <Label htmlFor="setting-ai-chat" className="text-foreground">
-                  Let staff ask questions
-                </Label>
-                <p>
-                  Questions, and the client names and sessions needed to answer them, are sent to {ai?.provider ?? 'the AI provider'}. Turn this on only once the clinic has a
-                  signed health-privacy agreement with them.
-                </p>
-                {ai && !ai.configured && <p>Not set up yet: the AI provider, model and key are set on the server first.</p>}
-              </div>
-              <Switch
-                id="setting-ai-chat"
-                checked={settings.data.aiChat}
-                disabled={save.isPending || (!settings.data.aiChat && !ai?.configured)}
-                onCheckedChange={(aiChat) => save.mutate({ aiChat })}
-              />
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <SettingsBody>
+      <PageHeader compact title="Ask VitalHIS" help={AI_CHAT_HELP.setting} />
+      {settings.isError ? (
+        <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+      ) : !settings.data ? (
+        <Skeleton className="h-20 w-full" />
+      ) : (
+        <SettingRow
+          id="setting-ai-chat"
+          label="Let staff ask questions"
+          help={AI_CHAT_HELP.setting}
+          note={
+            <p className="text-xs text-muted-foreground">
+              {ai && !ai.configured ? 'Not set up yet: the AI provider, model and key are set on the server first.' : `Only with a signed health-privacy agreement with ${ai?.provider ?? 'the AI provider'}.`}
+            </p>
+          }
+        >
+          <Switch id="setting-ai-chat" checked={settings.data.aiChat} disabled={save.isPending || (!settings.data.aiChat && !ai?.configured)} onCheckedChange={(aiChat) => save.mutate({ aiChat })} />
+        </SettingRow>
+      )}
+    </SettingsBody>
   );
 }
 
@@ -424,14 +335,14 @@ export function HolidaysSettingsPage() {
   const allowed = useCanAll(['locations.edit', 'settings.access']);
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
+    <SettingsBody>
       <PageHeader
+        compact
         title="Holidays"
-        description="Days, or part of a day, the clinic or a location is closed. Nothing is scheduled then."
         help={SETTINGS_HELP.holidays}
       />
       <HolidaysCard />
-    </div>
+    </SettingsBody>
   );
 }
 
@@ -442,14 +353,14 @@ export function CancellationsSettingsPage() {
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
+    <SettingsBody>
       <PageHeader
+        compact
         title="Cancellations"
-        description="Whether changing a session’s status in VitalHIS updates billing and its cancellation fee service."
         help={SETTINGS_HELP.cancellations}
       />
-      <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling) => save.mutate({ statusBilling })} />
-    </div>
+      <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling, done) => save.mutate({ statusBilling }, { onSuccess: done })} />
+    </SettingsBody>
   );
 }
 
@@ -460,10 +371,10 @@ export function InvoicesSettingsPage() {
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Invoices" tabTitle="Invoice settings" description="What client invoices say, and which sessions stay off them." help={SETTINGS_HELP.invoicing} />
-      <InvoicingCards settings={settings} disabled={save.isPending} onSave={(invoicing) => save.mutate({ invoicing })} />
-    </div>
+    <SettingsBody>
+      <PageHeader compact title="Invoices" tabTitle="Invoice settings" help={SETTINGS_HELP.invoicing} />
+      <InvoicingCards settings={settings} disabled={save.isPending} onSave={(invoicing, done) => save.mutate({ invoicing }, { onSuccess: done })} />
+    </SettingsBody>
   );
 }
 
@@ -474,10 +385,10 @@ export function SignInSettingsPage() {
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Sign-in security" description="When the app signs people out on its own, for everyone in the clinic." help={SETTINGS_HELP.signIn} />
+    <SettingsBody>
+      <PageHeader compact title="Sign-in security" help={SETTINGS_HELP.signIn} />
       <IdleSignOutCard settings={settings} disabled={save.isPending} onSave={(idleSignOutMinutes) => save.mutate({ idleSignOutMinutes })} />
-    </div>
+    </SettingsBody>
   );
 }
 
@@ -488,10 +399,10 @@ export function NameRulesSettingsPage() {
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Clockify names" description="How the app reads Clockify service and tag names." help={SETTINGS_HELP.nameRules} />
-      <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules) => save.mutate({ nameRules })} />
-    </div>
+    <SettingsBody>
+      <PageHeader compact title="Clockify names" help={SETTINGS_HELP.nameRules} />
+      <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules, done) => save.mutate({ nameRules }, { onSuccess: done })} />
+    </SettingsBody>
   );
 }
 
@@ -500,10 +411,10 @@ export function NotificationSettingsPage() {
   const allowed = useCanAll(['users.manage', 'settings.access']);
   if (!allowed) return <NoAccess />;
   return (
-    <div className="space-y-6">
-      <PageHeader title="Notifications" description="What owners and admins are told about." help={SETTINGS_HELP.notifications} />
+    <SettingsBody>
+      <PageHeader compact title="Notifications" help={SETTINGS_HELP.notifications} />
       <NotificationSettingsCard />
-    </div>
+    </SettingsBody>
   );
 }
 
@@ -522,112 +433,21 @@ function NotificationSettingsCard() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  if (settings.isError) return <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />;
+  if (!settings.data) return <SettingsLoading />;
+  const on = settings.data.settings;
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={SETTINGS_HELP.notifications}>Notifications</HelpTarget>
-        </CardTitle>
-        <CardDescription>What owners and admins are told about, in the bell and on the Notifications page.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {settings.isError ? (
-          <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
-        ) : !settings.data ? (
-          <Skeleton className="h-16 w-full" />
-        ) : (
-          NOTIFICATION_SETTINGS.map((group) => (
-            <section key={group.module} className="space-y-3">
-              <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{group.module}</h3>
-              {group.settings.map((s) => (
-                <div key={s.kind} className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 space-y-0.5">
-                    <HelpTarget help={SETTING_HELP[s.kind]}>
-                      <Label htmlFor={`notify-${s.kind}`}>{s.label}</Label>
-                    </HelpTarget>
-                    <p className="text-sm text-muted-foreground">{s.description}</p>
-                  </div>
-                  <Switch
-                    id={`notify-${s.kind}`}
-                    checked={settings.data.settings[s.kind]}
-                    disabled={save.isPending}
-                    onCheckedChange={(on) => save.mutate({ settings: { [s.kind]: on } })}
-                  />
-                </div>
-              ))}
-            </section>
-          ))
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-/** An on/off clinic setting, saved at once. */
-function SwitchSetting({ id, label, help, description, on, disabled, onChange }: { id: string; label: string; help: HelpEntry; description: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 first:mt-0 first:border-t-0 first:pt-0">
-      <div className="min-w-0 space-y-0.5">
-        <HelpTarget help={help}>
-          <Label htmlFor={id}>{label}</Label>
-        </HelpTarget>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onChange} />
-    </div>
-  );
-}
-
-/** A whole-number clinic setting, saved when the field loses focus. */
-function NumberSetting({
-  id,
-  label,
-  help,
-  description,
-  min,
-  max,
-  value,
-  disabled,
-  onSave,
-}: {
-  id: string;
-  label: string;
-  help: HelpEntry;
-  description: string;
-  min: number;
-  max: number;
-  value: number;
-  disabled: boolean;
-  onSave: (n: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  const n = Number(text);
-  const valid = text.trim() !== '' && Number.isInteger(n) && n >= min && n <= max;
-  const commit = () => {
-    if (valid && n !== value) onSave(n);
-    else if (!valid) setText(String(value));
-  };
-  return (
-    <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 first:mt-0 first:border-t-0 first:pt-0">
-      <div className="min-w-0 space-y-0.5">
-        <HelpTarget help={help}>
-          <Label htmlFor={id}>{label}</Label>
-        </HelpTarget>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      <Input
-        id={id}
-        type="number"
-        min={min}
-        max={max}
-        className="w-20 shrink-0"
-        value={text}
-        disabled={disabled}
-        aria-invalid={!valid}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && commit()}
-      />
+    <div className="grid items-start gap-x-2 gap-y-3.5 @3xl/settings:grid-cols-2">
+      {NOTIFICATION_SETTINGS.map((group) => (
+        <section key={group.module} aria-labelledby={`notify-${group.module}`} className="space-y-2">
+          <h2 id={`notify-${group.module}`} className="text-base font-semibold">
+            {group.module}
+          </h2>
+          {group.settings.map((s) => (
+            <SwitchSetting key={s.kind} id={`notify-${s.kind}`} label={s.label} help={SETTING_HELP[s.kind]} on={on[s.kind]} disabled={save.isPending} onChange={(v) => save.mutate({ settings: { [s.kind]: v } })} />
+          ))}
+        </section>
+      ))}
     </div>
   );
 }

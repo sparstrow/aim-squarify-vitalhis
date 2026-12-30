@@ -4,7 +4,6 @@ import { AlertTriangle, Loader2, Trash2, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { GROUP_ACCOUNTS_MAX, type ClinicSettings, type GroupAccountImpact } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,6 +14,7 @@ import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { clinicSettingsKey, useClinicSettings } from '@/lib/clinic-settings';
 import { SETTINGS_HELP } from './help';
+import { SettingsCard } from './parts';
 
 type Account = { id: string; name: string };
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -54,14 +54,7 @@ export function GroupAccountsCard() {
   const failed = settings.isError ? settings : staff.isError ? staff : null;
 
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={SETTINGS_HELP.groupAccounts}>Group program accounts</HelpTarget>
-        </CardTitle>
-        <CardDescription>Accounts that group clients are booked under. Several clients at the same time there isn’t a double-booking.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <SettingsCard id="group-accounts" title="Group program accounts" help={SETTINGS_HELP.groupAccounts}>
         {failed ? (
           <ErrorState message={failed.error!.message} onRetry={() => void failed.refetch()} />
         ) : !settings.data || !staff.data ? (
@@ -91,11 +84,10 @@ export function GroupAccountsCard() {
             )}
           </>
         )}
-      </CardContent>
       {removing && (
         <RemoveDialog name={removing.account.name} impact={removing.impact} busy={save.isPending} onCancel={() => setRemoving(null)} onConfirm={() => save.mutate(without(removing.account.id))} />
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 

@@ -529,6 +529,58 @@ describe('status billing (integration)', () => {
     expect(rowc2.clockify_task_id).toBe('t2aba');
   });
 
+  it('unticked: the fee applies and the free one is kept; the answers say what happened and what is left', async () => {
+    const LATE = 'Cancellation - Less than 24hr Notice (Billable)';
+    await resetEntries([
+      entry('uf1', { start: '2026-05-10T14:00:00Z', end: '2026-05-10T15:00:00Z' }),
+      entry('uf2', { start: '2026-05-12T14:00:00Z', end: '2026-05-12T15:00:00Z' }),
+      entry('uf2b', { start: '2026-05-12T17:00:00Z', end: '2026-05-12T18:00:00Z' }),
+      entry('uf3', { start: '2026-05-14T14:00:00Z', end: '2026-05-14T15:00:00Z' }),
+    ]);
+    const id1 = (await rowOf('uf1')).id;
+    const preview = async (id: string, useFree?: boolean, status = LATE) =>
+      (await t.app.inject({ method: 'POST', url: '/api/appointments/status-preview', headers: owner, payload: { ids: [id], status, useFree } })).json().sessions[0];
+    expect(await preview(id1)).toMatchObject({ outcome: 'free', free: { left: true, usedOn: null } });
+    expect(await preview(id1, false)).toMatchObject({ outcome: 'fee', free: { left: true, usedOn: null } });
+
+    const kept = await patchStatus('uf1', LATE, { useFree: false });
+    expect(kept.json().cancellations).toEqual([{ id: id1, outcome: 'fee', day: '2026-05-10', freeLeft: 1, sameDay: false }]);
+    expect(await rowOf('uf1')).toMatchObject({ session_status: LATE, billable: true, clockify_task_id: 't1feeaba' });
+    const { rows } = await t.db.query<{ metadata: any }>(`SELECT metadata FROM audit_log WHERE action = 'appointment.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, [id1]);
+    expect(rows[0]!.metadata).toMatchObject({ policy: 'fee', freeDeclined: true });
+
+    // The kept one is still there for the next, and covers the whole day.
+    expect((await patchStatus('uf2', 'No Show')).json().cancellations).toMatchObject([{ outcome: 'free', freeLeft: 0, sameDay: false }]);
+    expect((await patchStatus('uf2b', 'No Show')).json().cancellations).toMatchObject([{ outcome: 'free', freeLeft: 0, sameDay: true }]);
+    expect(await preview((await rowOf('uf3')).id)).toMatchObject({ outcome: 'fee', free: { left: false, usedOn: '2026-05-12' } });
+    expect((await patchStatus('uf3', 'No Show')).json().cancellations).toMatchObject([{ outcome: 'fee', freeLeft: 0 }]);
+    // Not a late one: nothing to choose, nothing to say.
+    expect((await preview((await rowOf('uf3')).id, undefined, 'Completed')).free).toBeNull();
+    expect((await patchStatus('uf3', 'Completed')).json().cancellations).toBeUndefined();
+
+    // Off: the tick does nothing.
+    await setPolicy({ enabled: false });
+    const off = await patchStatus('uf3', LATE, { useFree: false });
+    expect(off.json().cancellations).toBeUndefined();
+    expect((await rowOf('uf3')).clockify_task_id).toBe('t1aba');
+  });
+
+  it('bulk: unticked keeps every free one, ticked says who used theirs; useFree alone is no change', async () => {
+    await resetEntries([
+      entry('bf1', { start: '2026-05-10T14:00:00Z', end: '2026-05-10T15:00:00Z' }),
+      entry('bf2', { start: '2026-05-12T14:00:00Z', end: '2026-05-12T15:00:00Z' }),
+      entry('bf3', { projectId: 'p2', taskId: 't2aba', start: '2026-05-12T14:00:00Z', end: '2026-05-12T15:00:00Z' }),
+    ]);
+    const ids = await Promise.all(['bf1', 'bf2', 'bf3'].map(async (k) => (await rowOf(k)).id));
+    const bulk = (changes: object) => t.app.inject({ method: 'POST', url: '/api/appointments/bulk-update', headers: owner, payload: { ids, changes } });
+    expect((await bulk({ useFree: false })).statusCode).toBe(400);
+    const none = (await bulk({ status: 'No Show', useFree: false })).json();
+    expect(none.cancellations.map((c: any) => [c.outcome, c.freeLeft])).toEqual([['fee', 1], ['fee', 1], ['fee', 1]]);
+    await bulk({ status: 'Completed' });
+    const used = (await bulk({ status: 'No Show' })).json();
+    expect(Object.fromEntries(used.cancellations.map((c: any) => [c.id, c.outcome]))).toEqual({ [ids[0]!]: 'free', [ids[1]!]: 'fee', [ids[2]!]: 'free' });
+  });
+
   it('session mode gives free only to one session even on the same day', async () => {
     await setPolicy({ enabled: true, freePerMonth: 1, freeCovers: 'session' });
     await resetEntries([
@@ -819,7 +871,7 @@ describe('status billing (integration)', () => {
     expect(prevNotBilled.statusCode).toBe(200);
     expect(prevNotBilled.json()).toEqual({
       enabled: true,
-      sessions: [{ id: r1.id, outcome: 'none', status: 'Cancellation - More than 24hr Notice', service: null }],
+      sessions: [{ id: r1.id, outcome: 'none', status: 'Cancellation - More than 24hr Notice', service: null, free: null }],
     });
     expect(prevNotBilled.body.toLowerCase()).not.toContain('bill');
 
@@ -834,9 +886,9 @@ describe('status billing (integration)', () => {
     expect(prevLate.json()).toEqual({
       enabled: true,
       sessions: [
-        { id: r2.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic' },
-        { id: r1.id, outcome: 'free', status: 'Free Emergency Cancellation', service: null },
-        { id: r3.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic' },
+        { id: r2.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic', free: { left: false, usedOn: '2026-05-05' } },
+        { id: r1.id, outcome: 'free', status: 'Free Emergency Cancellation', service: null, free: { left: true, usedOn: null } },
+        { id: r3.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic', free: { left: false, usedOn: '2026-05-05' } },
       ],
     });
     expect(prevLate.body.toLowerCase()).not.toContain('bill');
@@ -884,12 +936,14 @@ describe('status billing (integration)', () => {
           outcome: 'fee',
           status: 'Cancellation - Less than 24hr Notice (Billable)',
           service: 'Cancellation Fee - ABA Clinic',
+          free: { left: false, usedOn: '2026-05-05' },
         },
         {
           id: s1.id,
           outcome: 'free',
           status: 'Free Emergency Cancellation',
           service: null,
+          free: { left: true, usedOn: null },
         },
       ],
     });

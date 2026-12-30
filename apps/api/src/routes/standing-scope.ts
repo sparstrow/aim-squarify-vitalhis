@@ -4,6 +4,7 @@ import {
   isTherapistOff,
   type AppointmentDetail,
   type AppointmentSeries,
+  type CancellationResult,
   type ClinicSettings,
   type EditScope,
   type MadeMode,
@@ -90,6 +91,8 @@ interface MadeChanges {
   room?: string | null;
   /** The Clockify wording of the status. */
   status?: string;
+  /** With `status`: false charges a late cancellation and keeps the client's free one. */
+  useFree?: boolean;
   /** A new therapist: the session is created for them and the old one deleted (Clockify can't move an entry to another user). */
   staff?: { id: string; clockifyUserId: string };
 }
@@ -100,7 +103,7 @@ export interface EditKit {
   db: Db;
   loadRow(id: string): Promise<EntryRow>;
   loadRows(ids: string[]): Promise<Map<string, EntryRow>>;
-  apply(req: FastifyRequest, row: EntryRow, target: Target, settings: ClinicSettings, extra: Record<string, unknown>): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow }>;
+  apply(req: FastifyRequest, row: EntryRow, target: Target, settings: ClinicSettings, extra: Record<string, unknown>): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow; cancellation?: CancellationResult | null }>;
   remove(req: FastifyRequest, row: EntryRow, extra: Record<string, unknown>): Promise<void>;
   tasks(workspaceId: string, projectId: string): Promise<{ id: string; name: string }[]>;
   queueSync(req: FastifyRequest, delaySeconds?: number): Promise<unknown> | undefined;
@@ -329,7 +332,7 @@ export function createStandingScope(kit: EditKit) {
   }
 
   /** Write one made session's new state to Clockify (the rules of a single edit), then its draft row. */
-  async function changeMade(req: FastifyRequest, row: EntryRow, ch: MadeChanges, settings: ClinicSettings, extra: Record<string, unknown>, whole: boolean) {
+  async function changeMade(req: FastifyRequest, row: EntryRow, ch: MadeChanges, settings: ClinicSettings, extra: Record<string, unknown>, whole: boolean, cancellations: CancellationResult[] = []) {
     if (!row.end_at) throw new HttpError(409, 'running', 'This session is still running in Clockify.');
     const span = localSpan(row.start_at, row.end_at, tz);
     const date = ch.weekday !== undefined ? addDaysIso(span.date, ch.weekday - span.weekday) : ch.dayShift ? shiftInWeek(span.date, ch.dayShift) : span.date;
@@ -355,6 +358,7 @@ export function createStandingScope(kit: EditKit) {
       location: ch.location !== undefined ? ch.location : row.location,
       room: ch.room !== undefined ? ch.room : row.room,
       status: ch.status !== undefined ? ch.status : row.session_status,
+      useFree: ch.useFree,
     };
     let live = row;
     let status: 'updated' | 'unchanged' | 'updated_old_kept';
@@ -366,6 +370,7 @@ export function createStandingScope(kit: EditKit) {
       const out = await kit.apply(req, row, target, settings, extra);
       live = out.row;
       status = out.status;
+      if (out.cancellation) cancellations.push(out.cancellation);
     }
     await syncMadeRow(db, live.clockify_id, { date, start, minutes, location: target.location, room: target.room, ...(ch.service?.id ? { serviceId: ch.service.id } : {}) }, req.auth!.user.id);
     return status;
@@ -520,7 +525,7 @@ export function createStandingScope(kit: EditKit) {
     a: {
       row: EntryRow;
       /** What the form sent: the new start and end, and the fields the change is read from. */
-      u: { projectId: string; taskId: string | null; start: string; end: string; location: string | null; room: string | null; status?: string };
+      u: { projectId: string; taskId: string | null; start: string; end: string; location: string | null; room: string | null; status?: string; useFree?: boolean };
       target: Target;
       scope: Exclude<EditScope, 'one'>;
       ids?: string[];
@@ -528,7 +533,7 @@ export function createStandingScope(kit: EditKit) {
       nextStatus: string | null;
       staff?: { id: string; clockifyUserId: string; name: string } | null;
     },
-  ): Promise<AppointmentDetail & { series: ScopeResult }> {
+  ): Promise<AppointmentDetail & { series: ScopeResult; cancellations?: CancellationResult[] }> {
     const { row, u, target, settings } = a;
     const s = await seriesOrThrow(row);
     await needFor(req, s);
@@ -558,9 +563,13 @@ export function createStandingScope(kit: EditKit) {
     }
     if ((u.location ?? null) !== (row.location || null)) ch.location = u.location ?? null;
     if ((u.room ?? null) !== (row.room || null)) ch.room = u.room ?? null;
-    if (u.status !== undefined && a.nextStatus !== row.session_status && a.nextStatus !== null) ch.status = a.nextStatus;
+    if (u.status !== undefined && a.nextStatus !== row.session_status && a.nextStatus !== null) {
+      ch.status = a.nextStatus;
+      if (u.useFree !== undefined) ch.useFree = u.useFree;
+    }
 
     const tally = new Tally();
+    const cancellations: CancellationResult[] = [];
     const extra = { scope: a.scope };
     const userId = req.auth!.user.id;
     // "This and following" / "All events" stop at this session's failure, as a single edit does; ticked ones don't.
@@ -570,7 +579,11 @@ export function createStandingScope(kit: EditKit) {
     let saved: EntryRow = row;
     // The session itself: a new therapist means a new entry, anything else an update.
     const applyOrigin = async (): Promise<{ status: 'updated' | 'unchanged' | 'updated_old_kept'; row: EntryRow }> => {
-      if (!a.staff) return kit.apply(req, row, target, settings, extra);
+      if (!a.staff) {
+        const out = await kit.apply(req, row, target, settings, extra);
+        if (out.cancellation) cancellations.push(out.cancellation);
+        return out;
+      }
       const out = await recreate(req, row, { ...target, ...(await typeForNewTherapist(row, a.staff.id, {}, wholeSeries)) }, a.staff.id, extra);
       return { status: out.oldKept ? 'updated_old_kept' : 'updated', row: out.row };
     };
@@ -640,7 +653,7 @@ export function createStandingScope(kit: EditKit) {
       await runAll(sorted, ordered, async (r) => {
         const entry = rows.get(r.id);
         if (!entry) return tally.fail('not_found');
-        await count(req, tally, () => changeMade(req, entry, ch, settings, extra, wholeSeries));
+        await count(req, tally, () => changeMade(req, entry, ch, settings, extra, wholeSeries, cancellations));
       });
     } else {
       tally.unchanged += others.length;
@@ -670,7 +683,7 @@ export function createStandingScope(kit: EditKit) {
 
     // Re-read this session: an edit that wasn't applied to it leaves it as it was.
     const fresh = originIn ? saved : await kit.loadRow(row.id);
-    return { ...(await kit.detail(req, fresh, settings)), series: result };
+    return { ...(await kit.detail(req, fresh, settings)), series: result, ...(cancellations.length ? { cancellations } : {}) };
   }
 
   // ─── DELETE with a scope ───

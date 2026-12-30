@@ -26,6 +26,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
+import { FreeCancellationTick, showCancellations } from '@/components/free-cancellation';
 import { StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { TherapistCancelHint } from '@/components/time-off-sessions/cancelled-hint';
 import { SessionTypeField } from '@/components/session-type';
@@ -48,6 +49,7 @@ interface FormState {
   location: string;
   room: string;
   status: string;
+  useFree: boolean;
   type: SessionType | null;
   coveringFor: string | null;
   tagMode: (typeof TAG_MODES)[number];
@@ -62,6 +64,7 @@ const EMPTY: FormState = {
   location: '',
   room: '',
   status: '',
+  useFree: true,
   type: 'one_time',
   coveringFor: null,
   tagMode: 'add',
@@ -81,6 +84,7 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
   if (f.on.status) {
     if (!f.status) return { missing: 'Pick a status' };
     c.status = f.status;
+    if (!f.useFree) c.useFree = false;
   }
   if (f.on.type && f.type !== 'standing') {
     c.type = f.type;
@@ -223,14 +227,15 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
   const rowIds = rows.map((r) => r.id);
   const previewEnabled = open && form.on.status && form.status !== '' && rowIds.length > 0 && rowIds.length <= 500;
   const statusPreview = useQuery({
-    queryKey: ['appointments', 'status-preview', rowIds, form.status],
+    queryKey: ['appointments', 'status-preview', rowIds, form.status, form.useFree],
     queryFn: () =>
       api<StatusPreviewResponse>('/appointments/status-preview', {
         method: 'POST',
-        body: { ids: rowIds, status: form.status } satisfies StatusPreview,
+        body: { ids: rowIds, status: form.status, useFree: form.useFree } satisfies StatusPreview,
       }),
     enabled: previewEnabled,
     retry: false,
+    placeholderData: (prev, q) => (q?.queryKey[3] === form.status ? prev : undefined),
   });
   const statusPreviewNote = previewEnabled
     ? statusPreviewMessage({
@@ -250,6 +255,8 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
     onSuccess: (r) => {
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
       if (!r.failed) toast.success(`${r.updated} session${r.updated === 1 ? '' : 's'} saved to Clockify.`);
+      const clients = new Map(rows.map((row) => [row.id, row.clientName]));
+      showCancellations(r.cancellations, (id) => clients.get(id));
     },
   });
 
@@ -394,7 +401,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                     id={`${ids}-status`}
                     value={form.status}
                     options={options.data!.statuses}
-                    onChange={(status) => set({ status })}
+                    onChange={(status) => set({ status, useFree: true })}
                   />
                   <p
                     aria-live="polite"
@@ -409,6 +416,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   >
                     {statusPreviewNote?.text ?? ''}
                   </p>
+                  {!form.on.client && !form.on.billable && <FreeCancellationTick preview={statusPreview.data} checked={form.useFree} onChange={(useFree) => set({ useFree })} />}
                   {form.on.status && <TherapistCancelHint status={form.status} />}
                 </FieldBlock>
               )}

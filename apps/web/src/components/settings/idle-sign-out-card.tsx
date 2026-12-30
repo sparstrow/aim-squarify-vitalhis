@@ -3,13 +3,12 @@ import { TriangleAlert } from 'lucide-react';
 import { IDLE_SIGN_OUT_CHOICES, type ClinicSettings } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { HelpTarget } from '@/components/help/help-target';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { SettingsCard } from '@/components/settings/parts';
 import { ErrorState } from '@/components/states';
 
 /** "15 minutes", "1 hour", "8 hours". */
@@ -26,24 +25,16 @@ export function IdleSignOutCard({ settings, disabled, onSave }: { settings: { da
   // Saved some other way (the API takes any number of minutes): still shown as what it is.
   if (minutes && !choices.includes(minutes)) choices.push(minutes);
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={SETTINGS_HELP.idleSignOut}>Sign out after inactivity</HelpTarget>
-        </CardTitle>
-        <CardDescription>Keeps client information off a screen nobody is watching. A shorter time is safer.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <SettingsCard id="idle-sign-out" className="max-w-3xl" title="Sign out after inactivity" help={SETTINGS_HELP.idleSignOut}>
         {settings.isError ? (
           <ErrorState message={settings.error?.message ?? 'The settings could not be loaded.'} onRetry={() => void settings.refetch()} />
         ) : minutes === undefined ? (
           <Skeleton className="h-12 w-full" />
         ) : (
           <>
-            <div className="flex items-start justify-between gap-4 max-md:flex-col">
+            <div className="flex items-center justify-between gap-4 max-md:flex-col max-md:items-start">
               <div className="min-w-0 space-y-0.5">
                 <Label htmlFor="setting-idle-sign-out">Time without activity</Label>
-                <p className="text-sm text-muted-foreground">Everyone gets a warning one minute before. Tabs already open follow a change within a few minutes.</p>
               </div>
               <Select value={String(minutes)} onValueChange={(v) => (v === '0' ? setConfirming(true) : onSave(Number(v)))} disabled={disabled}>
                 <SelectTrigger id="setting-idle-sign-out" className="w-36 shrink-0 max-md:w-full">
@@ -68,7 +59,6 @@ export function IdleSignOutCard({ settings, disabled, onSave }: { settings: { da
             )}
           </>
         )}
-      </CardContent>
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -93,6 +83,6 @@ export function IdleSignOutCard({ settings, disabled, onSave }: { settings: { da
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </SettingsCard>
   );
 }
