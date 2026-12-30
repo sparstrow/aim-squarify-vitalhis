@@ -156,6 +156,13 @@ describe('standing weekly sessions', () => {
     expect(theirs[0]!.warnings).toEqual([{ kind: 'therapist_clash', count: 1 }]);
     const mine = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json().standing as StandingSession[];
     expect(mine.find((s) => s.start === '09:00')!.warnings).toEqual([{ kind: 'therapist_clash', count: 1 }]);
+
+    // The other client stopped: theirs is only a record, so neither row has a clash.
+    const nine = async (of: string, start: string) => ((await req('GET', `/api/clients/${of}/agreed-schedule`, h.scheduler!)).json().standing as StandingSession[]).find((s) => s.start === start)!.warnings;
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [other]);
+    expect([await nine(client, '09:00'), await nine(other, '10:00')]).toEqual([[], []]);
+    await t.db.query(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [other]);
+    expect(await nine(client, '09:00')).toEqual([{ kind: 'therapist_clash', count: 1 }]);
   });
 
   it('warns about booking status and a last day inside the dates', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BULK_EDIT_MAX } from './limits.ts';
 import { usualLocationSchema } from './service-locations.ts';
 import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
@@ -299,7 +300,7 @@ export type AppointmentSaved = AppointmentDetail & { cancellations?: Cancellatio
 // ─── Bulk edit: the same change applied to many sessions ───
 
 /** Most sessions one bulk edit can change (the largest page). */
-export const BULK_EDIT_MAX = 500;
+export { BULK_EDIT_MAX };
 export const TAG_MODES = ['add', 'remove', 'replace'] as const;
 
 /** Only the fields present are changed; everything else on each session stays as it is. */

@@ -534,6 +534,26 @@ describe('services a client takes', () => {
     expect(await change('restart')).toMatchObject({ saved: true, services: [{ endedOn: null }] });
   });
 
+  it('books nothing on a paused day, and says what is missing after a resume', async () => {
+    await change('pause', { from: dayAt(30) });
+    const { rows } = await t.db.query<{ name: string }>(`SELECT name FROM services WHERE id = $1`, [service]);
+    expect(rows[0]!.name).toBe('Speech Therapy - Clinic');
+    const booked = await use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date: dayAt(31), start: '10:00', end: '11:00' }] });
+    expect(booked).toMatchObject({ saved: false, heldBack: true, next: expect.stringContaining('change_client_service') });
+    expect(booked.saveAnyway).toBeUndefined();
+    // Nothing was planned then, so nothing is missing.
+    expect(await change('resume', { date: dayAt(35) })).not.toHaveProperty('missingSessions');
+    // A cancelled one during the pause.
+    await t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, session_status, raw, source_hash)
+       SELECT c.workspace_id, 'paused-cancelled', c.clockify_project_id, st.clockify_user_id, 'Speech Therapy - Clinic', ($3 || 'T15:00:00Z')::timestamptz, ($3 || 'T16:00:00Z')::timestamptz, 'Cancellation - More than 24hr Notice (Non-Billable)', '{}', 'h'
+         FROM clients c, staff st WHERE c.id = $1 AND st.id = $2`,
+      [clientId, staffId, dayAt(36)],
+    );
+    expect(await change('resume', { date: dayAt(34) })).toMatchObject({ saved: true, missingSessions: [{ date: dayAt(36), staffId, how: 'cancelled', maybeAnotherReason: true }] });
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE clockify_id = 'paused-cancelled'`);
+  });
+
   it('pauses from a day ahead, keeps the pauses before, and takes off one that never happened', async () => {
     // The booked session is before the pause, so it stays and nothing is held back.
     expect(await change('pause', { from: dayAt(30) })).toMatchObject({ saved: true, services: [{ onHold: false, pauses: [{ from: dayAt(30), expectedBack: null, firstDayBack: null }] }] });

@@ -24,7 +24,7 @@ import {
 import { MY_NOTIFICATIONS_HELP } from '@/components/my-notifications/help';
 import { MyNotificationList, MySettingsLink } from '@/components/my-notifications/list';
 import { useMyNotificationSettings, useMyUnread } from '@/lib/my-notifications';
-import { ResumeDialog } from '@/components/service-hold';
+import { ResumeDialog } from '@/components/service-resume';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 

@@ -9,7 +9,7 @@ Its own page, **Sick-day cover** (`/cover`, menu under Planning and in the comma
 - **Also off:** the others with time off that day, approved or asked for.
 - **Already covered:** their sessions that day somebody else already has ([coverage](../session-type/README.md) for them), and with whom. They aren't counted as to cover.
 - **Decided:** their sessions marked "Therapist time off" or cancelled by them that are covered, moved, declined or cancelled by the clinic, and how.
-- How many cancelled sessions were left out, and how many of their recurring sessions that weekday are neither booked nor drafted.
+- How many cancelled sessions were left out, and how many of their recurring sessions that weekday are neither booked nor drafted (not those of clients who have stopped).
 
 **The sessions listed:**
 - Client sessions in Clockify starting that day (clinic time), except cancelled ones (a tag starting "Cancel…", or a cancellation fee) and late pick-up fees.
