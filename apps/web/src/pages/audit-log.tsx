@@ -153,7 +153,6 @@ export function AuditLogPage() {
         compact
         help={ADMIN_HELP.auditLog}
         title="Audit log"
-        description="Every sign-in and every access to protected records. Entries can’t be edited or deleted."
         actions={
           canExport ? (
             <span className="inline-flex items-center gap-1">

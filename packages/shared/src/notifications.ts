@@ -74,14 +74,13 @@ export const NOTIFICATION_SETTING_KINDS = ['staff_left', 'client_left'] as const
 export type NotificationSettingKind = (typeof NOTIFICATION_SETTING_KINDS)[number];
 
 /** Settings, grouped by the module they belong to. New modules and notifications are added here. */
-export const NOTIFICATION_SETTINGS: { module: string; settings: { kind: NotificationSettingKind; label: string; description: string }[] }[] = [
+export const NOTIFICATION_SETTINGS: { module: string; settings: { kind: NotificationSettingKind; label: string }[] }[] = [
   {
     module: 'Clients',
     settings: [
       {
         kind: 'client_left',
         label: 'A client’s last day has passed',
-        description: 'The day after their last day, their status is set to Stopped service. Notify owners and admins when that happens.',
       },
     ],
   },
@@ -91,7 +90,6 @@ export const NOTIFICATION_SETTINGS: { module: string; settings: { kind: Notifica
       {
         kind: 'staff_left',
         label: 'A therapist’s last day has passed',
-        description: 'The day after their last day, they’re set to inactive and their app account is turned off. Notify owners and admins when that happens.',
       },
     ],
   },

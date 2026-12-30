@@ -28,7 +28,6 @@ export type JobUpdate = z.infer<typeof jobUpdateSchema>;
 
 export interface JobDefinition {
   name: string;
-  description: string;
   /** Which kinds of schedule this job allows. */
   kinds: readonly ScheduleKind[];
   defaultEnabled: boolean;
@@ -38,21 +37,18 @@ export interface JobDefinition {
 export const JOBS: Record<JobId, JobDefinition> = {
   auto_sessions: {
     name: 'Make sessions ahead',
-    description: 'Creates each client’s sessions in Clockify for the coming weeks from their recurring sessions, and the coming dates of groups that repeat every week.',
     kinds: ['weekly'],
     defaultEnabled: false,
     defaultSchedule: { kind: 'weekly', weekday: 7, time: '01:00' },
   },
   clockify_sync: {
     name: 'Clockify sync',
-    description: 'Brings sessions, clients and staff from Clockify into the app so calendars and lists are up to date.',
     kinds: ['every'],
     defaultEnabled: true,
     defaultSchedule: { kind: 'every', minutes: 15 },
   },
   last_days: {
     name: 'Last days',
-    description: 'Once a staff member’s or client’s last day has passed, sets them inactive, turns off staff accounts and tells owners and admins. Also reminds them a week ahead when a paused service is due back.',
     kinds: ['daily'],
     defaultEnabled: true,
     defaultSchedule: { kind: 'daily', time: '00:05' },

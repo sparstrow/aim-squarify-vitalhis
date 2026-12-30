@@ -72,7 +72,6 @@ export function GenderRuleSetting({ on }: { on: boolean }) {
         id="setting-gender-rule"
         label="No male therapists for female clients"
         help={GENDER_HELP.rule}
-        description="They’re greyed out when booking and left out by the Slot Finder. Sessions already booked stay and are flagged."
         note={problems}
       >
         <Switch

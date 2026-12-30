@@ -9,7 +9,7 @@ export const JOBS_HELP = {
   },
   autoSessions: {
     title: 'Make sessions ahead',
-    body: 'Creates each client’s sessions in Clockify for the coming weeks from their recurring sessions, so nobody has to build the weeks by hand. Sessions with warnings are still created; you can review them from the result.',
+    body: 'Creates each client’s sessions in Clockify for the coming weeks from their recurring sessions, and the coming dates of groups that repeat every week, so nobody has to build the weeks by hand. Sessions with warnings are still created; you can review them from the result.',
     note: 'Check the Weekly recurring sessions page before switching it on. Off to begin with.',
   },
   clockifySync: {
@@ -19,7 +19,7 @@ export const JOBS_HELP = {
   },
   lastDays: {
     title: 'Last days',
-    body: 'Once a staff member’s or client’s last day has passed, sets them inactive (staff accounts are turned off, clients move to stopped service) and tells owners and admins.',
+    body: 'Once a staff member’s or client’s last day has passed, sets them inactive (staff accounts are turned off, clients move to stopped service) and tells owners and admins. It also reminds them a week ahead when a paused service is due back.',
     note: 'While it is off, they keep their access and status until it runs again.',
   },
   schedule: {

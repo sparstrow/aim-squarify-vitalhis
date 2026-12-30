@@ -17,7 +17,7 @@ import {
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -98,7 +98,7 @@ export function ScheduledJobsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <SettingsBody>
-      <PageHeader compact title="Scheduled jobs" description="What the app does by itself, and when." help={JOBS_HELP.page} />
+      <PageHeader compact title="Scheduled jobs" help={JOBS_HELP.page} />
       {jobs.isError ? (
         <ErrorState message={jobs.error.message} onRetry={() => void jobs.refetch()} />
       ) : !jobs.data ? (
@@ -154,12 +154,11 @@ function JobCard({ job }: { job: JobStatus }) {
   return (
     <Card className="gap-3 rounded-lg py-4 shadow-none">
       <CardHeader className="px-4">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <CardTitle>
               <HelpTarget help={JOB_HELP[job.id]}>{def.name}</HelpTarget>
             </CardTitle>
-            <CardDescription>{def.description}</CardDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <HelpTarget help={JOBS_HELP.enabled}>

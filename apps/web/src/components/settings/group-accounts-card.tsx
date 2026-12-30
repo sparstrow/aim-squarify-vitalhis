@@ -54,7 +54,7 @@ export function GroupAccountsCard() {
   const failed = settings.isError ? settings : staff.isError ? staff : null;
 
   return (
-    <SettingsCard id="group-accounts" title="Group program accounts" help={SETTINGS_HELP.groupAccounts} description="Accounts that group clients are booked under. Several clients at the same time there isn’t a double-booking.">
+    <SettingsCard id="group-accounts" title="Group program accounts" help={SETTINGS_HELP.groupAccounts}>
         {failed ? (
           <ErrorState message={failed.error!.message} onRetry={() => void failed.refetch()} />
         ) : !settings.data || !staff.data ? (
