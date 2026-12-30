@@ -15,6 +15,7 @@ import {
   serviceKey,
   type BookingStatus,
   type ClientGoal,
+  type WeekGoal,
   type DraftPerson,
   type DraftPlace,
   type DraftWarning,
@@ -43,6 +44,7 @@ import { prepareDraftChecks, type DraftToCheck } from './draft-checks.ts';
 import { draftToCheckRow, loadAgreedRows, loadDraftRows, type AgreedRow, type DraftSessionRow } from './draft-rows.ts';
 import { fromMin, sessionLengths, windowsOn } from './schedule-proposals.ts';
 import { isoWeekday, toMin } from './slot-finder.ts';
+import { withOtherWeek } from './goal-weeks.ts';
 import { loadOffers } from './staff-offers.ts';
 import { loadUsualLocations } from './service-locations.ts';
 import { loadClosedDays } from './holidays.ts';
@@ -65,7 +67,7 @@ const STEP = 30;
 const SHORTEST = 30;
 
 /** Warnings it doesn't act on: a reminder, or something a person decides. */
-const LEFT_TO_PEOPLE = new Set(['tell_family', 'coverage_again', 'time_off_undecided', 'not_time_off']);
+const LEFT_TO_PEOPLE = new Set(['tell_family', 'coverage_again', 'time_off_undecided', 'not_time_off', 'off_week']);
 /** The time itself works; only its place among the family's other sessions doesn't. */
 const GROUPING = new Set(['sibling_apart', 'not_stacked', 'split_days']);
 /** Left as it is, and listed: only the family's other sessions are in the way, the client has two therapists at once, or it's not their usual location. */
@@ -147,7 +149,7 @@ interface World {
   keepAway: boolean;
   staff: Staff[];
   clients: Map<string, Client>;
-  goals: ClientGoal[];
+  goals: WeekGoal[];
   /** By goal: the services the client takes for it this week. */
   goalServices: Map<string, ClientGoal['services']>;
   goalTolerance: number;
@@ -237,7 +239,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
       return mine.length && !mine.some((t) => t.paused) ? [[g.id, g.services.filter((s) => mine.some((t) => t.service_id === s.id))] as const] : [];
     }),
   );
-  const goals = everyGoal.filter((g) => goalServices.has(g.id));
+  const goals = await withOtherWeek(q, config, everyGoal.filter((g) => goalServices.has(g.id)), weekStart);
   const clientIds = [...new Set([...rows.map((r) => r.client_id), ...agreedRows.filter(inScope).map((r) => r.client_id), ...goals.map((g) => g.clientId)])];
   const { rows: clients } = await q.query<Client>(`SELECT id, name, workspace_id, clockify_project_id AS project_id FROM clients WHERE id = ANY($1::uuid[])`, [clientIds]);
   const staffIds = [...new Set([...staff.map((s) => s.id), ...rows.map((r) => r.staff_id), ...agreedRows.map((r) => r.staff_id)])];
@@ -748,14 +750,16 @@ class Plan {
     return !!st;
   }
 
-  private goalMinutes(g: ClientGoal): number[] {
+  private goalMinutes(g: WeekGoal): number[] {
     return [
+      // One that is for 2 weeks: the other week counts too, so an off week isn't filled.
+      ...(g.otherWeek ?? []),
       ...this.sessions.filter((s) => s.clientId === g.clientId && goalCounts(g, s.serviceName)).map((s) => s.minutes),
       ...this.w.other.filter((o) => o.clientId === g.clientId && goalCounts(g, o.service)).map((o) => o.to - o.from),
     ];
   }
   /** Goals this week falls short of. A client away some days has a shorter week on purpose. */
-  gaps(): { goal: ClientGoal; gap: GoalGap; missing: number[] }[] {
+  gaps(): { goal: WeekGoal; gap: GoalGap; missing: number[] }[] {
     return this.w.goals.flatMap((goal) => {
       const p = goalProgress(goal, this.goalMinutes(goal), this.w.goalTolerance);
       if (p.status !== 'short' || this.w.awayThisWeek.has(goal.clientId) || !this.w.clients.has(goal.clientId)) return [];

@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SCOPE_HELP = {
   choice: {
     title: 'Which events to change',
-    body: 'This session repeats every week: it is part of the client’s recurring session. Pick how far your change goes. Sessions that have already happened are never changed this way.',
+    body: 'This session repeats: it is part of the client’s recurring session. Pick how far your change goes. Sessions that have already happened are never changed this way.',
     options: [
       { value: 'one', label: 'This event', desc: 'Just this one in Clockify. The rest of the series (and any recurring session) stays as it is.' },
       {
@@ -32,6 +32,10 @@ export const SCOPE_HELP = {
   upcoming: {
     title: 'Weeks to come',
     body: 'Make sessions ahead runs every week and books the recurring session for the coming weeks. Dates that clash with something already booked, or that need a look, are listed here.',
+  },
+  repeats: {
+    title: 'Repeats',
+    body: 'Every week, or every 2 weeks counted from this appointment. In the weeks between, nothing is made and the therapist is free.',
   },
   until: {
     title: 'Until',

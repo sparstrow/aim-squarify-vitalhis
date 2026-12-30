@@ -60,7 +60,7 @@ export function showScopeResult(r: ScopeResult, verb: 'changed' | 'deleted') {
 
 export const MARK_TEXT: Record<SeriesKind, string> = {
   booked: 'Part of a weekly series booked together',
-  standing: 'Repeats every week (recurring session)',
+  standing: 'Repeats (recurring session)',
 };
 
 /** The small muted repeat symbol after a client's name, with what it means on hover or focus. */

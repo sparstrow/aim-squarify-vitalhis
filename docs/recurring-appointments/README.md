@@ -3,12 +3,12 @@
 ## Overview
 A session can be one of a weekly **recurring series**:
 - **Weekly recurring series:** the sessions of a client's recurring session, made by the "Make sessions ahead" job,
-  a published draft week, **Repeats weekly**, or **Add to recurring sessions** (see
+  a published draft week, **Repeats**, or **Add to recurring sessions** (see
   [standing-sessions](../standing-sessions/README.md) and [auto-sessions](../auto-sessions/README.md)).
-- **Booked series:** older weekly bookings, from before Repeats weekly made recurring sessions. They still
+- **Booked series:** older weekly bookings, from before Repeats made recurring sessions. They still
   work as before; Add to recurring sessions turns one into a weekly recurring series.
 
-**Repeats weekly** (New session, also from the Slot Finder) makes one recurring session per weekday picked. It
+**Repeats** (New session, also from the Slot Finder; every week, or every 2 weeks counted from the week of **Starts on**) makes one recurring session per weekday picked. It
 keeps going, or ends after a number of sessions or on a date. Only the first weeks are booked at once: up to the
 end of the weeks the job covers (*Weeks of sessions ahead*), and at least one week from the start. The job makes
 the rest. A date unticked in the list is remembered, so the job never makes it. Tags, status and billable apply
@@ -22,7 +22,7 @@ is written to Clockify; the job makes the missing weeks.
 
 Such a session shows a small muted **repeat symbol**: in the top right corner of its card on the calendars
 (`recurring` on `POST /api/calendar/query`), and after the client's name in the Appointments table,
-on the phone cards and in the session details pane ("Part of a weekly recurring session" or "Part of a weekly series booked together", with ⓘ help). Hover or
+on the phone cards and in the session details pane ("Part of a recurring session" or "Part of a weekly series booked together", with ⓘ help). Hover or
 focus the symbol to see which.
 
 Editing one (**Save changes** in the edit form) or deleting one (**Delete** in the details pane) first asks

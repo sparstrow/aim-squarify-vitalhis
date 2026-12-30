@@ -30,7 +30,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { dayName, shortDate, StandingDetailsPane, StandingFormSheet, standingListKey, StandingRemoveDialog } from '@/components/standing-session-sheets';
-import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
+import { standingTimeText, warningText, repeatsText } from '@/components/schedule/standing-sessions';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
 import { toneFor } from '@/lib/calendar';
@@ -64,7 +64,7 @@ const problemsOf = (s: StandingListRow) => s.warnings.filter((w) => !isWarningNo
 
 /** "From Jan 4, 2027 · Until Feb 1, 2027", for one that hasn't started or has an end. */
 function datesText(s: StandingListRow): string | null {
-  const parts = [s.startsOn > today() && `From ${shortDate(s.startsOn)}`, s.endsOn && `Until ${shortDate(s.endsOn)}`].filter(Boolean);
+  const parts = [repeatsText(s), s.startsOn > today() && `From ${shortDate(s.startsOn)}`, s.endsOn && `Until ${shortDate(s.endsOn)}`].filter(Boolean);
   return parts.length ? parts.join(' · ') : null;
 }
 
@@ -75,7 +75,7 @@ function Totals({ rows }: { rows: readonly StandingListRow[] }) {
   return (
     <p className="text-xs text-muted-foreground" aria-live="polite">
       <HelpTarget help={SCHEDULE_HELP.personRecurring}>
-        {w.running.length} {w.running.length === 1 ? 'recurring session' : 'recurring sessions'} a week · {formatHours(w.minutes * 60)}
+        {w.running.length} {w.running.length === 1 ? 'recurring session' : 'recurring sessions'}{w.everyTwo ? ` (${w.everyTwo} every 2 weeks)` : ' a week'} · {formatHours(w.minutes * 60)}{w.everyTwo ? ' a week' : ''}
         {w.later > 0 && ` · ${w.later} more ${w.later === 1 ? 'starts' : 'start'} later`}
         {toCheck > 0 && <span className="font-medium text-amber-700 dark:text-amber-400"> · {toCheck} to check</span>}
       </HelpTarget>
@@ -136,7 +136,7 @@ function RecurringFrame({
             </Button>
           }
         >
-          {own ? 'No weekly session is set up with you.' : 'staffId' in person ? 'No weekly session is set up with them.' : 'No weekly session is set up for them.'}
+          {own ? 'No recurring session is set up with you.' : 'staffId' in person ? 'No recurring session is set up with them.' : 'No recurring session is set up for them.'}
         </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">

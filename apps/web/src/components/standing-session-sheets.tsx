@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
-import { minutesText, type StandingBulkResult, type StandingBulkUpdate, type StandingListRow, type StandingOptions, isWarningNote } from '@vitalhis/shared';
+import { minutesText, REPEAT_LABELS, type StandingBulkResult, type StandingBulkUpdate, type StandingListRow, type StandingOptions, isWarningNote } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -112,6 +112,7 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
           </Detail>
           <Detail label="Day">{dayName(row.weekday)}</Detail>
           <Detail label="Time">{standingTimeText(row)}</Detail>
+          <Detail label="Repeats">{REPEAT_LABELS[row.everyWeeks]}</Detail>
           <Detail label="Length">{minutesText(row.minutes)}</Detail>
           <Detail label="Location">{row.location ?? 'Not set'}</Detail>
           <Detail label="Room">{row.room ?? 'Not set'}</Detail>
@@ -139,7 +140,7 @@ export function StandingFormSheet({ target, onClose }: { target: { row: Standing
       <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
         <SheetHeader className="pr-12">
           <SheetTitle className="truncate">{target?.row ? target.row.clientName : 'New recurring session'}</SheetTitle>
-          <SheetDescription>{target?.row ? 'Change this weekly session.' : 'One weekly session: pick the client first.'}</SheetDescription>
+          <SheetDescription>{target?.row ? 'Change this weekly session.' : 'Pick the client first.'}</SheetDescription>
         </SheetHeader>
         {target && <FormBody key={target.row?.id ?? 'new'} row={target.row} onClose={onClose} />}
       </SheetContent>

@@ -39,6 +39,7 @@ Each read keeps its own permission check and audit event (`client.viewed`, `cale
 ## Notes
 - Supervision this month isn't in the Summary: it's a count for supervisors, with no warning when it's short.
 - Weekly goals count cancelled sessions, as Client view does; the sentence says when it did.
+- A recurring session that is every 2 weeks says so, with its next date, and counts for half in a therapist's hours a week. A goal for 2 weeks counts both weeks (`otherWeek`).
 - Names never decide a pronoun: it always says "they".
 - Adding something to a profile? Add its sentence here too, with a test in `apps/api/test/profile-summary.test.ts`.
 - Not included: price group and rates, and any shortening of notes. An AI "Summarize the notes" button was left for later, until the AI runs on a service covered for client information ([Ask VitalHIS](../ai-chat/README.md)).

@@ -2,13 +2,26 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for the scheduling assistant (agreed schedule, goals, standing sessions). */
 export const SCHEDULE_HELP = {
+  repeats: {
+    title: 'Repeats',
+    body: 'Every week, or every 2 weeks. In the weeks it’s off, nothing is made or drafted and the therapist is free at that time, so another client can have the weeks between.',
+  },
+  firstSession: {
+    title: 'First session',
+    body: 'Decides which weeks it’s on: this date, then every second week. If you change its day or time later, it stays on the same weeks.',
+  },
+  offWeeks: {
+    title: 'Planned in the weeks off',
+    body: 'These were made while the session came in those weeks too. Delete the ones the client isn’t coming to. Ones you keep stay booked, and get a warning until someone cancels or deletes them.',
+    note: 'To charge for a late cancellation, keep the session and cancel it on the calendar instead.',
+  },
   recurringLayout: {
     title: 'List or Calendar',
-    body: 'The same recurring sessions as a list, or as a usual week with a column for each weekday. It has no dates: it’s what every week should look like. Click a session for its details.',
+    body: 'The same recurring sessions as a list, or as a usual week with a column for each weekday. It has no dates: one that comes every 2 weeks says so. Click a session for its details.',
   },
   personRecurring: {
     title: 'Their usual week',
-    body: 'The recurring sessions that still have a date to come, and what they add up to in a week. Ones that start later are counted apart. Click one to see it, change it or remove it.',
+    body: 'The recurring sessions that still have a date to come, and what they add up to in a week (one every 2 weeks counts for half). Ones that start later are counted apart. Click one to see it, change it or remove it.',
     note: 'Kept in VitalHIS only. What is actually booked on a date is under Booked sessions.',
   },
   therapistRecurring: {
@@ -30,8 +43,8 @@ export const SCHEDULE_HELP = {
     note: 'Kept in VitalHIS only. Needs the “Plan schedules” permission.',
   },
   weeklyGoals: {
-    title: 'Weekly goals',
-    body: 'The therapy agreed with the family for a discipline, in hours or sessions a week, and the session length (e.g. 6 h as 2 h × 3). They can split it between the clinic, home and online: all of those sessions count. Supervision and assessments don’t. The week views tick each goal against what is booked that week.',
+    title: 'Goal',
+    body: 'The therapy agreed with the family for a discipline, in hours or sessions, a week or every 2 weeks, and the session length (e.g. 6 h as 2 h × 3). They can split it between the clinic, home and online: all of those sessions count. Supervision and assessments don’t. The week views tick each goal against what is booked that week. A goal for every 2 weeks counts both of its weeks, so the week with no session isn’t short.',
     note: 'To change a goal from a date (a renewal), add a new goal from that date: the old one ends the day before.',
   },
   standingSessions: {
@@ -45,7 +58,7 @@ export const SCHEDULE_HELP = {
   },
   tally: {
     title: 'Recurring sessions vs. goal',
-    body: 'What the recurring sessions for this service add up to in a normal week, compared with the goal. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
+    body: 'What the recurring sessions for this service add up to, compared with the goal. One that comes every 2 weeks counts for half a week. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
   },
   draftMode: {
     title: 'Draft',
@@ -134,8 +147,8 @@ export const SCHEDULE_HELP = {
     body: 'These move together. Type the length in hours and minutes and the end moves; change the start and the length stays; change the end and the length follows. Times go in steps of 5 minutes, up to 12 hours, and the session must end by midnight.',
   },
   serviceWeek: {
-    title: 'Each week',
-    body: 'What the recurring sessions give of this service in the current week. Together, the services of a discipline make up its weekly goal: to change the split, change the recurring sessions.',
+    title: 'Recurring',
+    body: 'What the recurring sessions running this week give of this service. Together, the services of a discipline make up its goal: to change the split, change the recurring sessions.',
   },
   supervisionHours: {
     title: 'Supervision this month',

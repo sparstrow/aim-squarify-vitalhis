@@ -1,8 +1,9 @@
 import type { FastifyRequest } from 'fastify';
-import { isCancelledSession, type MadeSession, type NameRules } from '@vitalhis/shared';
+import { isCancelledSession, nextRepeat, type RepeatWeeks, type MadeSession, type NameRules } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { addDaysIso, nextWeekday } from './agreed-schedule.ts';
+import { addDaysIso, repeatsOf } from './agreed-schedule.ts';
+import { onWeekSql, repeatColumns } from './repeat.ts';
 import { localSpan } from './clinic-time.ts';
 
 /**
@@ -47,6 +48,8 @@ export interface StandingRow {
   staff_name: string;
   staff_user_id: string;
   weekday: number;
+  every_weeks: RepeatWeeks;
+  anchor_week: string | null;
   start: string;
   minutes: number;
   location: string | null;
@@ -61,7 +64,7 @@ export interface StandingRow {
 /** One standing session (a removed one too), locked when `lock`. */
 export async function loadStandingRow(q: DbClient, id: string, lock = false): Promise<StandingRow | null> {
   const { rows } = await q.query<Omit<StandingRow, 'first' | 'deleted'> & { deleted_at: Date | null }>(
-    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name, st.clockify_user_id AS staff_user_id, ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes,
+    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name, st.clockify_user_id AS staff_user_id, ss.weekday, ${repeatColumns('ss')}, left(ss.start_time::text, 5) AS start, ss.minutes,
             ss.location, ss.room, to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on, ss.deleted_at
        FROM standing_sessions ss JOIN services sv ON sv.id = ss.service_id JOIN staff st ON st.id = ss.staff_id
       WHERE ss.id = $1${lock ? ' FOR UPDATE OF ss' : ''}`,
@@ -70,7 +73,7 @@ export async function loadStandingRow(q: DbClient, id: string, lock = false): Pr
   const r = rows[0];
   if (!r) return null;
   const { deleted_at, ...rest } = r;
-  return { ...rest, first: nextWeekday(r.starts_on, r.weekday), deleted: deleted_at !== null };
+  return { ...rest, first: nextRepeat(repeatsOf(r), r.weekday, r.starts_on), deleted: deleted_at !== null };
 }
 
 /** The `services` row (a client service) with this Clockify task name, or null. */
@@ -118,8 +121,8 @@ export async function changeStandingFrom(
   }
   await tx.query(`UPDATE standing_sessions SET ends_on = $2, updated_by = $3 WHERE id = $1`, [standing.id, addDaysIso(from, -1), userId]);
   const { rows } = await tx.query<{ id: string }>(
-    `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
+    `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by, every_weeks, anchor_week)
+     VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11, $12, $13) RETURNING id`,
     [
       standing.client_id,
       next.serviceId,
@@ -132,6 +135,9 @@ export async function changeStandingFrom(
       from,
       standing.ends_on && standing.ends_on >= from ? standing.ends_on : null,
       userId,
+      // On the same weeks as before.
+      standing.every_weeks,
+      standing.anchor_week,
     ],
   );
   const newId = rows[0]!.id;
@@ -201,6 +207,28 @@ export async function dropDraftsFrom(tx: DbClient, userId: string, standingId: s
     [standingId, from, userId],
   );
   return rowCount ?? 0;
+}
+
+/**
+ * Drafts (not in Clockify yet) of a standing session in weeks it's off, from a date. They're removed and let go of it, so
+ * a later change back to every week makes those weeks again.
+ */
+export async function dropOffWeekDrafts(tx: DbClient, userId: string, standingId: string, from: string): Promise<number> {
+  const { rowCount } = await tx.query(
+    `UPDATE draft_sessions d SET deleted_at = now(), updated_by = $3, standing_session_id = NULL FROM standing_sessions ss
+      WHERE ss.id = $1 AND d.standing_session_id = ss.id AND d.on_date >= $2::date AND d.clockify_entry_id IS NULL AND d.deleted_at IS NULL AND NOT ${onWeekSql('ss', 'd.on_date')}`,
+    [standingId, from, userId],
+  );
+  return rowCount ?? 0;
+}
+
+/** A session deleted in Clockify in a week its standing session is off lets go of it, for the same reason. */
+export async function letGoOffWeek(q: DbClient, userId: string, clockifyId: string): Promise<void> {
+  await q.query(
+    `UPDATE draft_sessions d SET standing_session_id = NULL, updated_by = $2 FROM standing_sessions ss
+      WHERE d.clockify_entry_id = $1 AND ss.id = d.standing_session_id AND NOT ${onWeekSql('ss', 'd.on_date')}`,
+    [clockifyId, userId],
+  );
 }
 
 /** The draft row of a session in Clockify takes the values it now has there. */

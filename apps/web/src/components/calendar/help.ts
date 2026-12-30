@@ -43,7 +43,7 @@ export const CALENDAR_HELP = {
   filter: {
     title: 'Filter',
     body: 'Shows only the sessions you want to see: by location, session type, status, setting (clinic, in-home, online…), discipline, service, staff, client or room. Tick several values of one field to see any of them; fields add up. In the Staff and Client views, only the people with a matching session stay listed. The number beside each value is how many sessions have it in the dates shown.',
-    note: 'A field is only offered when the sessions differ in it. In the Client view, planners can also filter by Weekly goal. Advanced (Shift+F) combines conditions: any of them, groups, “is not”. Views (V) keeps your filters under a name, for you only. Weekly goals and hours goals always count every session, whatever is filtered.',
+    note: 'A field is only offered when the sessions differ in it. In the Client view, planners can also filter by Goal. Advanced (Shift+F) combines conditions: any of them, groups, “is not”. Views (V) keeps your filters under a name, for you only. Weekly goals and hours goals always count every session, whatever is filtered.',
   },
   showing: {
     title: 'What the calendar shows',
@@ -71,8 +71,8 @@ export const CALENDAR_HELP = {
     body: 'A dashed outline means the session has no end time yet: the timer is still running in Clockify. It shows its real length once it is stopped.',
   },
   repeats: {
-    title: 'Repeats weekly',
-    body: 'The repeat symbol in the corner of a session means it is part of a recurring session, so it happens every week.',
+    title: 'Repeats',
+    body: 'The repeat symbol in the corner of a session means it is part of a recurring session, so it happens every week or every 2 weeks.',
     note: 'Very narrow cards in the Schedule leave the symbol out: hover one to see it. To make a session repeat, open it and click Add to recurring sessions.',
   },
   unavailable: {

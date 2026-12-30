@@ -15,6 +15,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { clientOffPlan } from '../lib/client-off-sessions.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
+import { withOtherWeek } from '../lib/goal-weeks.ts';
 import { GOAL_NAME, GOAL_SELECT, countsTowardsGoal, findClient as findClientIn, loadDisciplines, loadSchedule as loadScheduleOf, toGoal, type GoalRow } from '../lib/agreed-schedule.ts';
 
 /**
@@ -122,9 +123,9 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
         await audit(req, tx, 'client.goal_updated', id, { goalId: c.id, changed: ['endsOn'], replacedBy: 'new_goal' });
       }
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, ends_on, note, created_by, updated_by, discipline_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`,
-        [id, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id, input.disciplineId],
+        `INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, ends_on, note, created_by, updated_by, discipline_id, every_weeks)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11) RETURNING id`,
+        [id, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id, input.disciplineId, input.everyWeeks],
       );
       await audit(req, tx, 'client.goal_created', id, { goalId: rows[0]!.id, disciplineId: input.disciplineId, serviceId: input.serviceId, ended: clash.length });
       return loadSchedule(tx, id);
@@ -151,6 +152,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
           ['for', old.serviceId !== input.serviceId || old.disciplineId !== input.disciplineId],
           ['unit', old.unit !== input.unit],
           ['amount', old.amount !== input.amount],
+          ['everyWeeks', old.everyWeeks !== input.everyWeeks],
           ['sessionMinutes', old.sessionMinutes !== input.sessionMinutes],
           ['startsOn', old.startsOn !== input.startsOn],
           ['endsOn', old.endsOn !== input.endsOn],
@@ -161,9 +163,9 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
         .map(([k]) => k);
       if (changed.length) {
         await tx.query(
-          `UPDATE client_goals SET service_id = $2, unit = $3, amount = $4, session_minutes = $5, starts_on = $6, ends_on = $7, note = $8, updated_by = $9, discipline_id = $10
+          `UPDATE client_goals SET service_id = $2, unit = $3, amount = $4, session_minutes = $5, starts_on = $6, ends_on = $7, note = $8, updated_by = $9, discipline_id = $10, every_weeks = $11
             WHERE id = $1`,
-          [goalId, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id, input.disciplineId],
+          [goalId, input.serviceId, input.unit, input.amount, input.sessionMinutes, input.startsOn, input.endsOn, input.note, req.auth!.user.id, input.disciplineId, input.everyWeeks],
         );
         await audit(req, tx, 'client.goal_updated', id, { goalId, changed });
       }
@@ -280,6 +282,6 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       outcome: 'success',
       metadata: { weekStart, goals: rows.length, clients: new Set(rows.map((r) => r.client_id)).size },
     });
-    return { goals: rows.map(toGoal(await loadNameRules(db))) };
+    return { goals: await withOtherWeek(db, config, rows.map(toGoal(await loadNameRules(db))), weekStart) };
   });
 }

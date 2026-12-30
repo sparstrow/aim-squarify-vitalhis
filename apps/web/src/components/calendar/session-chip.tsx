@@ -300,7 +300,7 @@ export function DisciplineLegend({
       {marks && uses((s) => !!s.recurring) && (
         <li className="flex items-center gap-1.5">
           <Repeat className="size-3" aria-hidden="true" />
-          <HelpTarget help={CALENDAR_HELP.repeats}>Repeats weekly</HelpTarget>
+          <HelpTarget help={CALENDAR_HELP.repeats}>Repeats</HelpTarget>
         </li>
       )}
       {marks && draft && (

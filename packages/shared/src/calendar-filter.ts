@@ -28,7 +28,7 @@ export const CALENDAR_FILTER_LABELS: Record<CalendarFilterField, string> = {
   staff: 'Staff',
   client: 'Client',
   room: 'Room',
-  goal: 'Weekly goal',
+  goal: 'Goal',
 };
 
 /** A client's weekly goals in the week shown (Client view, schedule.plan). */

@@ -236,7 +236,7 @@ export const GUIDES: Guide[] = [
     needs: 'appointments.create',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Goals and Services tab. Under Services and weekly goals, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
+        text: 'Open the client’s profile and go to the Goals and Services tab. Under Services and goals, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
         shot: { src: 'assistant-client.png', caption: 'The assistant switch at the bottom of a service’s pop-up.' },
       },
       {
@@ -316,18 +316,18 @@ export const GUIDES: Guide[] = [
   {
     id: 'weekly-goals',
     area: 'Clients',
-    title: 'Set a client’s weekly goals',
+    title: 'Set a client’s goals',
     summary:
-      'The weekly goal is how much of a discipline (ABA, OT or Speech) the family agreed to. It sits under the discipline’s name, with one number for all its services together, and shows whether the recurring sessions give enough. How the hours are split between home, clinic and online comes from the recurring sessions.',
+      'The goal is how much of a discipline (ABA, OT or Speech) the family agreed to, a week or every 2 weeks. It sits under the discipline’s name, with one number for all its services together, and shows whether the recurring sessions give enough. How the hours are split between home, clinic and online comes from the recurring sessions.',
     who: 'Owners, admins and schedulers',
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Goals and Services tab. Services and weekly goals has a block per discipline. On the left you see the goal and how much of it the recurring sessions give. On the right are its services. Each week, on a service’s row, says how many of those hours are there.',
+        text: 'Open the client’s profile and go to the Goals and Services tab. Services and goals has a block per discipline. On the left you see the goal and how much of it the recurring sessions give. On the right are its services. Recurring, on a service’s row, says how much of it is there, and if it’s every 2 weeks.',
         shot: { src: 'goals-card.png', caption: 'One ABA goal of 8 h: 6 h at home and 2 h at the clinic.' },
       },
       {
-        text: 'Click Add goal. Pick the discipline, hours or sessions a week, the amount, and the session length if one was agreed. Click Add goal. They don’t need a service of that discipline yet: its block appears, ready for them. If the block is already there, click Set goal in it.',
+        text: 'Click Add goal. Pick the discipline, hours or sessions, the amount, whether that’s every week or every 2 weeks, and the session length if one was agreed. Click Add goal. They don’t need a service of that discipline yet: its block appears, ready for them. If the block is already there, click Set goal in it.',
       },
       {
         text: 'Click Add in the discipline’s block to add each service they take, such as home and clinic. Only services of that discipline are listed. Pick its location and therapists, then click Add service. If the hours aren’t agreed yet, use Add a service without a goal under the blocks.',
@@ -346,6 +346,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'The recurring sessions meet the goal', shows: 'A green tick under Recurring sessions, for example “6 of 6 h”. It’s amber when they give less, or more.' },
+      { when: 'The goal is for every 2 weeks', shows: 'Both weeks count together, starting from the week of its From date. The week with no session isn’t marked short.' },
       { when: 'A new goal starts later', shows: 'Both are under the discipline: the current one with its last day, and the next one with its first day.' },
       { when: 'A goal has ended', shows: 'It’s under Show past goals, below the services.' },
       { when: 'A client has one service at home and one at the clinic', shows: 'One goal for both. Each service’s row says how much of it is there.' },
@@ -366,7 +367,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Goals and Services tab. Under Services and weekly goals, each row shows its location. No location yet with a Use button means their recurring sessions are all at that clinic: click it to check and save it.',
+        text: 'Open the client’s profile and go to the Goals and Services tab. Under Services and goals, each row shows its location. No location yet with a Use button means their recurring sessions are all at that clinic: click it to check and save it.',
         shot: { src: 'locations-client.png', caption: 'A service with no location yet, and the suggestion.' },
       },
       {
@@ -1079,7 +1080,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Work with recurring sessions',
     summary:
-      'See every client’s regular weekly sessions in one table, find the ones that need attention, and add, change, end or remove them, one at a time or several at once.',
+      'See every client’s regular sessions, every week or every 2 weeks, in one table, find the ones that need attention, and add, change, end or remove them, one at a time or several at once.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
     needs: 'schedule.plan',
     steps: [
@@ -1100,6 +1101,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'standing-new.png', caption: 'A new weekly session for a client.' },
       },
       {
+        text: 'For a session every other week, set Repeats to Every 2 weeks. First session decides which weeks it’s on: pick one of the two next dates, and check the next dates under it.',
+        shot: { src: 'standing-two-weeks.png', caption: 'Every 2 weeks, with the date it starts on and the ones after.' },
+      },
+      {
+        text: 'Changing a weekly session to every 2 weeks? When you save, the app lists what is already booked or drafted in the weeks off. Untick the ones the client is still coming to, then click Save and delete, or keep them all.',
+        shot: { src: 'standing-weeks-off.png', caption: 'What is already planned in the weeks off.' },
+      },
+      {
         text: 'To change several at once, tick their rows, then click Edit sessions (or Remove).',
         shot: { src: 'standing-bulk-bar.png', caption: 'Two rows ticked.' },
       },
@@ -1117,6 +1126,9 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist opens Weekly recurring sessions', shows: 'Only their own, to look at: they can’t change them, and warnings aren’t shown.' },
       { when: 'The schedule changed from a certain date', shows: 'Set an Until date on the old session and add a new one. Remove is only for mistakes.' },
       { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
+      { when: 'Two clients come every 2 weeks at the same time, on opposite weeks', shows: 'No warning: the therapist has one of them each week. The Slot Finder shows the weeks between as free.' },
+      { when: 'You keep a session in a week off', shows: 'It stays booked, with the warning “Its recurring session is every 2 weeks, and this is an off week” until it’s cancelled or deleted.' },
+      { when: 'You change the day or time of one that is every 2 weeks', shows: 'It stays on the same weeks, unless you pick another First session.' },
       { when: 'A client isn’t listed in New recurring session', shows: 'They have no services taken. Add their services on the Clients page first.' },
       {
         when: 'The therapist you want isn’t in the list',
@@ -1523,23 +1535,23 @@ export const GUIDES: Guide[] = [
   {
     id: 'recurring-appointments',
     area: 'Calendar and sessions',
-    title: 'Repeat a session every week, and change or delete the series',
+    title: 'Repeat a session, and change or delete the series',
     summary:
-      'A weekly session is a recurring session: the app books it for the coming weeks and keeps adding more. Its sessions show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, all events, or the appointments you select, and checks the sessions it reaches before you save.',
+      'A session that repeats, every week or every 2 weeks, is a recurring session: the app books it for the coming weeks and keeps adding more. Its sessions show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, all events, or the appointments you select, and checks the sessions it reaches before you save.',
     who: 'Scheduling team, admins and owners (Plan schedules, with the right to book, edit or delete sessions)',
     needs: 'schedule.plan',
     prereqs: [{ guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for the later weeks to be booked by themselves.' }],
     steps: [
       {
-        text: 'To book a weekly session, open New session, fill it in and switch on Repeats weekly. Pick the days, and whether it keeps going or ends. Each day becomes a recurring session; the first weeks are booked now and Make sessions ahead adds the rest.',
-        shot: { src: 'repeat-weekly.png', caption: 'Repeats weekly in New session.' },
+        text: 'To book a session that repeats, open New session, fill it in and switch on Repeats. Pick every week or every 2 weeks (counted from the week of Starts on), the days, and whether it keeps going or ends. Each day becomes a recurring session; the first weeks are booked now and Make sessions ahead adds the rest.',
+        shot: { src: 'repeat-weekly.png', caption: 'Repeats in New session.' },
       },
       {
         text: 'To make a session you already have repeat, open it and click Add to recurring sessions. The button is there on every client session that isn’t part of one yet.',
         shot: { src: 'add-standing-button.png', caption: 'A one-off session.' },
       },
       {
-        text: 'Check what will repeat, which booked appointments join it and what to look at in the coming weeks. Add an Until date if it should stop. Then click Add.',
+        text: 'Check what will repeat and how often, which booked appointments join it and what to look at in the coming weeks. Add an Until date if it should stop. Then click Add.',
         shot: { src: 'add-standing-dialog.png', caption: 'The confirmation, with one thing to check.' },
       },
       {
@@ -1547,11 +1559,11 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-table.png', caption: 'The repeat symbol after the client’s name.' },
       },
       {
-        text: 'On the Calendar the same symbol is in the top right corner of the session. Very narrow cards in the Schedule leave it out: hover one to see “Repeats every week”.',
+        text: 'On the Calendar the same symbol is in the top right corner of the session. Very narrow cards in the Schedule leave it out: hover one to see “Repeats”.',
         shot: { src: 'recurring-calendar.png', caption: 'Staff view: weekly sessions with the repeat symbol.' },
       },
       {
-        text: 'Open a session. The details say “Part of a weekly recurring session”.',
+        text: 'Open a session. The details say “Part of a recurring session”.',
         shot: { src: 'recurring-details.png', caption: 'The session details of one occurrence.' },
       },
       {
@@ -1887,7 +1899,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-list.png', caption: 'Four weekly times, with Time off beside them.' },
       },
       {
-        text: 'On the Goals and Services tab, under Services and weekly goals, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
+        text: 'On the Goals and Services tab, under Services and goals, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
         shot: { src: 'client-availability-preferred.png', caption: 'A service’s therapists, with a note for each.' },
       },
       {
@@ -2340,7 +2352,7 @@ export const GUIDES: Guide[] = [
         text: 'Click Save on the card to keep it, or Cancel to put back what was there.',
       },
       {
-        text: 'Go to the Goals and Services tab. Under Services and weekly goals, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
+        text: 'Go to the Goals and Services tab. Under Services and goals, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
         shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
       },
       {
@@ -2684,7 +2696,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'session-type-form.png', caption: 'Booking coverage: the app suggests who is being covered.' },
       },
       {
-        text: 'A weekly session? Switch on Repeats weekly, or open the appointment and click Add to recurring sessions. Its type is then Recurring by itself.',
+        text: 'A weekly session? Switch on Repeats, or open the appointment and click Add to recurring sessions. Its type is then Recurring by itself.',
       },
       {
         text: 'To see a session’s type, click it. For coverage it also says for whom.',

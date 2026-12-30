@@ -22,8 +22,8 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md) or cancelled by its therapist: another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided. A cover can be the same therapy somewhere else that day (`serviceId`). Can save anyway |
 | `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
-| `find_standing_sessions` | schedule.plan | Weekly sessions with their warnings |
-| `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date). Can save anyway |
+| `find_standing_sessions` | schedule.plan | Recurring sessions (every week or every 2 weeks) with their warnings |
+| `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date), every week or every 2 weeks. Can save anyway |
 | `save_client_time_off` | schedule.plan | Add or change the days, or part of a day, a client is away |
 | `save_therapist_time_off` | time_off.edit | Enter or change a therapist's time off, always waiting for approval |
 | `save_weekly_goal` | schedule.plan | Add, change or end a discipline's goal; says what it ended and what the recurring sessions give |
@@ -65,7 +65,8 @@ What holds a save back:
 - **Therapist's hours:** only hours the clinic locked. The save and the check are one transaction: `PUT /api/staff/:id/availability/from-date?unlessLocked=true` answers `409 hours_locked`. Booked, draft or recurring sessions that fit the hours now and wouldn't after don't hold the save back: they're kept, flagged in the app, and counted in the answer's `warnings`. It replaces hours the way approving a therapist's request does (`clearDates` in `apps/api/src/lib/hours-requests.ts`).
 - **Services a therapist offers:** booked, draft or recurring sessions ahead that are for a service they offer now and wouldn't after the change (the same list the app's pop-up shows).
 - **Therapist's scheduling details:** nothing is held back. After a change to where they work, booking status or the day they joined, the upcoming sessions the app flags because of it are counted in the answer's `warnings`. It also says when the clinic setting *Where they work* is off, since nothing is checked then.
-- **Weekly goal:** nothing is held back; a goal doesn't touch sessions.
+- **To every 2 weeks:** the sessions already booked or drafted in the weeks off are counted in the warnings. They stay: cancel them one by one with `change_session`.
+- **Goal:** nothing is held back; a goal doesn't touch sessions.
 - **Time off, client or therapist:** never for sessions: they're kept, flagged in the app and counted in the answer's `warnings`. When approved time off goes back to waiting, sessions already marked for it are counted too. Marking a therapist's sessions happens in the app when someone approves. Refused only when they already have time off then (such as an email read twice).
 - **Last day, start date, on hold or stopped service:** booked, draft or recurring sessions still planned on the wrong side of it.
 

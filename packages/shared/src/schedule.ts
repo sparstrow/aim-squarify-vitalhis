@@ -8,6 +8,7 @@ import { availabilityCheckSchema } from './staff-profile.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { clientSupervisionSchema } from './supervision.ts';
 import { travelGapSchema } from './travel.ts';
+import { isOnWeek, mondayOfWeek, nextRepeat, perWeeks, repeatWeeksSchema, type RepeatWeeks } from './repeat.ts';
 
 /**
  * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per discipline), as settled
@@ -42,8 +43,10 @@ export const clientGoalSchema = z.object({
   /** The services whose sessions count: the discipline's own, without supervision, the assistant's, fees and one-offs such as assessments. */
   services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   unit: z.enum(GOAL_UNITS),
-  /** Hours (in quarter hours) or sessions a week. */
+  /** Hours (in quarter hours) or sessions, for `everyWeeks` weeks. */
   amount: z.number(),
+  /** The amount is for one week, or for 2 (periods run from the week it starts in). */
+  everyWeeks: repeatWeeksSchema,
   /** Agreed length of each session; null = flexible. */
   sessionMinutes: z.number().int().nullable(),
   /** Inclusive dates; endsOn null = ongoing. */
@@ -52,6 +55,9 @@ export const clientGoalSchema = z.object({
   note: z.string().nullable(),
 });
 export type ClientGoal = z.infer<typeof clientGoalSchema>;
+/** `otherWeek`: for a goal that is for 2 weeks, the lengths of the sessions in the other week of the period that count towards it (booked, drafted or still to be made). */
+export const weekGoalSchema = clientGoalSchema.extend({ otherWeek: z.array(z.number().int()).optional() });
+export type WeekGoal = z.infer<typeof weekGoalSchema>;
 
 export const clientGoalInputSchema = z
   .object({
@@ -60,6 +66,7 @@ export const clientGoalInputSchema = z
     serviceId: z.string().uuid().nullable().default(null),
     unit: z.enum(GOAL_UNITS),
     amount: z.number().positive(),
+    everyWeeks: repeatWeeksSchema.default(1),
     sessionMinutes: plannedMinutes.nullable(),
     startsOn: isoDate,
     endsOn: isoDate.nullable(),
@@ -382,6 +389,9 @@ export const standingSessionSchema = z.object({
   staffName: z.string(),
   /** ISO weekday, 1 = Monday. */
   weekday: z.number().int().min(1).max(7),
+  everyWeeks: repeatWeeksSchema,
+  /** Every 2 weeks: the Monday of a week it's on. */
+  anchorWeek: isoDate.nullable(),
   /** Clinic-local "HH:MM". */
   start: z.string(),
   minutes: z.number().int(),
@@ -397,17 +407,20 @@ export type StandingSession = z.infer<typeof standingSessionSchema>;
 /** How many of these have a warning that is a problem, not only a note. */
 export const standingToCheckCount = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
 
+/** What these come to in a week: one that is every 2 weeks counts for half. */
+export const weekMinutes = (standing: readonly Pick<StandingSession, 'minutes' | 'everyWeeks'>[]) => standing.reduce((sum, s) => sum + s.minutes / s.everyWeeks, 0);
+
 /** Over: no date left before it ends, even when its Until date is still a few days away. */
 export const isPastStanding = (s: Pick<StandingSession, 'checkedOn'>) => s.checkedOn === null;
 
 /**
- * The ones with a date still to come, and what a week of them adds up to today. Ones that start later
- * are counted apart, so a change of schedule from a future date isn't counted twice.
+ * The ones with a date still to come, and what a week of them adds up to today (one that is every 2 weeks
+ * counts for half). Ones that start later are counted apart, so a change of schedule from a future date isn't counted twice.
  */
 export function recurringWeek<T extends StandingSession>(standing: readonly T[], today: string) {
   const current = standing.filter((s) => !isPastStanding(s));
   const running = current.filter((s) => s.startsOn <= today);
-  return { current, running, later: current.length - running.length, minutes: running.reduce((sum, s) => sum + s.minutes, 0) };
+  return { current, running, later: current.length - running.length, minutes: weekMinutes(running), everyTwo: running.filter((s) => s.everyWeeks === 2).length };
 }
 
 export const standingSessionInputSchema = z
@@ -421,10 +434,14 @@ export const standingSessionInputSchema = z
     room: placeText,
     startsOn: isoDate,
     endsOn: isoDate.nullable(),
+    everyWeeks: repeatWeeksSchema.default(1),
+    /** Every 2 weeks: any day of a week it's on. Left out: the week of its first date. */
+    anchorWeek: isoDate.nullable().default(null),
   })
   .refine((s) => hhmmMinutes(s.start) + s.minutes <= 24 * 60, { message: 'The session must end by midnight', path: ['minutes'] })
   .refine((s) => !s.endsOn || s.endsOn >= s.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] })
-  .refine((s) => !s.room || !!s.location, { message: 'Pick a location for the room', path: ['room'] });
+  .refine((s) => !s.room || !!s.location, { message: 'Pick a location for the room', path: ['room'] })
+  .transform((s) => ({ ...s, anchorWeek: s.everyWeeks === 1 ? null : mondayOfWeek(s.anchorWeek ?? nextRepeat({ everyWeeks: 1, anchorWeek: null }, s.weekday, s.startsOn)) }));
 export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 
 /** What's behind the missing items on the agreed schedule (client-missing.ts): which services and recurring sessions. */
@@ -456,8 +473,8 @@ export const agreedScheduleSchema = z.object({
   services: z.array(z.object({ id: z.string().uuid(), name: z.string(), discipline: z.string().nullable(), disciplineId: z.string().uuid().nullable() })),
   /** The disciplines the clinic has services for, by name, with those services: a goal can be agreed before any is added. `goal`: can one be set (false when all it has is supervision)? */
   disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string(), goal: z.boolean(), serviceIds: z.array(z.string().uuid()) })),
-  /** Every goal, current and past, by name then start date (newest first). */
-  goals: z.array(clientGoalSchema),
+  /** Every goal, current and past, by name then start date (newest first). `otherWeek` is for this week. */
+  goals: z.array(weekGoalSchema),
   /** Hours of supervision this month, for each discipline that has a goal now and a supervision service. */
   supervision: z.array(clientSupervisionSchema),
   /** Every standing session, current and past, by weekday then start time. */
@@ -492,7 +509,7 @@ export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 /** POST /api/schedule/goals/week: the goals in effect in one week (Monday), for every client. */
 export const weekGoalsQuerySchema = z.object({ weekStart: isoDate });
 export type WeekGoalsQuery = z.infer<typeof weekGoalsQuerySchema>;
-export const weekGoalsResponseSchema = z.object({ goals: z.array(clientGoalSchema) });
+export const weekGoalsResponseSchema = z.object({ goals: z.array(weekGoalSchema) });
 export type WeekGoalsResponse = z.infer<typeof weekGoalsResponseSchema>;
 
 // ─── Progress against a goal ───
@@ -513,7 +530,7 @@ export interface GoalProgress {
   lengthDiffers: boolean;
 }
 
-/** Progress of one goal from the week's sessions of that client that count towards it (minutes each). */
+/** Progress of one goal from the sessions of that client that count towards it (minutes each), in its week or its 2 weeks. */
 export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[], tolerance: number = DEFAULT_GOAL_TOLERANCE): GoalProgress {
   const minutes = sessionMinutes.reduce((a, b) => a + b, 0);
   const sessions = sessionMinutes.length;
@@ -528,18 +545,28 @@ export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'session
   return { status, booked: goal.unit === 'hours' ? minutes / 60 : sessions, target: goal.amount, sessions, minutes, lengthDiffers };
 }
 
+/** For a goal that is for 2 weeks: the Monday of the other week of the period a week (any day of it) is in. */
+export function otherGoalWeek(goal: Pick<ClientGoal, 'everyWeeks' | 'startsOn'>, date: string): string | null {
+  if (goal.everyWeeks === 1) return null;
+  const monday = mondayOfWeek(date);
+  const other = new Date(`${monday}T00:00:00Z`);
+  other.setUTCDate(other.getUTCDate() + (isOnWeek({ everyWeeks: 2, anchorWeek: goal.startsOn }, monday) ? 7 : -7));
+  return other.toISOString().slice(0, 10);
+}
+
 /** "45 min", "2 h", "1.5 h". */
 export function minutesText(m: number): string {
   return m < 60 ? `${m} min` : `${+(m / 60).toFixed(2)} h`;
 }
 
-/** "6 h a week · 2 h sessions" or "2 sessions a week · 45 min". */
-export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>): string {
-  const amount = goal.unit === 'hours' ? `${+goal.amount.toFixed(2)} h a week` : `${goal.amount} ${goal.amount === 1 ? 'session' : 'sessions'} a week`;
+/** "6 h a week · 2 h sessions", "2 sessions a week · 45 min" or "1 session every 2 weeks". */
+export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes' | 'everyWeeks'>): string {
+  const often = perWeeks(goal.everyWeeks);
+  const amount = goal.unit === 'hours' ? `${+goal.amount.toFixed(2)} h ${often}` : `${goal.amount} ${goal.amount === 1 ? 'session' : 'sessions'} ${often}`;
   if (goal.sessionMinutes === null) return amount;
   if (goal.unit === 'hours') {
     const per = (goal.amount * 60) / goal.sessionMinutes;
-    const count = Number.isInteger(per) ? ` (${per} a week)` : '';
+    const count = Number.isInteger(per) ? ` (${per} ${often})` : '';
     return `${amount} · ${minutesText(goal.sessionMinutes)} sessions${count}`;
   }
   return `${amount} · ${minutesText(goal.sessionMinutes)} each`;
@@ -549,8 +576,8 @@ export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinu
 export const WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 /** "ABA 6 h" or "Speech 2 sessions", for tables. */
-export const goalShort = (g: { name: string; unit: GoalUnit; amount: number }) =>
-  `${g.name} ${g.unit === 'hours' ? `${+g.amount.toFixed(2)} h` : `${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`}`;
+export const goalShort = (g: { name: string; unit: GoalUnit; amount: number; everyWeeks: RepeatWeeks }) =>
+  `${g.name} ${g.unit === 'hours' ? `${+g.amount.toFixed(2)} h` : `${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`}${g.everyWeeks === 2 ? ' every 2 weeks' : ''}`;
 
 /** Same service name: whitespace collapsed, case ignored (sessions carry the Clockify task name). */
 export const serviceKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -563,8 +590,8 @@ export const goalCounts = (goal: Pick<ClientGoal, 'services'>, serviceName: stri
  * The goal in effect for each client and discipline in a week (from..to inclusive, YYYY-MM-DD): if a goal
  * changes mid-week, the one that started last wins. Keyed `${clientId}:${disciplineId or serviceId}`.
  */
-export function goalsInWeek(goals: readonly ClientGoal[], from: string, to: string): Map<string, ClientGoal> {
-  const out = new Map<string, ClientGoal>();
+export function goalsInWeek<G extends ClientGoal>(goals: readonly G[], from: string, to: string): Map<string, G> {
+  const out = new Map<string, G>();
   for (const g of goals) {
     if (g.startsOn > to || (g.endsOn !== null && g.endsOn < from)) continue;
     const key = `${g.clientId}:${g.disciplineId ?? g.serviceId}`;
@@ -585,6 +612,25 @@ export function standingMinutesInWeek(
   to: string,
 ): number[] {
   return standing.filter((s) => goal.services.some((x) => x.id === s.serviceId) && s.startsOn <= to && (s.endsOn === null || s.endsOn >= from)).map((s) => s.minutes);
+}
+
+/**
+ * How the standing sessions of the week from..to measure up to a goal. When the goal or one of them is every 2
+ * weeks it's worked out over 2 weeks and given in the goal's own amount, so 1 of a weekly 1 with a
+ * session every 2 weeks is 0.5.
+ */
+export function standingProgress(
+  standing: readonly Pick<StandingSession, 'serviceId' | 'minutes' | 'startsOn' | 'endsOn' | 'everyWeeks'>[],
+  goal: Pick<ClientGoal, 'services' | 'unit' | 'amount' | 'sessionMinutes' | 'everyWeeks'>,
+  from: string,
+  to: string,
+  tolerance: number = DEFAULT_GOAL_TOLERANCE,
+): GoalProgress {
+  const mine = standing.filter((s) => standingMinutesInWeek([s], goal, from, to).length);
+  if (goal.everyWeeks === 1 && mine.every((s) => s.everyWeeks === 1)) return goalProgress(goal, mine.map((s) => s.minutes), tolerance);
+  const share = goal.everyWeeks / 2;
+  const p = goalProgress({ ...goal, amount: goal.amount / share }, mine.flatMap((s) => (s.everyWeeks === 1 ? [s.minutes, s.minutes] : [s.minutes])), tolerance);
+  return { ...p, target: goal.amount, booked: p.booked * share, sessions: p.sessions * share, minutes: p.minutes * share };
 }
 
 // ─── Step 5: weekly drafts ───
@@ -653,6 +699,8 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('time_off_undecided'), therapistCancelled: z.literal(true).optional() }),
   /** Marked as its therapist's time off, but they have no time off then (a copied week, or time off that was removed). */
   z.object({ kind: z.literal('not_time_off') }),
+  /** Its recurring session is every 2 weeks, and this is a week it's off. */
+  z.object({ kind: z.literal('off_week') }),
   /**
    * The clinic is closed then (a holiday): publishing leaves it out. `marked`: nothing to do, it's a
    * recurring session and goes on the schedule with the holiday status, not billed.
@@ -738,6 +786,8 @@ export const draftWeekSchema = z.object({
   /** Only when just created by copying: sessions that were only for their day, left out; and coverage given back to who was covered. */
   oneOff: z.number().int().optional(),
   givenBack: z.number().int().optional(),
+  /** Only when just created by copying: sessions of an every-2-weeks recurring session left out, as the week is one it's off. */
+  offWeek: z.number().int().optional(),
   /** Only when just created: sessions left out because the client has time off then. */
   away: z.number().int().optional(),
   /** Create and fill: added though the client is away then. They're saved as cancelled when published. */

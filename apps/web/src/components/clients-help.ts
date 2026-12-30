@@ -138,8 +138,8 @@ export const CLIENTS_HELP = {
     note: 'Internal services (admin and similar staff time) aren’t offered. Kept in VitalHIS only; Clockify isn’t changed.',
   },
   servicesAndGoals: {
-    title: 'Services and weekly goals',
-    body: 'What this client takes and how much of it was agreed with the family, in a block per discipline. On the left is the discipline’s weekly goal, and how much of it the recurring sessions below give. On the right are its services, each with its location (which fills in their sessions), its therapists and its share of the week. The pencil beside a name changes the goal or the service. The … menu on a service pauses, ends or removes it.',
+    title: 'Services and goals',
+    body: 'What this client takes and how much of it was agreed with the family, in a block per discipline. On the left is the discipline’s goal, and how much of it the recurring sessions below give. On the right are its services, each with its location (which fills in their sessions), its therapists and what its recurring sessions come to. The pencil beside a name changes the goal or the service. The … menu on a service pauses, ends or removes it.',
     note: 'Kept in VitalHIS only; Clockify isn’t changed.',
   },
   serviceSymbols: {

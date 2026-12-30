@@ -15,6 +15,7 @@ export const SESSION_WARNING_LABELS: Record<DraftWarning['kind'], string> = {
   room_full: 'Room full',
   tell_family: 'Tell the family first',
   coverage_again: 'Coverage again, maybe copied',
+  off_week: 'In an off week',
   time_off_undecided: 'Therapist off or cancelled, not decided',
   not_time_off: 'Marked time off, but not away',
   clinic_closed: 'Clinic closed',

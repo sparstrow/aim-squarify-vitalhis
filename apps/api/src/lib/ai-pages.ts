@@ -60,6 +60,7 @@ import {
   type StaffListResponse,
   type StandingListResponse,
   type UpcomingWarnings,
+  recurringCountText,
 } from '@vitalhis/shared';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicMidnight, clinicToday } from './clinic-time.ts';
@@ -147,7 +148,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
                     parentOrContact: c.contact,
                     lastSession: c.lastSessionAt,
                     nextSession: c.nextSessionAt,
-                    ...(c.plan ? { weeklyGoals: c.plan.goals, recurringSessionsAWeek: c.plan.standing } : {}),
+                    ...(c.plan ? { weeklyGoals: c.plan.goals, recurringSessions: recurringCountText(c.plan.standing, c.plan.standingEveryTwo) } : {}),
                     ...(money ? { priceGroup: c.priceGroup?.name ?? null } : {}),
                   }
                 : {}),
@@ -278,7 +279,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
   if (plan || can(granted, 'appointments.read_own')) {
     add(
       'recurring_sessions',
-      `Weekly recurring sessions (the repeating plan)${plan ? '' : ', only this person’s own'}: client, therapist, service, weekday, time, place, dates and any warnings. Narrow by client, therapist or service.`,
+      `Recurring sessions (the repeating plan; everyWeeks 2 = every 2 weeks, on in the week of anchorWeek)${plan ? '' : ', only this person’s own'}: client, therapist, service, weekday, time, place, dates and any warnings. Narrow by client, therapist or service.`,
       z.object({
         search: nameInput('Client, therapist or service'),
         which: z.enum(['current', 'to_check', 'ended', 'all']).nullish().describe('to_check = with a warning; leave out for current'),

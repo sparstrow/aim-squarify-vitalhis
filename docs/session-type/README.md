@@ -11,7 +11,7 @@ Every appointment has a **Session type**, kept in Clockify's **Session Type** fi
 
 | Type | Filled in when | Notes |
 |---|---|---|
-| Recurring | booked with Repeats weekly, made ahead, or published from a recurring session | Moved for one day it stays Recurring and says "moved from Tue 4:00 PM". To make a session Recurring, use **Add to recurring sessions**. |
+| Recurring | booked with Repeats, made ahead, or published from a recurring session | Moved for one day it stays Recurring and says "moved from Tue 4:00 PM". To make a session Recurring, use **Add to recurring sessions**. |
 | One-time | booked once | Add the reason as a note on the appointment. |
 | Coverage | a recurring session's day given to another therapist, or picked by hand | **Covering for** suggests whoever has the client's recurring session then. It can be left as *Not known*. |
 

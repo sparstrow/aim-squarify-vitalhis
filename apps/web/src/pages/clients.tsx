@@ -39,6 +39,7 @@ import {
   DYAD_LABELS,
   GENDER_LABELS,
   goalShort,
+  recurringCountText,
   needsClientInfo,
   PLAN_ONLY_MISSING,
   SESSION_DAYS_LABELS,
@@ -166,7 +167,7 @@ const FIELD_LABELS: Record<ClientFilterField, string> = {
   gender: 'Gender',
   missing: 'Missing info',
   dyad: 'Dyad',
-  goal: 'Weekly goal',
+  goal: 'Goal',
   standing: 'Recurring sessions',
   startDate: 'Start date',
   dateOfBirth: 'Date of birth',
@@ -197,7 +198,7 @@ const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'parentEmail', label: 'Parent email', width: 232, sortKey: 'parentEmail' },
   { key: 'dyad', label: 'Dyad', width: 184 },
   { key: 'priceGroup', label: 'Price group', width: 184, sortKey: 'priceGroup' },
-  { key: 'goal', label: 'Weekly goal', width: 264, sortKey: 'goal' },
+  { key: 'goal', label: 'Goal', width: 264, sortKey: 'goal' },
   { key: 'standing', label: 'Recurring sessions', width: 200, sortKey: 'standing' },
   // Picked under Display.
   { key: 'gender', label: 'Gender', width: 112, sortKey: 'gender', optional: true },
@@ -327,8 +328,8 @@ function GoalsCell({ goals }: { goals: NonNullable<ClientListRow['plan']>['goals
   if (!goals.length) return <ValueCell value={null} />;
   const more = goals.length - GOALS_SHOWN;
   return (
-    <span className="flex items-center gap-1.5 overflow-hidden" title={goals.map(goalShort).join(', ')}>
-      <span className="truncate">{goals.slice(0, GOALS_SHOWN).map(goalShort).join(', ')}</span>
+    <span className="flex items-center gap-1.5 overflow-hidden" title={goals.map((g) => goalShort(g)).join(', ')}>
+      <span className="truncate">{goals.slice(0, GOALS_SHOWN).map((g) => goalShort(g)).join(', ')}</span>
       {more > 0 && (
         <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
           +{more}
@@ -674,7 +675,7 @@ export function ClientsPage() {
         options: mapFacet(facets.data?.missing),
       },
       { key: 'dyad', label: 'Dyad', kind: 'enum', icon: UsersRound, ops: ['is', 'is_not'], options: mapFacet(facets.data?.dyad) },
-      { key: 'goal', label: 'Weekly goal', kind: 'enum', icon: Target, ops: ['is'], options: mapFacet(facets.data?.goal) },
+      { key: 'goal', label: 'Goal', kind: 'enum', icon: Target, ops: ['is'], options: mapFacet(facets.data?.goal) },
       { key: 'standing', label: 'Recurring sessions', kind: 'enum', icon: Repeat, ops: ['is'], options: mapFacet(facets.data?.standing) },
       { key: 'startDate', label: 'Start date', kind: 'date', icon: CalendarCheck },
       { key: 'dateOfBirth', label: 'Date of birth', kind: 'date', icon: Cake },
@@ -1002,7 +1003,7 @@ export function ClientsPage() {
       case 'goal':
         return <GoalsCell goals={c.plan?.goals ?? []} />;
       case 'standing':
-        return <ValueCell value={c.plan?.standing ? `${c.plan.standing} a week` : null} />;
+        return <ValueCell value={c.plan?.standing ? recurringCountText(c.plan.standing, c.plan.standingEveryTwo) : null} />;
       case 'gender':
         return <ValueCell value={c.gender && GENDER_LABELS[c.gender]} />;
       case 'dateOfBirth':

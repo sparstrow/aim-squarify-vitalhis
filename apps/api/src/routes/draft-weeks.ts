@@ -16,13 +16,15 @@ import {
   type DraftWeekList,
   type DraftPublishResult,
   type WeekStatus,
+  nextRepeat,
+  type RepeatWeeks,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
-import { addDaysIso, clientTakes, findClient, nextWeekday, type AgreedClient } from '../lib/agreed-schedule.ts';
+import { addDaysIso, clientTakes, findClient, nextWeekday, repeatsOf, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { checkDrafts } from '../lib/draft-checks.ts';
 import { draftToCheckRow, loadDraftRows, type DraftSessionRow } from '../lib/draft-rows.ts';
 import type { ClockifyClient } from '../clockify/client.ts';
@@ -31,6 +33,7 @@ import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
 import { undoable } from '../lib/auto-schedule.ts';
 import { createDraftWeek, editableWeek, findWeek, publishWeek, topUpWeek, type WeekRow } from '../lib/auto-sessions.ts';
+import { repeatColumns } from '../lib/repeat.ts';
 
 /**
  * Scheduling assistant step 5: draft weeks. A week (Monday–Sunday) is planned here before it goes to
@@ -174,7 +177,7 @@ export async function draftWeekRoutes(
       await checkPerson(tx, input.person);
       const made = await createDraftWeek(tx, config, input, auditContext(req));
       const { payload } = await loadWeek(tx, config, input.weekStart);
-      return { ...payload, linked: made.linked, away: made.away, clientAway: made.clientAway, holiday: made.holiday, closed: made.closed, oneOff: made.oneOff, givenBack: made.givenBack };
+      return { ...payload, linked: made.linked, away: made.away, clientAway: made.clientAway, holiday: made.holiday, closed: made.closed, oneOff: made.oneOff, offWeek: made.offWeek, givenBack: made.givenBack };
     });
     return reply.code(201).send(result);
   });
@@ -283,16 +286,16 @@ export async function draftWeekRoutes(
    * The standing session a "from now on" change goes back to, with `first`: the first date it falls on.
    * One whose first date is on or after the change has no earlier weeks to keep.
    */
-  async function findStanding(tx: DbClient, draft: DraftRow): Promise<{ id: string; starts_on: string; ends_on: string | null; first: string }> {
+  async function findStanding(tx: DbClient, draft: DraftRow): Promise<{ id: string; starts_on: string; ends_on: string | null; first: string; every_weeks: RepeatWeeks; anchor_week: string | null }> {
     if (!draft.standing_session_id) throw new HttpError(400, 'not_standing', 'This session wasn’t made from a recurring session, so it can only change for this week.');
-    const { rows } = await tx.query<{ id: string; starts_on: string; ends_on: string | null; weekday: number }>(
-      `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, weekday
+    const { rows } = await tx.query<{ id: string; starts_on: string; ends_on: string | null; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null }>(
+      `SELECT id, ${repeatColumns('standing_sessions')}, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, weekday
          FROM standing_sessions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
       [draft.standing_session_id],
     );
     const r = rows[0];
     if (!r) throw new HttpError(400, 'not_standing', 'Its recurring session has been removed, so it can only change for this week.');
-    return { id: r.id, starts_on: r.starts_on, ends_on: r.ends_on, first: nextWeekday(r.starts_on, r.weekday) };
+    return { ...r, first: nextRepeat(repeatsOf(r), r.weekday, r.starts_on) };
   }
 
   /**
@@ -343,9 +346,9 @@ export async function draftWeekRoutes(
         } else {
           await tx.query(`UPDATE standing_sessions SET ends_on = $2, updated_by = $3 WHERE id = $1`, [standing.id, addDaysIso(from, -1), req.auth!.user.id]);
           const { rows } = await tx.query<{ id: string }>(
-            `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
-            [before.client_id, ...values, from, standing.ends_on && standing.ends_on >= from ? standing.ends_on : null, req.auth!.user.id],
+            `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by, every_weeks, anchor_week)
+             VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11, $12, $13) RETURNING id`,
+            [before.client_id, ...values, from, standing.ends_on && standing.ends_on >= from ? standing.ends_on : null, req.auth!.user.id, standing.every_weeks, standing.anchor_week],
           );
           standingId = rows[0]!.id;
           standingChange = 'split';

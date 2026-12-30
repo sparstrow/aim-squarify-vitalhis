@@ -2,6 +2,8 @@ import {
   availabilityConflict,
   clientAwayAt,
   isAssistantService,
+  isOnWeek,
+  type RepeatWeeks,
   notOffered,
   clashingSessions,
   pairing,
@@ -32,6 +34,7 @@ import { genderBlockedSql } from './gender-rule.ts';
 import { loadDyadServices } from './dyad.ts';
 import { loadOffers } from './staff-offers.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
+import { repeatColumns } from './repeat.ts';
 
 /**
  * Who can take a slot (scheduling plan step 10): every active therapist checked with the booking
@@ -286,7 +289,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const weekHours = new Map(weekly.map((w) => [`${w.workspace_id}|${w.clockify_user_id}|${w.week}`, w.hours]));
   // Other clients' standing sessions: weekly commitments, even in weeks not drafted or synced yet.
   const { rows: standing } = await db.query<
-    { id: string; staff_id: string; service_id: string; weekday: number; minutes: number; starts_on: string; ends_on: string | null } & Omit<BookedRow, 'to_min' | 'client_id'> & {
+    { id: string; staff_id: string; service_id: string; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null; minutes: number; starts_on: string; ends_on: string | null } & Omit<BookedRow, 'to_min' | 'client_id'> & {
       client_id: string;
       workspace_id: string;
       project_id: string;
@@ -294,7 +297,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       dyad_allowed: boolean;
     }
   >(
-    `SELECT ss.id, ss.staff_id, ss.service_id, ss.client_id, ss.weekday, (extract(epoch FROM ss.start_time) / 60)::int AS from_min, ss.minutes,
+    `SELECT ss.id, ss.staff_id, ss.service_id, ss.client_id, ss.weekday, ${repeatColumns('ss')}, (extract(epoch FROM ss.start_time) / 60)::int AS from_min, ss.minutes,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             c.name AS client_name, c.dyad, c.workspace_id, c.clockify_project_id AS project_id, ss.location, sv.name AS service_name, sv.dyad_allowed
        FROM standing_sessions ss
@@ -427,7 +430,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         .map((b) => booking({ kind: 'booked', id: b.id, date, weekStart: null }, b, b.workspace_id, b.clockify_project_id, b.task_name, dyadService(b.workspace_id, b.task_name), b.from_min, b.to_min)),
       ...drafted.filter((r) => r.staff_id === s.id && r.d === date && !clientAwayAt(clientAway.get(r.client_id) ?? [], date, r.from_min, r.to_min)).map((r) => booking({ kind: 'draft', id: r.id, date, weekStart: r.week_start }, r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.to_min)),
       ...standing
-        .filter((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on) && happens(r, date))
+        .filter((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && isOnWeek({ everyWeeks: r.every_weeks, anchorWeek: r.anchor_week }, date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on) && happens(r, date))
         .map((r) => booking({ kind: 'recurring', id: r.id, date, weekStart: null }, r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.from_min + r.minutes)),
     ];
     // The same session can be booked, drafted and standing: once is enough.

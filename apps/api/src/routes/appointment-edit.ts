@@ -9,6 +9,7 @@ import {
   seriesPreviewQuerySchema,
   standingApplyMadeSchema,
   standingMadeQuerySchema,
+  offWeeksQuerySchema,
   normName,
   appointmentBulkUpdateSchema,
   appointmentCreateSchema,
@@ -752,13 +753,14 @@ export async function appointmentEditRoutes(
 
   // "Add to standing sessions": what it would do (checked, nothing saved), then doing it. Nothing is written to Clockify.
   app.post('/api/appointments/:id/standing-preview', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) =>
-    previewAddStanding(db, config, req, idParams.parse(req.params).id, addStandingSchema.parse(req.body).endsOn),
+    previewAddStanding(db, config, req, idParams.parse(req.params).id, addStandingSchema.parse(req.body)),
   );
   app.post('/api/appointments/:id/standing', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) =>
-    addStanding(db, config, req, idParams.parse(req.params).id, addStandingSchema.parse(req.body).endsOn),
+    addStanding(db, config, req, idParams.parse(req.params).id, addStandingSchema.parse(req.body)),
   );
 
   app.post('/api/standing-sessions/made', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => scoped.madeList(req, standingMadeQuerySchema.parse(req.body)));
+  app.post('/api/standing-sessions/off-weeks', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => scoped.offWeeks(req, offWeeksQuerySchema.parse(req.body)));
   app.post('/api/standing-sessions/apply-made', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => {
     needClockify();
     return scoped.applyMade(req, standingApplyMadeSchema.parse(req.body));

@@ -18,7 +18,7 @@ Each client's usual (recurring) sessions stay on the schedule, so families, ther
 - Publishing, by a person or by [Make sessions ahead](../auto-sessions/README.md), saves them with the **holiday status** and the **holiday tag** from the [name rules](../name-rules/README.md), **not billed**. The holiday says it all, whoever else is away that day.
 - The status has to be a choice in Clockify's Session Status field. Without it they stay a draft with the reason (`no_holiday_status`). Without the tag they're saved without it.
 - Changing the status back, if the clinic opens after all, makes the session billable again (`status_undo`; with the cancellation policy on, the policy decides).
-- A session in a **Repeats weekly** booking gets the same on its closed dates.
+- A session in a **Repeats** booking gets the same on its closed dates.
 - By hand: **Book as Holiday** in the booking form's closed message picks the holiday status (or pick it under Status). It's never billed and gets the tag. The assistant does the same with `status` in `add_sessions`; when it's refused for a closed time, `whenClosed` in the answer says so.
 
 ### What else a holiday affects

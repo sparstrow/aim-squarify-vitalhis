@@ -61,12 +61,12 @@ export const PROPOSAL_HELP = {
   },
   recommend: {
     title: 'Recommend schedule',
-    body: 'Builds a week from the client’s weekly goals and the times they can come, checking every slot like the Slot Finder. It keeps to one therapist per service where it can, tries preferred therapists first, and uses the same time on each day. When nobody is free every week, it takes someone with one single day in the way, such as a one-off session or a day off, and lists it under Days to sort out.',
+    body: 'Builds a week from the client’s goals and the times they can come, checking every slot like the Slot Finder. It keeps to one therapist per service where it can, tries preferred therapists first, and uses the same time on each day. When nobody is free every week, it takes someone with one single day in the way, such as a one-off session or a day off, and lists it under Days to sort out.',
     note: 'It replaces the sessions shown. Adjust any session afterwards.',
   },
   goals: {
     title: 'Goals',
-    body: 'Each weekly goal against what this schedule gives: “6 of 6 h” is met. When the schedule falls short, the reason Recommend gave is shown underneath.',
+    body: 'Each goal against what this schedule gives: “6 of 6 h” is met. When the schedule falls short, the reason Recommend gave is shown underneath.',
   },
   week: {
     title: 'The week',

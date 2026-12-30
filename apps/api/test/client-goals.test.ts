@@ -276,7 +276,7 @@ describe('a goal for a whole discipline', () => {
 });
 
 describe('goal progress', () => {
-  const g = (unit: 'hours' | 'sessions', amount: number, sessionMinutes: number | null) => ({ unit, amount, sessionMinutes });
+  const g = (unit: 'hours' | 'sessions', amount: number, sessionMinutes: number | null) => ({ unit, amount, sessionMinutes, everyWeeks: 1 as const });
 
   it('counts hours with a few minutes of slack, and notes sessions of another length', () => {
     expect(goalProgress(g('hours', 6, 120), [120, 120, 120])).toMatchObject({ status: 'met', booked: 6, lengthDiffers: false });
@@ -303,7 +303,7 @@ describe('goal progress', () => {
   });
 
   it('picks the goal in effect in a week, the later one when it changes mid-week', () => {
-    const base = { clientId: 'c', disciplineId: 'd', serviceId: null, name: 'OT', services: [{ id: 's', name: 'OT  - clinic' }], unit: 'hours' as const, sessionMinutes: null, note: null };
+    const base = { clientId: 'c', disciplineId: 'd', serviceId: null, name: 'OT', services: [{ id: 's', name: 'OT  - clinic' }], unit: 'hours' as const, everyWeeks: 1 as const, sessionMinutes: null, note: null };
     const goals: ClientGoal[] = [
       { ...base, id: '1', amount: 6, startsOn: '2027-01-04', endsOn: '2027-01-06' },
       { ...base, id: '2', amount: 8, startsOn: '2027-01-07', endsOn: null },

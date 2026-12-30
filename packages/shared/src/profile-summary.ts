@@ -6,6 +6,7 @@ import { pauseOn, pausesAhead, type ClientDetail } from './clients.ts';
 import type { Exclusion } from './exclusions.ts';
 import type { Note } from './notes.ts';
 import { goalCounts, goalProgress, goalsInWeek, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
+import { isOnWeek, nextRepeat } from './repeat.ts';
 import type { DraftWarning } from './schedule.ts';
 import type { UpcomingWarnings } from './session-warnings.ts';
 import { STAFF_MISSING_LABELS, type StaffMissing } from './staff-missing.ts';
@@ -158,7 +159,7 @@ function goalSentence(goal: ClientGoal, p: GoalProgress, cancelled: number): str
       : p.status === 'over'
         ? `${num(p.booked)}, over the ${num(p.target)} ${units} agreed`
         : `${num(p.booked)} of the ${num(p.target)} ${units} agreed`;
-  return `${goal.name} has ${how}${cancelled ? `, counting the cancelled ${cancelled === 1 ? 'one' : 'ones'}` : ''}.`;
+  return `${goal.name} has ${how}${goal.everyWeeks === 2 ? ' for these 2 weeks' : ''}${cancelled ? `, counting the cancelled ${cancelled === 1 ? 'one' : 'ones'}` : ''}.`;
 }
 
 /** Recurring sessions said together when only the weekday differs. */
@@ -168,14 +169,15 @@ function planText(standing: AgreedSchedule['standing'], today: string): string |
   const groups = new Map<string, typeof live>();
   for (const s of [...live].sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start))) {
     const from = s.startsOn > today ? s.startsOn : '';
-    const key = [s.serviceId, s.staffId, s.start, s.minutes, s.location ?? '', from, s.endsOn ?? ''].join('|');
+    const key = [s.serviceId, s.staffId, s.start, s.minutes, s.location ?? '', from, s.endsOn ?? '', s.everyWeeks === 2 ? isOnWeek(s, today) : ''].join('|');
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
   const all = [...groups.values()];
   const lines = all.slice(0, PLAN_LINES).map((g) => {
     const s = g[0]!;
     const start = toMinutes(s.start);
-    return `${s.serviceName} with ${s.staffName} on ${daysText(g.map((x) => x.weekday))}, ${span(start, start + s.minutes)}${s.location ? `, at ${s.location}` : ''}${s.startsOn > today ? `, from ${dayText(s.startsOn, today)}` : ''}${s.endsOn ? `, until ${dayText(s.endsOn, today)}` : ''}.`;
+    const next = g.map((x) => nextRepeat(x, x.weekday, x.startsOn > today ? x.startsOn : today)).sort()[0]!;
+    return `${s.serviceName} with ${s.staffName} on ${daysText(g.map((x) => x.weekday))}, ${span(start, start + s.minutes)}${s.everyWeeks === 2 ? `, every 2 weeks (next on ${dayText(next, today)})` : ''}${s.location ? `, at ${s.location}` : ''}${s.startsOn > today ? `, from ${dayText(s.startsOn, today)}` : ''}${s.endsOn ? `, until ${dayText(s.endsOn, today)}` : ''}.`;
   });
   const more = all.slice(PLAN_LINES).reduce((n, g) => n + g.length, 0);
   return say(...lines, more > 0 && `And ${plural(more, 'more recurring session', 'more recurring sessions')}.`);
@@ -192,7 +194,7 @@ function clientWeek({ client: c, agreed, today, goalTolerance, timeZone }: Clien
   if (!n && !served) return null;
   return say(
     n ? `${plural(n, 'session')}, ${num(c.thisWeek.reduce((sum, s) => sum + s.minutes, 0) / 60)} h in all${cancelled ? ` (${cancelled} cancelled)` : ''}.` : 'No sessions.',
-    ...goals.map((g) => goalSentence(g, goalProgress(g, of(g).map((s) => s.minutes), goalTolerance), of(g).filter((s) => s.cancelled).length)),
+    ...goals.map((g) => goalSentence(g, goalProgress(g, [...of(g).map((s) => s.minutes), ...(g.otherWeek ?? [])], goalTolerance), of(g).filter((s) => s.cancelled).length)),
     c.nextSessionAt && c.nextSessionAt !== c.nextGoingAheadAt && `The one ${on(c.nextSessionAt)} isn’t going ahead.`,
     c.nextGoingAheadAt
       ? `The next one is ${whenText(c.nextGoingAheadAt, today, timeZone)}.`
@@ -338,7 +340,7 @@ function staffUsualWeek(m: StaffMember, standing: readonly StandingSession[], to
   if (!w.current.length) return m.active ? 'No recurring sessions are entered.' : null;
   return say(
     w.running.length
-      ? `${plural(w.running.length, 'recurring session')} a week, ${num(Math.round((w.minutes / 60) * 10) / 10)} h in all, on ${daysText(w.running.map((s) => s.weekday))}.`
+      ? `${w.everyTwo ? `${plural(w.running.length, 'recurring session')} (${w.everyTwo === w.running.length ? 'every 2 weeks' : `${w.everyTwo} of them every 2 weeks`}), about` : `${plural(w.running.length, 'recurring session')} a week,`} ${num(Math.round((w.minutes / 60) * 10) / 10)} h ${w.everyTwo ? 'a week' : 'in all'}, on ${daysText(w.running.map((s) => s.weekday))}.`
       : 'No recurring sessions are running yet.',
     w.later > 0 && `${w.later} more ${w.later === 1 ? 'starts' : 'start'} later.`,
   );

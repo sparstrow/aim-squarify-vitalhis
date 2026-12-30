@@ -36,7 +36,6 @@ import {
   clientContactInputSchema,
   clientGoalInputSchema,
   clientTimeOffInputSchema,
-  goalProgress,
   goalText,
   keepTherapistText,
   notEnded,
@@ -45,7 +44,11 @@ import {
   PROCEDURES,
   sessionSetting,
   staffWeekHoursUpdateSchema,
-  standingMinutesInWeek,
+  standingProgress,
+  isOnWeek,
+  nextRepeat,
+  repeatWeeksSchema,
+  type OffWeeks,
   isHolidayStatus,
   isOtherLocation,
   startsWithAny,
@@ -517,7 +520,7 @@ async function outsideReasons({ db, config }: ToolContext, schedule: AgreedSched
   const turns = [today, ...[...schedule.availability, ...after].flatMap((w) => [w.startsOn, w.endsOn && addDaysIso(w.endsOn, 1)])].filter((d): d is string => !!d && d >= today);
   const standing = schedule.standing.filter((s) =>
     turns.some((d) => {
-      const date = nextWeekday(d > s.startsOn ? d : s.startsOn, s.weekday);
+      const date = nextRepeat(s, s.weekday, d > s.startsOn ? d : s.startsOn);
       return (!s.endsOn || date <= s.endsOn) && breaks(date, minuteOf(s.start), minuteOf(s.start) + s.minutes);
     }),
   ).length;
@@ -589,6 +592,8 @@ const standingInput = {
   serviceId: id.describe('The service’s id in client_schedule (not the one from get_booking_options)'),
   staffId: id,
   weekday: z.number().int().min(1).max(7).describe('1 = Monday, 7 = Sunday'),
+  everyWeeks: repeatWeeksSchema.optional().describe('1 = every week, 2 = every 2 weeks'),
+  anchorWeek: day.nullable().optional().describe('Every 2 weeks only: a date in a week it’s on. Left out: the week of its first date'),
   start: clock,
   minutes: z.number().int().min(5).max(720).multipleOf(5),
   location: place.nullable(),
@@ -944,7 +949,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       serviceId: id.optional().describe('The service’s id from get_client (not the one from get_booking_options)'),
       location: place.optional().describe('From list_locations'),
       sessionId: id.optional().describe('The booked session being changed, so it isn’t in its own way'),
-      weekly: z.boolean().optional().describe('It will repeat every week: give its first few days in dates'),
+      weekly: z.boolean().optional().describe('It will repeat: give its first few days in dates'),
+      everyWeeks: repeatWeeksSchema.optional().describe('With weekly: 2 when it repeats every 2 weeks (dates are then 2 weeks apart)'),
       until: day.optional().describe('With weekly: its last day, when it has one'),
     }),
     run: async (ctx, { sessionId, ...a }) => {
@@ -1224,7 +1230,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'find_standing_sessions',
     title: 'Find recurring sessions',
-    description: 'Weekly recurring sessions, with their warnings. Search narrows by client, therapist or service name.',
+    description: 'Recurring sessions (everyWeeks: 1 = every week, 2 = every 2 weeks, on in the week of anchorWeek), with their warnings. Search narrows by client, therapist or service name.',
     needs: PLAN,
     readOnly: true,
     input: z.object({ search: z.string().trim().min(1).max(100).optional(), which: z.enum(['current', 'to_check', 'ended', 'all']).optional(), page: z.number().int().min(1).optional() }),
@@ -1237,7 +1243,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'add_standing_session',
     title: 'Add a recurring session',
     description:
-      'Adds a session that repeats every week to a client’s agreed schedule. The clinic’s automatic job can then book it week after week. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code.',
+      'Adds a session that repeats every week or every 2 weeks to a client’s agreed schedule. The clinic’s automatic job can then book it.  When it’s every 2 weeks, tell the person its first dates too. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code.',
     needs: PLAN,
     readOnly: false,
     input: z.object({ clientId: id, ...standingInput, location: standingInput.location.optional().describe('Leave out for where the client has the service (serviceLocations in client_schedule)'), room: standingInput.room.optional(), endsOn: standingInput.endsOn.optional(), saveAnyway }),
@@ -1262,7 +1268,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_standing_session',
     title: 'Change or stop a recurring session',
     description:
-      'Changes a weekly recurring session, or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Sessions already made stay as they are; change those one by one with change_session.',
+      'Changes a recurring session (also to every week or every 2 weeks), or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Sessions already made stay as they are; change those one by one with change_session.',
     needs: PLAN,
     readOnly: false,
     input: z.object({ clientId: id, standingSessionId: id, ...z.object(standingInput).partial().shape, saveAnyway }),
@@ -1277,10 +1283,16 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const endsSooner = given.length === 1 && !!changes.endsOn && (!now.endsOn || changes.endsOn <= now.endsOn);
       const today = clinicToday(ctx.config.timeZone);
       const dayBefore = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
-      const { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn } = now;
+      const { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn, everyWeeks, anchorWeek } = now;
+      // Newly every 2 weeks: counted from its next date unless they say which week.
+      const repeats = changes.everyWeeks === 2 && everyWeeks === 1 ? { everyWeeks: 2 as const, anchorWeek: nextWeekday(startsOn > today ? startsOn : today, changes.weekday ?? weekday) } : { everyWeeks, anchorWeek };
       const url = `/api/clients/${clientId}/standing-sessions/${standingSessionId}`;
-      const body = { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn, ...Object.fromEntries(given) };
+      const body = { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn, ...repeats, ...Object.fromEntries(given) };
+      const newWeeks = body.everyWeeks === 2 && !(everyWeeks === 2 && isOnWeek(now, body.anchorWeek ?? startsOn));
+      const off = newWeeks ? await call<OffWeeks>(ctx, 'POST', '/api/standing-sessions/off-weeks', { standingSessionId, anchorWeek: body.anchorWeek ?? startsOn }) : null;
       const warnings = [
+        ...(off?.sessions.length ? [`Booked sessions in the weeks it would be off, which stay and get a warning until someone cancels them: ${off.sessions.length}`] : []),
+        ...(off?.drafts ? [`Draft sessions in the weeks it would be off, which stay and get a warning: ${off.drafts}`] : []),
         ...(await madeReasons(ctx, standingSessionId, endsSooner ? changes.endsOn! : dayBefore)),
         ...(schedule.noticeBeforeChange ? [NOTICE_TEXT] : []),
         ...(endsSooner ? [] : (await call<{ warnings: string[] }>(ctx, 'PUT', `${url}?preview=true`, body)).warnings),
@@ -1327,7 +1339,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'save_weekly_goal',
     title: 'Add or change a weekly goal',
     description:
-      'Sets how much therapy of a discipline (all of ABA, OT or speech) a client should get each week, in hours or sessions. The family can have it at the clinic, at home or online: every one of those sessions counts. Supervision doesn’t count towards it; client_schedule shows its hours this month. To change one, send its goalId and only what changes; to stop one, set endsOn. When the agreement changes from a date, add a new goal from that date instead: the current one then ends the day before. Look at client_schedule first. Show the person the goal and get their yes first. It doesn’t change any session.',
+      'Sets how much therapy of a discipline (all of ABA, OT or speech) a client should get each week or every 2 weeks (everyWeeks 2), in hours or sessions. The family can have it at the clinic, at home or online: every one of those sessions counts. Supervision doesn’t count towards it; client_schedule shows its hours this month. To change one, send its goalId and only what changes; to stop one, set endsOn. When the agreement changes from a date, add a new goal from that date instead: the current one then ends the day before. Look at client_schedule first. Show the person the goal and get their yes first. It doesn’t change any session.',
     needs: PLAN,
     readOnly: false,
     input: z.object({
@@ -1336,7 +1348,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       disciplineId: id.optional().describe('The id of one of the disciplines in client_schedule. The client doesn’t need a service of it yet'),
       serviceId: id.optional().describe('Only for a service with no discipline: its id in client_schedule (not the one from get_booking_options)'),
       unit: z.enum(GOAL_UNITS).optional(),
-      amount: z.number().positive().optional().describe('A week: hours in quarter hours up to 80, or whole sessions up to 40'),
+      amount: z.number().positive().optional().describe('For everyWeeks weeks: hours in quarter hours up to 80, or whole sessions up to 40'),
+      everyWeeks: repeatWeeksSchema.optional().describe('1 = the amount is a week, 2 = the amount is for every 2 weeks. Left out on a new goal: 1'),
       sessionMinutes: z.number().int().min(5).max(720).multipleOf(5).nullable().optional().describe('The agreed length of each session, in whole 5 minutes; null = flexible'),
       startsOn: day.optional(),
       endsOn: day.nullable().optional().describe('null = ongoing'),
@@ -1349,9 +1362,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const now = goalId ? before.goals.find((g) => g.id === goalId) : undefined;
       if (goalId && !now) throw new ToolError('This goal no longer exists. Look at the client’s schedule again.');
       if (given.disciplineId && given.serviceId) throw new ToolError('Send a disciplineId or a serviceId, not both.');
-      const { unit, amount, sessionMinutes, startsOn, endsOn, note } = now ?? { sessionMinutes: null, endsOn: null, note: null };
+      const { unit, amount, everyWeeks, sessionMinutes, startsOn, endsOn, note } = now ?? { everyWeeks: undefined, sessionMinutes: null, endsOn: null, note: null };
       const what = given.disciplineId || given.serviceId ? {} : { disciplineId: now?.disciplineId, serviceId: now?.serviceId };
-      const body = clientGoalInputSchema.parse({ ...what, unit, amount, sessionMinutes, startsOn, endsOn, note, ...given });
+      const body = clientGoalInputSchema.parse({ ...what, unit, amount, everyWeeks, sessionMinutes, startsOn, endsOn, note, ...given });
       const url = `/api/clients/${clientId}/goals`;
       const after = await call<AgreedSchedule>(ctx, goalId ? 'PUT' : 'POST', goalId ? `${url}/${goalId}` : url, body);
       const saved = after.goals.find((g) => (goalId ? g.id === goalId : !before.goals.some((b) => b.id === g.id)))!;
@@ -1361,7 +1374,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const today = clinicToday(ctx.config.timeZone);
       const from = saved.startsOn > today ? saved.startsOn : today;
       const sunday = nextWeekday(from, 7);
-      const progress = goalProgress(saved, standingMinutesInWeek(after.standing, saved, addDaysIso(sunday, -6), sunday), (await loadClinicSettings(ctx.db)).goalToleranceMinutes);
+      const progress = standingProgress(after.standing, saved, addDaysIso(sunday, -6), sunday, (await loadClinicSettings(ctx.db)).goalToleranceMinutes);
       return {
         saved: true,
         goal: { goalId: saved.id, for: saved.name, goal: goalText(saved), startsOn: saved.startsOn, endsOn: saved.endsOn },

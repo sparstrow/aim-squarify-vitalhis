@@ -30,6 +30,7 @@ import {
   emptyFilterTree,
   isSimpleFilterTree,
   minutesText,
+  REPEAT_LABELS,
   PAGE_SIZES,
   STANDING_EXPORT_COLUMNS,
   STANDING_GROUP_BY,
@@ -160,6 +161,7 @@ const COLUMNS: TableColumnDef[] = [
   { key: 'client', label: 'Client', width: 210, locked: true, sortKey: 'client' },
   { key: 'day', label: 'Day', width: 124, sortKey: 'day' },
   { key: 'time', label: 'Time', width: 176, sortKey: 'time' },
+  { key: 'repeats', label: 'Repeats', width: 124 },
   { key: 'service', label: 'Service', width: 200, sortKey: 'service' },
   { key: 'staff', label: 'Therapist', width: 156, sortKey: 'staff' },
   { key: 'location', label: 'Location', width: 136, sortKey: 'location' },
@@ -221,6 +223,8 @@ function renderCell(column: string, s: StandingListRow) {
       return dayName(s.weekday);
     case 'time':
       return <span className="whitespace-nowrap tabular-nums max-md:whitespace-normal">{standingTimeText(s)}</span>;
+    case 'repeats':
+      return REPEAT_LABELS[s.everyWeeks];
     case 'service':
       return (
         <span className="block truncate" title={s.serviceName}>
@@ -924,7 +928,7 @@ function PlannerPage() {
             </EmptyState>
           ) : (
             <EmptyState icon={<Repeat />} title={tab === 'all' ? 'No recurring sessions yet' : 'No current recurring sessions'} action={addButton}>
-              Add how each client is normally booked, one weekly session at a time.
+              Add how each client is normally booked, one session at a time.
             </EmptyState>
           )
         ) : (

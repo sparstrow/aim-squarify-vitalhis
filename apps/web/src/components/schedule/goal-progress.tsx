@@ -9,6 +9,7 @@ import {
   minutesText,
   type CalendarSession,
   type ClientGoal,
+  type WeekGoal,
   type GoalProgress,
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
@@ -37,7 +38,7 @@ export function useWeekGoals(from: string, enabled: boolean) {
  * Progress per client: each goal in effect that week against the client's finished sessions that
  * count towards it (its services, matched by name). Running timers have no end yet and don't count.
  */
-export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessions: readonly CalendarSession[] | undefined, from: string, to: string) {
+export function useGoalProgress(goals: readonly WeekGoal[] | undefined, sessions: readonly CalendarSession[] | undefined, from: string, to: string) {
   const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   return useMemo(() => {
     const out = new Map<string, ClientGoalProgress[]>();
@@ -51,7 +52,7 @@ export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessio
     for (const goal of goalsInWeek(goals, from, to).values()) {
       const minutes = (booked.get(goal.clientId) ?? []).filter((b) => goalCounts(goal, b.service)).map((b) => b.minutes);
       const list = out.get(goal.clientId) ?? [];
-      list.push({ goal, progress: goalProgress(goal, minutes, tolerance) });
+      list.push({ goal, progress: goalProgress(goal, [...minutes, ...(goal.otherWeek ?? [])], tolerance) });
       out.set(goal.clientId, list);
     }
     for (const list of out.values()) list.sort((a, b) => a.goal.name.localeCompare(b.goal.name));

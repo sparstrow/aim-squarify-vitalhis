@@ -81,7 +81,7 @@ const time = (s: Pick<PickSession, 'start' | 'end'>) => `${formatHm(s.start)}–
 /** What they have then, in words. */
 function sessionText(s: PickSession, days: number): string {
   const what = s.clientName ? `Has ${s.clientName}` : `Busy with ${s.serviceName ?? 'other work'}`;
-  const kind = s.kind === 'draft' ? ' (draft)' : s.kind === 'recurring' ? (s.until ? ` (every week until ${day(s.until)})` : ' (every week)') : '';
+  const kind = s.kind === 'draft' ? ' (draft)' : s.kind === 'recurring' ? (s.until ? ` (recurring until ${day(s.until)})` : ' (recurring)') : '';
   return `${what}, ${days > 1 && s.kind !== 'recurring' ? `${day(s.date)}, ` : ''}${time(s)}${kind}`;
 }
 /** Sessions named before "and N more". */
@@ -577,7 +577,7 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
         <p className="flex flex-wrap items-center gap-1.5">
           <HelpTarget help={PICKER_HELP.cover}>
             <span className="font-medium">
-              {s.clientName}, {s.kind === 'recurring' ? 'every week' : day(s.date)}, {time(s)}
+              {s.clientName}, {s.kind === 'recurring' ? 'recurring' : day(s.date)}, {time(s)}
             </span>
           </HelpTarget>
           <OpenClientProfile clientId={s.clientId} name={s.clientName ?? ''} tab={s.kind === 'recurring' ? 'recurring' : undefined} />
@@ -585,7 +585,7 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
         </p>
         {slot.weekly && r && <p className="font-medium">{nextStep(s, freeing, freePeople)}</p>}
         {r?.notice && <p className="text-warning">This family wants to hear before a session is changed.</p>}
-        {s.kind === 'recurring' && <p className="text-muted-foreground">It repeats every week: change its therapist on the client’s profile, under Recurring sessions.</p>}
+        {s.kind === 'recurring' && <p className="text-muted-foreground">It’s a recurring session: change its therapist on the client’s profile, under Recurring sessions.</p>}
       </div>
       {covers.isError ? (
         <div className="p-3">

@@ -69,12 +69,12 @@ describe('missing information on clients', () => {
     const rows = await query({});
     const by = Object.fromEntries(rows.map((c) => [c.name, c]));
     expect(by.Full!.missing).toEqual([]);
-    expect(by.Full!.plan).toEqual({ goals: [{ name: 'OT - Clinic', unit: 'hours', amount: 6 }], standing: 2, availability: [1, 5] });
+    expect(by.Full!.plan).toEqual({ goals: [{ name: 'OT - Clinic', unit: 'hours', amount: 6, everyWeeks: 1 }], standing: 2, standingEveryTwo: 0, availability: [1, 5] });
     expect(by.Empty!.missing).toEqual(ALL);
-    expect(by.Empty!.plan).toEqual({ goals: [], standing: 0, availability: [] });
+    expect(by.Empty!.plan).toEqual({ goals: [], standing: 0, standingEveryTwo: 0, availability: [] });
     // What has ended doesn't count, and neither does a parent without an email.
     expect(by.Ended!.missing).toEqual(ALL);
-    expect(by.Ended!.plan).toEqual({ goals: [], standing: 0, availability: [] });
+    expect(by.Ended!.plan).toEqual({ goals: [], standing: 0, standingEveryTwo: 0, availability: [] });
     expect(by.Stopped!.missing).toEqual([]);
     expect(await missing('Empty')).toEqual(ALL);
   });
@@ -186,7 +186,7 @@ describe('missing information on clients', () => {
     for (const key of ['gender', 'startDate', 'goal', 'standing']) expect((await query({ sort: { key, dir: 'asc' } }))[0]!.name).toBe('Full');
 
     const f = (await req('POST', '/api/clients/facets', h.owner!, { tab: 'all' })).json() as ClientsFacetsResponse;
-    expect(f.missing.find((o) => o.value === 'goal')).toMatchObject({ label: 'Weekly goal', count: 2 });
+    expect(f.missing.find((o) => o.value === 'goal')).toMatchObject({ label: 'Goal', count: 2 });
     expect(f.dyad.map((o) => [o.value, o.count])).toEqual([['yes', 1], ['no_parents', 0], ['no_clinician', 0], ['not_set', 3]]);
     expect(f.standing.map((o) => o.count)).toEqual([1, 3]);
   });

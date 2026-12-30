@@ -106,7 +106,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${ids}-title`} className="flex items-center gap-2 text-sm font-medium">
           <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={canPlan ? CLIENTS_HELP.servicesAndGoals : CLIENTS_HELP.servicesTaken}>{canPlan ? 'Services and weekly goals' : 'Services'}</HelpTarget>
+          <HelpTarget help={canPlan ? CLIENTS_HELP.servicesAndGoals : CLIENTS_HELP.servicesTaken}>{canPlan ? 'Services and goals' : 'Services'}</HelpTarget>
         </h3>
         {canPlan ? (
           // Missing information opens the block's own Set goal when there is one.
@@ -168,7 +168,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                     <HelpTarget help={SCHEDULE_HELP.preferredStaff}>Therapists</HelpTarget>
                   </span>
                   <span className="hidden @3xl:block">
-                    <HelpTarget help={SCHEDULE_HELP.serviceWeek}>Each week</HelpTarget>
+                    <HelpTarget help={SCHEDULE_HELP.serviceWeek}>Recurring</HelpTarget>
                   </span>
                   {canEdit && (
                     <Button
@@ -288,7 +288,11 @@ function ServiceRow({
   // A service with no discipline has a goal of its own.
   const own = !plain && !schedule?.services.find((x) => x.id === s.id)?.disciplineId;
   const [from, to] = thisWeek();
-  const week = schedule ? standingMinutesInWeek(schedule.standing, { services: [s] }, from, to) : [];
+  const running = schedule?.standing.filter((x) => standingMinutesInWeek([x], { services: [s] }, from, to).length) ?? [];
+  const week = ([1, 2] as const).flatMap((every) => {
+    const mine = running.filter((x) => x.everyWeeks === every);
+    return mine.length ? [{ every, minutes: mine.reduce((n, x) => n + x.minutes, 0), count: mine.length }] : [];
+  });
   const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
   const answer = placed?.services.find((x) => x.serviceId === s.id);
   const suggested = placed?.suggested.find((x) => x.serviceId === s.id)?.locationId;
@@ -358,9 +362,12 @@ function ServiceRow({
         <div className="min-w-0 space-y-1">
           {!plain &&
             (week.length ? (
-              <p className="tabular-nums">
-                {minutesText(week.reduce((n, m) => n + m, 0))} <span className="text-muted-foreground">in {week.length === 1 ? '1 session' : `${week.length} sessions`}</span>
-              </p>
+              week.map((w) => (
+                <p key={w.every} className="tabular-nums">
+                  {minutesText(w.minutes)}
+                  <span className="text-muted-foreground">{w.count > 1 || w.every === 1 ? ` in ${w.count === 1 ? '1 session' : `${w.count} sessions`}` : ''}{w.every === 2 ? ', every 2 weeks' : ''}</span>
+                </p>
+              ))
             ) : (
               <p className="text-muted-foreground">{isSupervisionService(s.name, rules) ? 'Not booked' : 'None yet'}</p>
             ))}
@@ -421,7 +428,7 @@ function GoalLine({ name, goal: g, schedule, onOpen }: { name: string; goal: Cli
 
 function SetGoal({ name, onClick }: { name: string; onClick: () => void }) {
   return (
-    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" data-fill="goal" aria-label={`Set the weekly goal for ${name}`} onClick={onClick}>
+    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" data-fill="goal" aria-label={`Set the goal for ${name}`} onClick={onClick}>
       <Plus aria-hidden="true" />
       Set goal
     </Button>
@@ -459,7 +466,7 @@ function DisciplineColumn({ group, goals, schedule, needsGoal, onOpen }: { group
         const [amount, ...length] = goalText(g).split(' · ');
         return (
           <div key={g.id} className="flex min-w-0 flex-wrap gap-x-8 gap-y-2.5 @3xl:flex-col">
-            <Labelled label="Weekly goal" help={SCHEDULE_HELP.weeklyGoals}>
+            <Labelled label="Goal" help={SCHEDULE_HELP.weeklyGoals}>
               <div className="flex items-center gap-1 font-medium">
                 {amount}
                 {goals.length > 1 && edit(g)}
@@ -475,7 +482,7 @@ function DisciplineColumn({ group, goals, schedule, needsGoal, onOpen }: { group
         );
       })}
       {needsGoal && (
-        <Labelled label="Weekly goal" help={SCHEDULE_HELP.weeklyGoals}>
+        <Labelled label="Goal" help={SCHEDULE_HELP.weeklyGoals}>
           <SetGoal name={group.name} onClick={() => onOpen(null)} />
         </Labelled>
       )}

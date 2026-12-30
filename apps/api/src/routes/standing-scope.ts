@@ -17,6 +17,11 @@ import {
   closedAt,
   type StandingMadeQuery,
   type StandingMadeResponse,
+  can,
+  isOnWeek,
+  mondayOfWeek,
+  type OffWeeks,
+  type OffWeeksQuery,
 } from '@vitalhis/shared';
 import type { SessionType } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -31,6 +36,7 @@ import { seesBillable } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
+import { cancelledSql } from '../lib/clinic-settings.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { rawTags } from '../lib/clockify-entry.ts';
 import { followProgramRow } from '../lib/program-booking.ts';
@@ -48,7 +54,9 @@ import {
   endStandingFrom,
   followStanding,
   isoWeekday,
+  letGoOffWeek,
   loadMade,
+  madeColumns,
   loadStandingRow,
   localInstant,
   madeCancelled,
@@ -775,7 +783,8 @@ export function createStandingScope(kit: EditKit) {
         if (span.date < q.from || madeCancelled(r, settings.nameRules)) return false;
         if (q.mode === 'delete') return true;
         const st = standings.get(r.standing_session_id!);
-        if (!st || st.deleted) return false;
+        // In a week it's off now it isn't one of its dates: the off-weeks pop-up asked about those.
+        if (!st || st.deleted || !isOnWeek({ everyWeeks: st.every_weeks, anchorWeek: st.anchor_week }, span.date)) return false;
         // Only sessions that differ from the standing session's values now (the therapist only for people who may recreate sessions).
         if (recreateOk && r.clockify_user_id !== st.staff_user_id) return true;
         return !(
@@ -798,6 +807,40 @@ export function createStandingScope(kit: EditKit) {
     return { from: q.from, sessions };
   }
 
+  /** What a recurring session has, from now, in the weeks it would be off if it came every 2 weeks with `anchorWeek` on. Reads only. */
+  async function offWeeks(req: FastifyRequest, q: OffWeeksQuery): Promise<OffWeeks> {
+    const st = await loadStandingRow(db, q.standingSessionId);
+    const { rows: seen } = await db.query(`SELECT 1 FROM clients WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`, [st?.client_id ?? null, config.clockify.workspaceIds]);
+    if (!st || st.deleted || !seen[0]) throw new HttpError(404, 'not_found', 'This recurring session no longer exists. Reload the page.');
+    const settings = await loadClinicSettings(db);
+    const { noticeHours } = settings.statusBilling;
+    const monday = mondayOfWeek(q.anchorWeek);
+    // The week it was made for: one moved by hand to another week still belongs to its own.
+    const off = `((date_trunc('week', d.on_date::timestamp)::date - $2::date) / 7) % 2 <> 0`;
+    const { rows } = await db.query<MadeRow>(
+      `SELECT ${madeColumns('d.standing_session_id')}
+         FROM draft_sessions d JOIN clockify_time_entries e ON e.clockify_id = d.clockify_entry_id AND e.workspace_id = ANY($3::text[])
+        WHERE d.standing_session_id = $1 AND d.deleted_at IS NULL AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND e.start_at > now()
+          AND NOT ${cancelledSql('e', settings.nameRules)} AND ${off}
+        ORDER BY e.start_at, e.id`,
+      [st.id, monday, config.clockify.workspaceIds],
+    );
+    const { rows: drafts } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM draft_sessions d WHERE d.standing_session_id = $1 AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL AND d.on_date >= $3::date AND ${off}`,
+      [st.id, monday, clinicToday(tz)],
+    );
+    const now = Date.now();
+    const sessions = rows.map((r) => toMadeSession(r, tz, statusLabel(req, r, settings.nameRules), false, lateAt(r.start_at, now, noticeHours)));
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'standing_sessions.made_viewed',
+      outcome: 'success',
+      entityType: 'standing_sessions',
+      metadata: { standingSessions: 1, count: sessions.length, drafts: drafts[0]!.n, mode: 'off_weeks' },
+    });
+    return { sessions, drafts: drafts[0]!.n, noticeHours, canDelete: can(req.auth!.user.permissions, 'appointments.delete') };
+  }
+
   /** Change (to the standing session's values now) or delete the ticked made sessions in Clockify. */
   async function applyMade(req: FastifyRequest, body: StandingApplyMade): Promise<ScopeResult> {
     await needPlan(req);
@@ -814,7 +857,11 @@ export function createStandingScope(kit: EditKit) {
       await count(req, tally, async () => {
         const link = await standingOfEntry(db, entry.clockify_id);
         if (!link) throw new HttpError(400, 'not_standing', 'This session isn’t made from a recurring session.');
-        if (body.mode === 'delete') return delOne(req, entry, extra);
+        if (body.mode === 'delete') {
+          const done = await delOne(req, entry, extra);
+          await letGoOffWeek(db, req.auth!.user.id, entry.clockify_id);
+          return done;
+        }
         const st = await loadStandingRow(db, link.standingId);
         if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'Its recurring session was removed.');
         return changeMade(
@@ -848,5 +895,5 @@ export function createStandingScope(kit: EditKit) {
     return result;
   }
 
-  return { series, preview, update, remove, madeList, applyMade, staffChange, recreate, typeForNewTherapist, staffOf };
+  return { series, preview, update, remove, madeList, offWeeks, applyMade, staffChange, recreate, typeForNewTherapist, staffOf };
 }

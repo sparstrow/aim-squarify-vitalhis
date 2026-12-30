@@ -30,6 +30,7 @@ import {
   type SlotFinderResult,
   DYAD_TEXT,
   SLOT_HARD_PROBLEMS,
+  type RepeatWeeks,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
+import { RepeatsSelect } from '@/components/schedule/repeats-field';
 import { DaysToSort, daysText, TherapistPicker, type PickerSlot } from '@/components/therapist-picker/therapist-picker';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
@@ -82,7 +84,7 @@ const useCheckWeeks = () => useClinicSettings().data?.proposalCheckWeeks ?? 0;
 /** A weekly session of theirs that starts after the weeks checked. */
 const laterSession = (s: ProposalSession) => {
   const w = s.inTheWay.find((x) => x.kind === 'recurring');
-  return w ? [`Therapist has another session every week from ${dateText(w.date)}`] : [];
+  return w ? [`Therapist has another recurring session from ${dateText(w.date)}`] : [];
 };
 /** Free every week except single days. Null when there is nothing to sort out. */
 export const sortText = (s: ProposalSession) => (s.weekly === 'sort' && s.sortDays.length ? `Except ${daysText(s.sortDays)}` : null);
@@ -91,7 +93,7 @@ export const sortText = (s: ProposalSession) => (s.weekly === 'sort' && s.sortDa
 const weeklySlot = (proposal: ScheduleProposal, s: ProposalSession, weeks: number, from: string): PickerSlot => {
   const wd = new Date(`${from}T00:00:00Z`).getUTCDay() || 7;
   const first = addDays(from, (s.weekday - wd + 7) % 7);
-  return { dates: Array.from({ length: Math.max(1, weeks) }, (_, i) => addDays(first, 7 * i)), start: s.start, end: s.end, clientId: proposal.clientId, serviceId: s.serviceId, location: s.location, weekly: true };
+  return { dates: Array.from({ length: Math.max(1, Math.ceil(weeks / s.everyWeeks)) }, (_, i) => addDays(first, 7 * s.everyWeeks * i)), start: s.start, end: s.end, clientId: proposal.clientId, serviceId: s.serviceId, location: s.location, weekly: true, everyWeeks: s.everyWeeks };
 };
 
 /** Everything in the way for a session, as text. */
@@ -280,7 +282,7 @@ function ProposalBody({
           <HelpTarget help={PROPOSAL_HELP.goals}>Goals</HelpTarget>
         </h3>
         {proposal.goals.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No weekly goals that week. Add them on the Goals and Services tab.</p>
+          <p className="text-sm text-muted-foreground">No goals that week. Add them on the Goals and Services tab.</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {proposal.goals.map((g) => (
@@ -392,7 +394,7 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                       <button
                         type="button"
                         onClick={() => onOpen(s)}
-                        aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${[...bad, sortText(s)].filter(Boolean).map((x) => `. ${x}`).join('')}`}
+                        aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${s.everyWeeks === 2 ? ', every 2 weeks' : ''}${[...bad, sortText(s)].filter(Boolean).map((x) => `. ${x}`).join('')}`}
                         className={cn(
                           'w-full rounded-md border bg-card px-3 py-2 text-left text-sm transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                           bad.length ? 'border-destructive/70' : sortText(s) ? 'border-warning' : 'border-primary/40',
@@ -402,6 +404,7 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                           <span className="tabular-nums">
                             {formatHm(s.start)}–{formatHm(s.end)}
                           </span>
+                          {s.everyWeeks === 2 && <Badge variant="secondary">Every 2 weeks</Badge>}
                           {s.dyad && <Badge variant="secondary">Dyad</Badge>}
                         </span>
                         <span className="mt-0.5 block">
@@ -510,7 +513,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                     type="button"
                     onClick={() => onOpen(s)}
                     title={[...bad, sortText(s)].filter(Boolean).join('\n') || undefined}
-                    aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${[...bad, sortText(s)].filter(Boolean).map((x) => `. ${x}`).join('')}`}
+                    aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${s.everyWeeks === 2 ? ', every 2 weeks' : ''}${[...bad, sortText(s)].filter(Boolean).map((x) => `. ${x}`).join('')}`}
                     className={cn(
                       'absolute overflow-hidden rounded-md border bg-card px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                       bad.length ? 'border-destructive/70' : sortText(s) ? 'border-warning' : 'border-primary/40',
@@ -528,6 +531,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                     </span>
                     <span className="block truncate">{s.serviceName}</span>
                     <span className={cn('block truncate', s.staffName ? 'text-muted-foreground' : 'text-destructive')}>{s.staffName ?? 'No therapist'}</span>
+                    {s.everyWeeks === 2 && <span className="block truncate text-muted-foreground">Every 2 weeks</span>}
                     {s.dyad && <span className="block truncate text-muted-foreground">Dyad</span>}
                     {bad.length > 0 ? (
                       <span className="mt-0.5 flex items-center gap-1 text-destructive">
@@ -574,6 +578,7 @@ function SessionDialog({
   const services = agreed?.services ?? proposal.goals.flatMap((g) => g.services);
   const firstGoal = proposal.goals.find((g) => !g.met) ?? proposal.goals[0];
   const [weekday, setWeekday] = useState(session?.weekday ?? 1);
+  const [everyWeeks, setEveryWeeks] = useState<RepeatWeeks>(session?.everyWeeks ?? 1);
   const [start, setStart] = useState(session?.start ?? '15:00');
   const [end, setEnd] = useState(session?.end ?? '16:00');
   const [serviceId, setServiceId] = useState(session?.serviceId ?? firstGoal?.services.find((s) => services.some((x) => x.id === s.id))?.id ?? services[0]?.id ?? '');
@@ -625,9 +630,9 @@ function SessionDialog({
   const firstDay = addDays(proposal.version.weekOf, weekday - 1);
   const pickerSlot =
     valid && checkWeeks > 0
-      ? { dates: Array.from({ length: checkWeeks }, (_, i) => addDays(firstDay, 7 * i)), start, end, clientId: proposal.clientId, serviceId, location: location.trim() || null, weekly: true }
+      ? { dates: Array.from({ length: Math.ceil(checkWeeks / everyWeeks) }, (_, i) => addDays(firstDay, 7 * everyWeeks * i)), start, end, clientId: proposal.clientId, serviceId, location: location.trim() || null, weekly: true, everyWeeks }
       : null;
-  const changed = !session || staffId !== (session.staffId ?? NONE) || weekday !== session.weekday || start !== session.start || end !== session.end;
+  const changed = !session || staffId !== (session.staffId ?? NONE) || weekday !== session.weekday || everyWeeks !== session.everyWeeks || start !== session.start || end !== session.end;
 
   const save = useMutation({
     mutationFn: (body: unknown) =>
@@ -656,6 +661,7 @@ function SessionDialog({
     if (timeError) return;
     const parsed = proposalSessionInputSchema.safeParse({
       weekday,
+      everyWeeks,
       start,
       end,
       serviceId,
@@ -678,7 +684,7 @@ function SessionDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <DialogHeader>
             <DialogTitle>{session ? 'Change a session' : 'Add a session'}</DialogTitle>
-            <DialogDescription>A weekly session in this proposal. It’s re-checked when you save.</DialogDescription>
+            <DialogDescription>It’s re-checked when you save.</DialogDescription>
           </DialogHeader>
           {session?.dyad && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{DYAD_TEXT}</p>}
           {issues.length > 0 && (
@@ -762,6 +768,10 @@ function SessionDialog({
                 {timeError}
               </p>
             )}
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-repeats`}>Repeats</Label>
+              <RepeatsSelect id={`${ids}-repeats`} value={everyWeeks} onChange={setEveryWeeks} />
+            </div>
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
               <Combobox id={`${ids}-service`} value={serviceId} options={services} placeholder="Pick a service" searchPlaceholder="Search services…" onChange={setServiceId} />
@@ -852,7 +862,7 @@ const dayLeft = (iso: string) => {
 export function proposalSummary(proposal: ScheduleProposal): string {
   const lines = [...proposal.sessions]
     .sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start))
-    .map((s) => `${WEEKDAY_NAMES[s.weekday - 1]} ${formatHm(s.start)}–${formatHm(s.end)}: ${s.serviceName} with ${firstName(s.staffName)}`);
+    .map((s) => `${WEEKDAY_NAMES[s.weekday - 1]} ${formatHm(s.start)}–${formatHm(s.end)}${s.everyWeeks === 2 ? ', every 2 weeks' : ''}: ${s.serviceName} with ${firstName(s.staffName)}`);
   return ['Proposed weekly schedule', '', ...lines].join('\n');
 }
 

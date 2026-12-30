@@ -12,9 +12,15 @@ import {
   notOfferedText,
   usualLocationText,
   WEEKDAYS,
-  goalProgress,
   minutesText,
-  standingMinutesInWeek,
+  standingProgress,
+  isOnWeek,
+  mondayOfWeek,
+  nextRepeat,
+  repeatDates,
+  type OffWeeks,
+  type Repeats,
+  type ScopeResult,
   standingSessionInputSchema,
   type AgreedSchedule,
   type ClientGoal,
@@ -54,6 +60,9 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { OffWeeksDialog } from '@/components/schedule/off-weeks-dialog';
+import { datesList, RepeatsField } from '@/components/schedule/repeats-field';
+import { showScopeResult } from '@/components/series-scope';
 import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 
 /**
@@ -90,11 +99,11 @@ export function weekOf(iso: string): [string, string] {
   return [format(mon, 'yyyy-MM-dd'), format(sun, 'yyyy-MM-dd')];
 }
 
-/** The first date on or after `from` on an ISO weekday. */
-function nextOn(from: string, weekday: number): Date {
-  const d = dateOf(from);
-  const iso = d.getDay() === 0 ? 7 : d.getDay();
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + ((weekday - iso + 7) % 7));
+/** "Every 2 weeks, next on Jan 6", for one that isn't weekly. */
+export function repeatsText(s: Pick<StandingSession, 'everyWeeks' | 'anchorWeek' | 'weekday' | 'startsOn' | 'endsOn'>): string | null {
+  if (s.everyWeeks === 1) return null;
+  const [next] = repeatDates(s, s.weekday, s.startsOn > isoToday() ? s.startsOn : isoToday(), 1, s.endsOn);
+  return next ? `Every 2 weeks, next on ${datesList([next])}` : 'Every 2 weeks';
 }
 
 export function warningText(w: StandingWarning): string {
@@ -160,9 +169,8 @@ export function StandingTally({ goal, standing, short = false }: { goal: ClientG
   const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
-  const minutes = standingMinutesInWeek(standing, goal, from, to);
-  if (!minutes.length && !short) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
-  const p = goalProgress(goal, minutes, tolerance);
+  const p = standingProgress(standing, goal, from, to, tolerance);
+  if (!p.sessions && !short) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
   const text = `${progressText(p, goal.unit)}${short && goal.unit === 'sessions' ? (p.target === 1 ? ' session' : ' sessions') : ''}${p.status === 'over' ? ' (over)' : ''}${p.lengthDiffers && goal.sessionMinutes ? ` · not all ${minutesText(goal.sessionMinutes)}` : ''}`;
   return (
     <p
@@ -219,7 +227,7 @@ export function StandingList({
     <div className="space-y-2">
       {current.length === 0 ? (
         <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
-          {past.length ? 'No current recurring sessions.' : 'No recurring sessions yet.'} Add how the goal is normally booked, one weekly session at a time.
+          {past.length ? 'No current recurring sessions.' : 'No recurring sessions yet.'} Add how the goal is normally booked, one session at a time.
         </p>
       ) : (
         <ul className="space-y-2">{current.map(card)}</ul>
@@ -273,6 +281,7 @@ function StandingCard({
             {s.serviceName} <span className="text-muted-foreground">with</span> {s.staffName}
             <OpenStaffProfile staffId={s.staffId} name={s.staffName} className="ml-1 align-middle" />
           </p>
+          {!past && repeatsText(s) && <p className="text-xs font-medium">{repeatsText(s)}</p>}
           {place && <p className="text-xs text-muted-foreground">{place}</p>}
           {(noLocation || noRoom) && <p className="text-xs text-muted-foreground italic">{noLocation ? (noRoom ? 'No location or room yet' : 'No location yet') : 'No room yet'}</p>}
           {dates && <p className="text-xs text-muted-foreground">{dates}</p>}
@@ -357,6 +366,10 @@ export function StandingForm({
   const [room, setRoom] = useState(standing?.room ?? '');
   const [startsOn, setStartsOn] = useState(standing?.startsOn ?? (schedule.clientStartDate && schedule.clientStartDate > isoToday() ? schedule.clientStartDate : isoToday()));
   const [endsOn, setEndsOn] = useState(standing?.endsOn ?? '');
+  const [repeats, setRepeats] = useState<Repeats>({ everyWeeks: standing?.everyWeeks ?? 1, anchorWeek: standing?.anchorWeek ?? null });
+  const today = isoToday();
+  /** The first day it can fall on from now. */
+  const from = startsOn ? (startsOn > today ? startsOn : today) : null;
 
   const body: StandingSessionInput = {
     serviceId,
@@ -368,6 +381,7 @@ export function StandingForm({
     room: room.trim() || null,
     startsOn,
     endsOn: endsOn || null,
+    ...repeats,
   };
   const check = standingSessionInputSchema.safeParse(body);
   const issue = (k: string) => (!check.success ? check.error.issues.find((i) => i.path[0] === k)?.message : undefined);
@@ -376,8 +390,7 @@ export function StandingForm({
   const datesBad = issue('endsOn');
 
   // The room picker shows space on the next date this session falls on.
-  const today = isoToday();
-  const day = startsOn ? nextOn(startsOn > today ? startsOn : today, Number(weekday)) : null;
+  const day = from ? dateOf(nextRepeat(repeats, Number(weekday), from)) : null;
   // Pickers list who offers the service on that date.
   const onDay = day ? format(day, 'yyyy-MM-dd') : today;
   const first =
@@ -399,36 +412,58 @@ export function StandingForm({
   const ignoreBlocked = useCallback(() => {}, []);
   const moving =
     !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || minutes !== standing.minutes);
+  /** Other weeks than it had: something may be planned in the ones it will be off. */
+  const newWeeks = !!standing && repeats.everyWeeks === 2 && !(standing.everyWeeks === 2 && isOnWeek(standing, repeats.anchorWeek ?? startsOn));
 
   // Who can take it is checked over the coming weeks, like a proposed schedule.
   const checkWeeks = useClinicSettings().data?.proposalCheckWeeks ?? 1;
-  const weeks = first ? Array.from({ length: checkWeeks }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7 * i, first.getHours(), first.getMinutes())) : [];
+  const weeks = first ? Array.from({ length: Math.ceil(checkWeeks / repeats.everyWeeks) }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7 * repeats.everyWeeks * i, first.getHours(), first.getMinutes())) : [];
   const times = pickerTimes(weeks.filter((d, i) => i === 0 || !endsOn || format(d, 'yyyy-MM-dd') <= endsOn), minutes);
-  const pickerSlot = times && { ...times, clientId, serviceId: serviceId || null, location: location.trim() || null, weekly: true, ...(endsOn ? { until: endsOn } : {}), ...(standing ? { standingId: standing.id } : {}) };
+  const pickerSlot = times && { ...times, clientId, serviceId: serviceId || null, location: location.trim() || null, weekly: true, everyWeeks: repeats.everyWeeks, ...(endsOn ? { until: endsOn } : {}), ...(standing ? { standingId: standing.id } : {}) };
 
   const canTouchMade = useCanTouchMade('update');
   const madePrompt = useMadePrompt(onDone);
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (answer: { deleteIds: string[]; dropDrafts: boolean }) =>
       standing
-        ? api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${standing.id}`, { method: 'PUT', body })
+        ? api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${standing.id}${answer.dropDrafts ? '?dropOffWeeks=true' : ''}`, { method: 'PUT', body })
         : api<AgreedSchedule>(`/clients/${clientId}/standing-sessions`, {
             method: 'POST',
             body,
           }),
-    onSuccess: (next) => {
+    onSuccess: async (next, { deleteIds }) => {
       onSaved(next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success(standing ? 'Recurring session saved' : 'Recurring session added');
+      // Saved first: a deletion that fails leaves the session with its off-week warning.
+      if (deleteIds.length) {
+        try {
+          showScopeResult(await api<ScopeResult>('/standing-sessions/apply-made', { method: 'POST', body: { mode: 'delete', entryIds: deleteIds } }), 'deleted');
+        } catch (err) {
+          toast.error(`Sessions not deleted: ${err instanceof Error ? err.message : 'something went wrong'}`);
+        }
+      }
+      for (const queryKey of [['appointments'], ['calendar'], ['draft-week'], ['clients', 'detail']]) void queryClient.invalidateQueries({ queryKey });
+      setOff(null);
       // Sessions already made from it keep their old values unless the person changes them too.
       if (standing && canTouchMade) madePrompt.ask({ standingSessionIds: [standing.id], from: startsOn > isoToday() ? startsOn : isoToday(), mode: 'update' });
       else onDone();
     },
   });
+  const [off, setOff] = useState<OffWeeks | null>(null);
+  const look = useMutation({
+    mutationFn: () => api<OffWeeks>('/standing-sessions/off-weeks', { method: 'POST', body: { standingSessionId: standing!.id, anchorWeek: repeats.anchorWeek ?? mondayOfWeek(startsOn) } }),
+    onSuccess: (r) => (r.sessions.length || r.drafts ? setOff(r) : save.mutate({ deleteIds: [], dropDrafts: false })),
+  });
+  const busy = save.isPending || look.isPending;
+  const failed = save.error ?? look.error;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (check.success && !save.isPending) save.mutate();
+    if (!check.success || busy) return;
+    save.reset();
+    if (newWeeks) look.mutate();
+    else save.mutate({ deleteIds: [], dropDrafts: false });
   };
   const notBookable = staff.filter((s) => s.bookingStatus === 'not_bookable');
   // Clients to avoid: can't be picked (the server refuses); one already on this row stays.
@@ -621,28 +656,30 @@ export function StandingForm({
           </div>
         </div>
         {datesBad && <p className="text-xs text-destructive">{datesBad}</p>}
+        <RepeatsField value={repeats} weekday={Number(weekday)} from={from} until={endsOn || null} onChange={setRepeats} />
 
-        {moving && schedule.noticeBeforeChange && (
+        {(moving || newWeeks) && schedule.noticeBeforeChange && (
           <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
             <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
             {NOTICE_TEXT}
           </p>
         )}
-        {save.isError && (
+        {failed && (
           <p className="text-sm text-destructive" role="alert">
-            {save.error.message}
+            {failed.message}
           </p>
         )}
       </div>
       <div className={cn('flex justify-end gap-2 border-t', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
-        <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
+        <Button type="button" variant="outline" onClick={onDone} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!check.success || save.isPending}>
-          {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+        <Button type="submit" disabled={!check.success || busy}>
+          {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
           {standing ? 'Save' : 'Add recurring session'}
         </Button>
       </div>
+      {off && <OffWeeksDialog off={off} saving={save.isPending} onAnswer={(deleteIds, dropDrafts) => save.mutate({ deleteIds, dropDrafts })} onClose={() => setOff(null)} />}
       {madePrompt.element}
     </form>
   );

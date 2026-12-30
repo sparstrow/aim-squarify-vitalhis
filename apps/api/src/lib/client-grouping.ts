@@ -1,6 +1,7 @@
-import { groupingIssues, isAssistantService, sessionSetting, therapyKind, type GroupSession, type GroupingIssue, type SessionDays, type NameRules } from '@vitalhis/shared';
+import { groupingIssues, isAssistantService, sessionSetting, therapyKind, type GroupSession, type GroupingIssue, type RepeatWeeks, type SessionDays, type NameRules, shareWeeks } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadNameRules } from './clinic-settings.ts';
+import { repeatColumns } from './repeat.ts';
 
 /** A client's grouping settings, for the checks. Only clients with something set are loaded. */
 export interface Grouping {
@@ -61,8 +62,8 @@ export async function standingGrouping(q: DbClient, rows: readonly StandingRef[]
   const grouping = await loadGrouping(q, [...new Set(rows.map((r) => r.client_id))]);
   if (!grouping.size) return out;
   const rules = await loadNameRules(q);
-  const { rows: all } = await q.query<{ id: string; client_id: string; weekday: number; start: number; minutes: number; location: string | null; service: string; discipline: string | null; from: string; to: string | null }>(
-    `SELECT ss.id, ss.client_id, ss.weekday, (extract(epoch FROM ss.start_time) / 60)::int AS start, ss.minutes, ss.location, sv.name AS service, d.name AS discipline,
+  const { rows: all } = await q.query<{ id: string; client_id: string; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null; start: number; minutes: number; location: string | null; service: string; discipline: string | null; from: string; to: string | null }>(
+    `SELECT ss.id, ss.client_id, ss.weekday, ${repeatColumns('ss')}, (extract(epoch FROM ss.start_time) / 60)::int AS start, ss.minutes, ss.location, sv.name AS service, d.name AS discipline,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS from, to_char(ss.ends_on, 'YYYY-MM-DD') AS to
        FROM standing_sessions ss
        JOIN services sv ON sv.id = ss.service_id
@@ -74,7 +75,7 @@ export async function standingGrouping(q: DbClient, rows: readonly StandingRef[]
   for (const r of rows) {
     const me = sessions.find((s) => s.id === r.id);
     if (!me) continue;
-    const running = sessions.filter((s) => (r.ends_on === null || s.from <= r.ends_on) && (s.to === null || r.starts_on <= s.to));
+    const running = sessions.filter((s) => (r.ends_on === null || s.from <= r.ends_on) && (s.to === null || r.starts_on <= s.to) && shareWeeks({ everyWeeks: s.every_weeks, anchorWeek: s.anchor_week }, { everyWeeks: me.every_weeks, anchorWeek: me.anchor_week }));
     out.set(r.id, groupingOf(grouping, r.client_id, me.session, (id) => running.filter((s) => s.client_id === id).map((s) => s.session)));
   }
   return out;

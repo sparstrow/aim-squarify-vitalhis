@@ -56,10 +56,10 @@ export const standingListResponseSchema = z.object({
   rows: z.array(standingListRowSchema),
   page: z.number().int(),
   pageSize: z.number().int(),
-  /** Over every match, not just this page: how many, their weekly minutes, and how many have something to check. */
-  summary: z.object({ count: z.number().int(), minutes: z.number().int(), withWarnings: z.number().int() }),
+  /** Over every match, not just this page: how many, their minutes in a week (every 2 weeks counts for half), and how many have something to check. */
+  summary: z.object({ count: z.number().int(), minutes: z.number(), withWarnings: z.number().int() }),
   tabCounts: z.object({ current: z.number().int(), to_check: z.number().int(), ended: z.number().int(), all: z.number().int() }),
-  groups: z.array(z.object({ key: z.string().nullable(), count: z.number().int(), minutes: z.number().int() })).optional(),
+  groups: z.array(z.object({ key: z.string().nullable(), count: z.number().int(), minutes: z.number() })).optional(),
   /** For the calendar view's colours. */
   disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   /** Only their own sessions are listed: how many staff members the account is linked to. No warnings are given then. */
@@ -88,7 +88,7 @@ export type StandingOptions = z.infer<typeof standingOptionsSchema>;
 
 // ─── Export ───
 
-export const STANDING_EXPORT_COLUMNS = ['client', 'day', 'start', 'end', 'duration', 'service', 'staff', 'location', 'room', 'startsOn', 'endsOn', 'checks'] as const;
+export const STANDING_EXPORT_COLUMNS = ['client', 'day', 'repeats', 'start', 'end', 'duration', 'service', 'staff', 'location', 'room', 'startsOn', 'endsOn', 'checks'] as const;
 export type StandingExportColumn = (typeof STANDING_EXPORT_COLUMNS)[number];
 
 const exportColumns = z.array(z.enum(STANDING_EXPORT_COLUMNS)).min(1).max(STANDING_EXPORT_COLUMNS.length);

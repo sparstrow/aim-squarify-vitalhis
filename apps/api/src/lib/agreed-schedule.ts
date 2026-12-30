@@ -12,6 +12,10 @@ import {
   isOtherLocation,
   sessionSetting,
   settingMismatch,
+  isOnWeek,
+  nextRepeat,
+  shareWeeks,
+  type RepeatWeeks,
   notOffered,
   type OfferedService,
   travelGapConflict,
@@ -26,6 +30,7 @@ import {
   pairing,
   type DyadSetting,
   type DyadSide,
+  mondayOfWeek,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
@@ -45,6 +50,8 @@ import { loadServiceHolds, serviceOffAhead } from './service-hold.ts';
 import { loadOffers, serviceDatesSql } from './staff-offers.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
+import { repeatColumns, shareWeeksSql } from './repeat.ts';
+import { withOtherWeek } from './goal-weeks.ts';
 import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 
 /**
@@ -62,6 +69,7 @@ export interface GoalRow {
   services: ClientGoal['services'] | null;
   unit: 'hours' | 'sessions';
   amount: string;
+  every_weeks: RepeatWeeks;
   session_minutes: number | null;
   starts_on: string;
   ends_on: string | null;
@@ -72,7 +80,7 @@ export interface GoalRow {
 export const GOAL_NAME = 'lower(coalesce(d.name, s.name))';
 
 export const GOAL_SELECT = `
-  SELECT g.id, g.client_id, g.discipline_id, g.service_id, coalesce(d.name, s.name) AS name, g.unit, g.amount::text AS amount, g.session_minutes,
+  SELECT g.id, g.client_id, g.discipline_id, g.service_id, coalesce(d.name, s.name) AS name, g.unit, g.amount::text AS amount, g.every_weeks, g.session_minutes,
          to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note,
          (SELECT json_agg(json_build_object('id', x.id, 'name', x.name) ORDER BY lower(x.name), x.id) FROM services x
            WHERE x.kind = 'client' AND (x.id = g.service_id OR (x.discipline_id = g.discipline_id AND x.workspace_id = (SELECT workspace_id FROM clients WHERE id = g.client_id)))) AS services
@@ -102,6 +110,7 @@ export const toGoal = (rules: NameRules) => (r: GoalRow): ClientGoal => ({
   services: r.service_id ? (r.services ?? []) : goalServices(r.services ?? [], rules),
   unit: r.unit,
   amount: Number(r.amount),
+  everyWeeks: r.every_weeks,
   sessionMinutes: r.session_minutes,
   startsOn: r.starts_on,
   endsOn: r.ends_on,
@@ -160,6 +169,9 @@ export function nextWeekday(from: string, weekday: number): string {
   return addDaysIso(from, (weekday - iso + 7) % 7);
 }
 
+/** How often a row of standing_sessions comes. */
+export const repeatsOf = (r: { every_weeks: RepeatWeeks; anchor_week: string | null }) => ({ everyWeeks: r.every_weeks, anchorWeek: r.anchor_week });
+
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 interface StandingRow {
@@ -172,6 +184,8 @@ interface StandingRow {
   staff_id: string;
   staff_name: string;
   weekday: number;
+  every_weeks: RepeatWeeks;
+  anchor_week: string | null;
   start: string;
   minutes: number;
   location: string | null;
@@ -209,7 +223,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const rules = await loadNameRules(q);
   const { rows } = await q.query<StandingRow>(
     `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, sv.discipline_id, sv.dyad_allowed, ss.staff_id, st.name AS staff_name,
-            ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
+            ss.weekday, ${repeatColumns('ss')}, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
             st.booking_status, st.one_location_per_day AS one_location, ${workSettingsSql('st.work_settings')} AS work_settings,
@@ -224,7 +238,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
                FROM standing_sessions o
                JOIN clients oc ON oc.id = o.client_id
                JOIN services osv ON osv.id = o.service_id
-              WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday
+              WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday AND ${shareWeeksSql('o', 'ss')}
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
@@ -233,7 +247,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
                 AND NOT ${stoppedSql('c', 'ss.service_id', 'greatest($2::date, o.starts_on, ss.starts_on)')}) AS therapist_others,
             ARRAY(SELECT osv.name FROM standing_sessions o
               JOIN services osv ON osv.id = o.service_id
-              WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
+              WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday AND ${shareWeeksSql('o', 'ss')}
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
@@ -285,8 +299,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const groupAccounts = new Set(settings.groupStaffIds);
   const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
-        await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
-          `SELECT o.id, o.staff_id, o.weekday, (extract(epoch FROM o.start_time) / 60)::int AS start, o.minutes, o.location,
+        await q.query<{ id: string; staff_id: string; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
+          `SELECT o.id, o.staff_id, o.weekday, ${repeatColumns('o')}, (extract(epoch FROM o.start_time) / 60)::int AS start, o.minutes, o.location,
                   to_char(o.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(o.ends_on, 'YYYY-MM-DD') AS ends_on
              FROM standing_sessions o
              JOIN clients c ON c.id = o.client_id
@@ -298,7 +312,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     : [];
 
   return rows.map((r) => {
-    const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
+    const repeats = repeatsOf(r);
+    const first = nextRepeat(repeats, r.weekday, r.starts_on > today ? r.starts_on : today);
     const checkedOn = r.ends_on !== null && first > r.ends_on ? null : first;
     const warnings: StandingWarning[] = [];
     // Clients to avoid (added after it was saved): drafts made from it can't be published.
@@ -327,7 +342,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (!conflict) {
         for (const h of schedules) {
           if (h.startsOn === null || h.startsOn <= checkedOn) continue;
-          const date = nextWeekday(h.startsOn, r.weekday);
+          const date = nextRepeat(repeats, r.weekday, h.startsOn);
           if ((r.ends_on !== null && date > r.ends_on) || (h.endsOn !== null && date > h.endsOn)) continue;
           const later = availabilityConflict(schedules, [], { ...span, date }, r.location, { startsOn: r.staff_starts_on, lastDay: r.last_day }, checks);
           if (later?.kind === 'outside_hours' || later?.kind === 'wrong_location') {
@@ -368,7 +383,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const travel = travelGapConflict(
         span,
         r.location,
-        placed.filter((o) => !r.stopped && o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
+        placed.filter((o) => !r.stopped && o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && isOnWeek(repeatsOf(o), checkedOn) && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
         travelGap,
         r.one_location ? {} : null,
       );
@@ -381,6 +396,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             a.staff_id !== r.staff_id &&
             isAssistantService(a.service_name, rules) &&
             a.weekday === r.weekday &&
+            // Every time this one is on.
+            (a.every_weeks === 1 || (r.every_weeks === 2 && shareWeeks(repeatsOf(a), repeats))) &&
             toMin(a.start) <= span.startMin &&
             toMin(a.start) + a.minutes >= span.endMin &&
             (r.ends_on === null || a.starts_on <= r.ends_on) &&
@@ -409,6 +426,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       staffId: r.staff_id,
       staffName: r.staff_name,
       weekday: r.weekday,
+      ...repeats,
       start: r.start,
       minutes: r.minutes,
       location: r.location,
@@ -492,7 +510,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     projectId: client.clockify_project_id,
     services: services.rows,
     disciplines: await loadDisciplines(q, client.workspace_id, rules),
-    goals,
+    goals: await withOtherWeek(q, config, goals, mondayOfWeek(clinicToday(config.timeZone))),
     supervision: await loadSupervision(q, config.timeZone, client, goals),
     standing,
     staff: staff.rows.map((s) => ({

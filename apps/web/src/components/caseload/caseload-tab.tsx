@@ -37,7 +37,7 @@ const hoursText = (minutes: number) => `${Math.round((minutes / 60) * 10) / 10} 
 function facts(r: CaseloadRow): string {
   const c = r.coverage;
   return [
-    r.standing.map((s) => `${WEEKDAY_LABELS[s.weekday as Weekday]} ${clockLabel(s.start)}`).join(', '),
+    r.standing.map((s) => `${WEEKDAY_LABELS[s.weekday as Weekday]} ${clockLabel(s.start)}${s.everyWeeks === 2 ? ' every 2 weeks' : ''}`).join(', '),
     r.group === 'no_standing' && `Seen ${r.weeksSeen} of the last ${REGULAR_WEEKS_OF} weeks`,
     c && `${r.group === 'coverage' ? 'Covered' : 'Also covered'} ${c.count === 1 ? 'once' : `${c.count} times`}, ${hoursText(c.minutes)}${c.for.length ? `, for ${c.for.join(', ')}` : ''}`,
     r.lastOn && `Last ${dayText(r.lastOn)}`,
