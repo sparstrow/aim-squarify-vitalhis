@@ -126,15 +126,22 @@ describe('add a client', () => {
     expect(await count()).toBe(before);
   });
 
-  it('needs both Edit clients and Change price groups', async () => {
-    for (const role of ['admin_no_billing', 'scheduler'] as const) {
-      const headers = await signIn(t, user(role).email, user(role).password);
-      const perms = (await t.db.query(`SELECT permission FROM role_permissions WHERE role = $1`, [role])).rows.map((r) => r.permission);
-      const allowed = ['clients.read', 'clients.edit', 'billing.edit'].every((p) => perms.includes(p));
-      expect(allowed).toBe(false);
-      expect((await add({ name: 'Dee Lang', priceGroupId: await group('North') }, headers)).statusCode).toBe(403);
-      expect((await t.app.inject({ method: 'GET', url: '/api/clients/templates', headers })).statusCode).toBe(403);
-    }
+  it('lets an Admin (no billing) add one, without showing them any price', async () => {
+    const headers = await signIn(t, user('admin_no_billing').email, user('admin_no_billing').password);
+    const listed = await t.app.inject({ method: 'GET', url: '/api/clients/templates', headers });
+    expect(listed.json()).toEqual({ templates: [{ id: await group('North'), name: 'North' }] });
+    const res = await add({ name: 'Fay Moreno', priceGroupId: await group('North') }, headers);
+    expect(res.statusCode).toBe(201);
+    const id = res.json().client.id;
+    const detail = (await t.app.inject({ method: 'GET', url: `/api/clients/${id}`, headers })).json();
+    expect(detail).toMatchObject({ careStatus: 'new', priceGroup: null, rates: [] });
+    expect((await t.app.inject({ method: 'PUT', url: `/api/clients/${id}/price-group`, headers, payload: { priceGroupId: null } })).statusCode).toBe(403);
+  });
+
+  it('needs Add clients', async () => {
+    const headers = await signIn(t, user('scheduler').email, user('scheduler').password);
+    expect((await add({ name: 'Dee Lang', priceGroupId: await group('North') }, headers)).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/api/clients/templates', headers })).statusCode).toBe(403);
   });
 
   it('isn’t removed by a sync that read the project list just before', async () => {

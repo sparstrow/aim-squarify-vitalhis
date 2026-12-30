@@ -1,6 +1,7 @@
 export * from './rbac.ts';
 export * from './auth.ts';
 export * from './audit.ts';
+export * from './record-changes.ts';
 export * from './errors.ts';
 export * from './appointments.ts';
 export * from './age.ts';
