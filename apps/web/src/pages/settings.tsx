@@ -55,10 +55,10 @@ function useSaveSettings() {
 }
 
 const WARNING_CHECKS = [
-  { key: 'checkHours', label: 'Therapist’s hours', description: 'A session outside the therapist’s weekly hours.' },
-  { key: 'checkWorkLocation', label: 'Where the therapist is', description: 'A session at another location than the therapist’s hours at that time.' },
-  { key: 'checkPendingTimeOff', label: 'Time off waiting for approval', description: 'A session during time off that isn’t approved yet. Approved time off is always checked.' },
-  { key: 'checkClientAvailability', label: 'When the client can come', description: 'A session outside the times the client can come.' },
+  { key: 'checkHours', label: 'Therapist’s hours' },
+  { key: 'checkWorkLocation', label: 'Where the therapist is' },
+  { key: 'checkPendingTimeOff', label: 'Time off waiting for approval' },
+  { key: 'checkClientAvailability', label: 'When the client can come' },
 ] as const;
 
 const SCHEDULING_SECTIONS = [
@@ -80,7 +80,7 @@ export function SchedulingSettingsPage() {
   const busy = save.isPending;
   return (
     <SettingsBody>
-      <PageHeader compact title="Scheduling rules" description="Clinic-wide rules for booking, recurring sessions and drafts, for everyone." help={SETTINGS_HELP.page} />
+      <PageHeader compact title="Scheduling rules" help={SETTINGS_HELP.page} />
       {settings.isError ? (
         <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
       ) : !v ? (
@@ -88,13 +88,12 @@ export function SchedulingSettingsPage() {
       ) : (
         <>
           <JumpBar sections={SCHEDULING_SECTIONS} />
-          <SettingsSection id="features" title="Features" help={SETTINGS_HELP.features} description="Switched-off features are hidden and give no warnings. Nothing saved is deleted.">
+          <SettingsSection id="features" title="Features" help={SETTINGS_HELP.features}>
             <SettingGrid>
               <SwitchSetting
                 id="setting-where-they-work"
                 label="Where they work"
                 help={SETTINGS_HELP.whereTheyWork}
-                description="Settings each therapist works in (Clinic, In-home, Online…), and warnings when a session is in another one."
                 on={v.whereTheyWork}
                 disabled={busy}
                 onChange={(whereTheyWork) => save.mutate({ whereTheyWork })}
@@ -103,7 +102,6 @@ export function SchedulingSettingsPage() {
                 id="setting-siblings-together"
                 label="Keep siblings together"
                 help={SETTINGS_HELP.siblingsTogether}
-                description="Linked brothers and sisters are picked up at the same time, with any services before it. Sessions that aren’t are flagged."
                 on={v.siblingsTogether}
                 disabled={busy}
                 onChange={(siblingsTogether) => save.mutate({ siblingsTogether })}
@@ -113,7 +111,6 @@ export function SchedulingSettingsPage() {
                 id="setting-notice-days"
                 label="Notice days"
                 help={HOURS_HELP.noticeDays}
-                description="How far ahead time off and new hours should be asked for. Later requests show “Short notice”."
                 min={0}
                 max={90}
                 value={v.noticeDays}
@@ -124,7 +121,6 @@ export function SchedulingSettingsPage() {
                 id="setting-proposal-hold-days"
                 label="Proposal hold days"
                 help={PROPOSAL_HELP.holdDays}
-                description="How long a proposed schedule holds its therapists’ times while the family decides."
                 min={1}
                 max={60}
                 value={v.proposalHoldDays}
@@ -135,7 +131,6 @@ export function SchedulingSettingsPage() {
                 id="setting-travel-gap"
                 label="Travel time between locations (minutes)"
                 help={SETTINGS_HELP.travelGapMinutes}
-                description="Time a therapist needs to get from one location to another. Sessions closer than this at different locations are flagged. 0 turns it off."
                 min={0}
                 max={TRAVEL_GAP_MAX}
                 value={v.travelGapMinutes}
@@ -146,7 +141,6 @@ export function SchedulingSettingsPage() {
                 id="setting-auto-session-weeks"
                 label="Weeks of sessions ahead"
                 help={SETTINGS_HELP.autoSessionWeeks}
-                description="How many weeks ahead the Make sessions ahead job creates sessions from recurring sessions."
                 min={1}
                 max={12}
                 value={v.autoSessionWeeks}
@@ -157,7 +151,6 @@ export function SchedulingSettingsPage() {
                 id="setting-mark-time-off"
                 label="Mark sessions during time off"
                 help={SETTINGS_HELP.markTimeOffSessions}
-                description="Sessions made while their therapist is on approved time off get the “Therapist time off” status, so you can decide who covers them."
                 on={v.markTimeOffSessions}
                 disabled={busy}
                 onChange={(markTimeOffSessions) => save.mutate({ markTimeOffSessions })}
@@ -166,23 +159,21 @@ export function SchedulingSettingsPage() {
                 id="setting-mark-client-away"
                 label="Keep sessions while a client is away"
                 help={SETTINGS_HELP.markClientAwaySessions}
-                description="Recurring sessions during a client’s time off go on the schedule as cancelled by the client. Off: they’re left out."
                 on={v.markClientAwaySessions}
                 disabled={busy}
                 onChange={(markClientAwaySessions) => save.mutate({ markClientAwaySessions })}
               />
             </SettingGrid>
           </SettingsSection>
-          <SettingsSection id="appointment-warnings" title="Appointment warnings" help={SETTINGS_HELP.appointmentWarnings} description="Which of these checks give a warning. None of them stops a save.">
+          <SettingsSection id="appointment-warnings" title="Appointment warnings" help={SETTINGS_HELP.appointmentWarnings}>
             <SettingGrid>
               {WARNING_CHECKS.map((c) => (
-                <SwitchSetting key={c.key} id={`setting-${c.key}`} label={c.label} help={SETTINGS_HELP[c.key]} description={c.description} on={v[c.key]} disabled={busy} onChange={(on) => save.mutate({ [c.key]: on })} />
+                <SwitchSetting key={c.key} id={`setting-${c.key}`} label={c.label} help={SETTINGS_HELP[c.key]} on={v[c.key]} disabled={busy} onChange={(on) => save.mutate({ [c.key]: on })} />
               ))}
               <NumberSetting
                 id="setting-warning-weeks"
                 label="Upcoming warnings: weeks ahead"
                 help={SETTINGS_HELP.warningWeeks}
-                description="How many weeks of appointments the warnings on client and staff profiles look through."
                 min={1}
                 max={WARNINGS_MAX_WEEKS}
                 value={v.warningWeeks}
@@ -195,13 +186,12 @@ export function SchedulingSettingsPage() {
             <GroupAccountsCard />
             <SupervisionCard value={v.supervisionHours} saving={busy} onSave={(supervisionHours) => save.mutate({ supervisionHours })} />
           </SettingsColumns>
-          <SettingsSection id="limits" title="Limits and reminders" help={SETTINGS_HELP.timeWindows} description="How far ahead the app looks, how early it reminds you, and how exact booked time has to be.">
+          <SettingsSection id="limits" title="Limits and reminders" help={SETTINGS_HELP.timeWindows}>
             <SettingGrid>
               <NumberSetting
                 id="setting-goal-tolerance"
                 label="Goal tolerance (minutes)"
                 help={SETTINGS_HELP.goalToleranceMinutes}
-                description="How far booked time may be from a client’s weekly goal, or a session from its agreed length, and still count as met."
                 min={0}
                 max={60}
                 value={v.goalToleranceMinutes}
@@ -212,7 +202,6 @@ export function SchedulingSettingsPage() {
                 id="setting-proposal-check-weeks"
                 label="Proposal check weeks"
                 help={SETTINGS_HELP.proposalCheckWeeks}
-                description="How many weeks a proposed schedule is checked over for time off, last days and bookings."
                 min={1}
                 max={12}
                 value={v.proposalCheckWeeks}
@@ -223,7 +212,6 @@ export function SchedulingSettingsPage() {
                 id="setting-resume-reminder"
                 label="Paused service reminder (days before)"
                 help={SETTINGS_HELP.resumeReminderDays}
-                description="How long before a paused service is due back you’re reminded to confirm with the family."
                 min={1}
                 max={60}
                 value={v.resumeReminderDays}
@@ -234,7 +222,6 @@ export function SchedulingSettingsPage() {
                 id="setting-regular-weeks"
                 label="Regular without a recurring session"
                 help={SETTINGS_HELP.regularWeeks}
-                description={`Also counts a client as a therapist’s regular client when they had a session in enough of the last ${REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.`}
               >
                 <Select value={String(v.regularWeeks)} onValueChange={(n) => save.mutate({ regularWeeks: Number(n) })} disabled={busy}>
                   <SelectTrigger id="setting-regular-weeks" size="sm" className="w-32">
@@ -254,7 +241,6 @@ export function SchedulingSettingsPage() {
                 id="setting-leaving-soon"
                 label="Leaving soon (days)"
                 help={SETTINGS_HELP.leavingSoonDays}
-                description="How soon before their last day a therapist is listed as Leaving soon on the Staff page."
                 min={1}
                 max={180}
                 value={v.leavingSoonDays}
@@ -265,7 +251,6 @@ export function SchedulingSettingsPage() {
                 id="setting-hours-end-soon"
                 label="Hours end soon (days)"
                 help={SETTINGS_HELP.hoursEndSoonDays}
-                description="How soon before a therapist’s weekly hours run out the “Hours end” badge shows."
                 min={1}
                 max={180}
                 value={v.hoursEndSoonDays}
@@ -274,14 +259,13 @@ export function SchedulingSettingsPage() {
               />
             </SettingGrid>
           </SettingsSection>
-          <SettingsSection id="therapist-assistant" title="Therapist assistant" help={SETTINGS_HELP.therapistAssistant} description="How therapist assistants cover sessions for clients who need one.">
+          <SettingsSection id="therapist-assistant" title="Therapist assistant" help={SETTINGS_HELP.therapistAssistant}>
             <SettingGrid>
               <SettingRow
                 id="setting-assistant-coverage"
                 label="Therapist assistant attends"
                 help={SETTINGS_HELP.assistantCoverage}
                 helpCurrent={v.assistantCoverage}
-                description="How much of the session the therapist assistant covers."
               >
                 <Select value={v.assistantCoverage} disabled={busy} onValueChange={(c) => save.mutate({ assistantCoverage: c as AssistantCoverage })}>
                   <SelectTrigger id="setting-assistant-coverage" size="sm" className="w-40">
@@ -323,7 +307,7 @@ export function AskSettingsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <SettingsBody>
-      <PageHeader compact title="Ask VitalHIS" description="Whether staff can ask the AI chat questions." help={AI_CHAT_HELP.setting} />
+      <PageHeader compact title="Ask VitalHIS" help={AI_CHAT_HELP.setting} />
       {settings.isError ? (
         <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
       ) : !settings.data ? (
@@ -333,8 +317,11 @@ export function AskSettingsPage() {
           id="setting-ai-chat"
           label="Let staff ask questions"
           help={AI_CHAT_HELP.setting}
-          description={`An AI chat that answers questions from what each person can already see. It can’t change anything. Questions, and the client names and sessions needed to answer them, are sent to ${ai?.provider ?? 'the AI provider'}. Turn this on only once the clinic has a signed health-privacy agreement with them.`}
-          note={ai && !ai.configured && <p className="text-xs text-muted-foreground">Not set up yet: the AI provider, model and key are set on the server first.</p>}
+          note={
+            <p className="text-xs text-muted-foreground">
+              {ai && !ai.configured ? 'Not set up yet: the AI provider, model and key are set on the server first.' : `Only with a signed health-privacy agreement with ${ai?.provider ?? 'the AI provider'}.`}
+            </p>
+          }
         >
           <Switch id="setting-ai-chat" checked={settings.data.aiChat} disabled={save.isPending || (!settings.data.aiChat && !ai?.configured)} onCheckedChange={(aiChat) => save.mutate({ aiChat })} />
         </SettingRow>
@@ -352,7 +339,6 @@ export function HolidaysSettingsPage() {
       <PageHeader
         compact
         title="Holidays"
-        description="Days, or part of a day, the clinic or a location is closed. Nothing is scheduled then."
         help={SETTINGS_HELP.holidays}
       />
       <HolidaysCard />
@@ -371,10 +357,9 @@ export function CancellationsSettingsPage() {
       <PageHeader
         compact
         title="Cancellations"
-        description="Whether changing a session’s status in VitalHIS updates billing and its cancellation fee service."
         help={SETTINGS_HELP.cancellations}
       />
-      <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling) => save.mutate({ statusBilling })} />
+      <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling, done) => save.mutate({ statusBilling }, { onSuccess: done })} />
     </SettingsBody>
   );
 }
@@ -387,8 +372,8 @@ export function InvoicesSettingsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <SettingsBody>
-      <PageHeader compact title="Invoices" tabTitle="Invoice settings" description="What client invoices say, and which sessions stay off them." help={SETTINGS_HELP.invoicing} />
-      <InvoicingCards settings={settings} disabled={save.isPending} onSave={(invoicing) => save.mutate({ invoicing })} />
+      <PageHeader compact title="Invoices" tabTitle="Invoice settings" help={SETTINGS_HELP.invoicing} />
+      <InvoicingCards settings={settings} disabled={save.isPending} onSave={(invoicing, done) => save.mutate({ invoicing }, { onSuccess: done })} />
     </SettingsBody>
   );
 }
@@ -401,7 +386,7 @@ export function SignInSettingsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <SettingsBody>
-      <PageHeader compact title="Sign-in security" description="When the app signs people out on its own, for everyone in the clinic." help={SETTINGS_HELP.signIn} />
+      <PageHeader compact title="Sign-in security" help={SETTINGS_HELP.signIn} />
       <IdleSignOutCard settings={settings} disabled={save.isPending} onSave={(idleSignOutMinutes) => save.mutate({ idleSignOutMinutes })} />
     </SettingsBody>
   );
@@ -415,8 +400,8 @@ export function NameRulesSettingsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <SettingsBody>
-      <PageHeader compact title="Clockify names" description="How the app reads Clockify service and tag names." help={SETTINGS_HELP.nameRules} />
-      <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules) => save.mutate({ nameRules })} />
+      <PageHeader compact title="Clockify names" help={SETTINGS_HELP.nameRules} />
+      <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules, done) => save.mutate({ nameRules }, { onSuccess: done })} />
     </SettingsBody>
   );
 }
@@ -427,7 +412,7 @@ export function NotificationSettingsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <SettingsBody>
-      <PageHeader compact title="Notifications" description="What owners and admins are told about, in the bell and on the Notifications page." help={SETTINGS_HELP.notifications} />
+      <PageHeader compact title="Notifications" help={SETTINGS_HELP.notifications} />
       <NotificationSettingsCard />
     </SettingsBody>
   );
@@ -459,7 +444,7 @@ function NotificationSettingsCard() {
             {group.module}
           </h2>
           {group.settings.map((s) => (
-            <SwitchSetting key={s.kind} id={`notify-${s.kind}`} label={s.label} help={SETTING_HELP[s.kind]} description={s.description} on={on[s.kind]} disabled={save.isPending} onChange={(v) => save.mutate({ settings: { [s.kind]: v } })} />
+            <SwitchSetting key={s.kind} id={`notify-${s.kind}`} label={s.label} help={SETTING_HELP[s.kind]} on={on[s.kind]} disabled={save.isPending} onChange={(v) => save.mutate({ settings: { [s.kind]: v } })} />
           ))}
         </section>
       ))}

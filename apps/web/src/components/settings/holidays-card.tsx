@@ -13,7 +13,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -89,14 +89,11 @@ export function HolidaysCard() {
   return (
     <>
       <Card className="gap-4 rounded-lg py-4 shadow-none">
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1.5">
             <CardTitle>
               <HelpTarget help={SETTINGS_HELP.holidaysCard}>Closed days</HelpTarget>
             </CardTitle>
-            <CardDescription>
-              Recurring sessions show as a holiday in a closed time, not billed. Nothing else can be booked then. Sessions already booked stay until you mark them.
-            </CardDescription>
           </div>
           <Button size="sm" disabled={atLimit} onClick={() => setEditing({ holiday: null })}>
             <Plus aria-hidden="true" />
@@ -477,7 +474,6 @@ function HolidayDialog({
                 <HelpTarget help={SETTINGS_HELP.holidayAllDay}>
                   <Label htmlFor={`${ids}-all-day`}>Closed all day</Label>
                 </HelpTarget>
-                <p className="text-xs text-muted-foreground">Turn off to close for part of the day.</p>
               </div>
               <Switch
                 id={`${ids}-all-day`}
@@ -536,7 +532,6 @@ function HolidayDialog({
               <HelpTarget help={SETTINGS_HELP.holidayRepeats}>
                 <Label htmlFor={`${ids}-yearly`}>Every year</Label>
               </HelpTarget>
-              <p className="text-xs text-muted-foreground">Repeats on the same date each year, starting from this date.</p>
             </div>
             <Switch id={`${ids}-yearly`} checked={repeatsYearly} onCheckedChange={setRepeatsYearly} />
           </div>

@@ -1431,7 +1431,7 @@ export const GUIDES: Guide[] = [
       },
       { text: 'Later, click Update from Square to see what was paid. Drafts and unpaid shows every week’s open invoices, with the overdue ones marked.' },
       {
-        text: 'Owners and admins: titles, due days, rounding, and what each service is called on an invoice are in Settings → Invoices. Put the supervisor’s name and registration number in each group’s Text on the invoice.',
+        text: 'Owners and admins: titles, due days, rounding, and what each service is called on an invoice are in Settings → Invoices. Put the supervisor’s name and registration number in each group’s Text on the invoice. Nothing changes until you click Save changes at the top.',
         shot: { src: 'invoices-settings.png', caption: 'Each group is one invoice, with its services and their names.' },
       },
     ],
@@ -2483,6 +2483,13 @@ export const GUIDES: Guide[] = [
         text: 'Long pages have a Jump to bar that stays at the top: click a section to go straight to it. The one you’re reading is blue. On Roles & access it’s a list to pick from, and Discard and Save changes stay beside it.',
       },
       {
+        text: 'Not sure what a setting does? Point at the ⓘ beside its name (tap it on a phone). It says what it does and what you can put in.',
+      },
+      {
+        text: 'On Cancellations, Invoices and Clockify names, nothing changes while you type. As soon as something is different, Cancel and Save changes show at the top: Save changes keeps everything you edited on the page, Cancel puts it all back.',
+        shot: { src: 'settings-save.png', caption: 'Something was edited: it isn’t saved until you click Save changes.' },
+      },
+      {
         text: 'Not sure where something is? Type in Search settings: it finds pages in both areas, and says which area and group each is in. Press Esc to clear it.',
         shot: { src: 'settings-search.png', caption: 'Searching “audit” from Configuration finds the Audit log.' },
       },
@@ -2491,6 +2498,8 @@ export const GUIDES: Guide[] = [
       { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
       { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area. Settings are one below the other, and the Jump to bar slides sideways.' },
+      { when: 'You leave a page with changes you haven’t saved', shows: 'It asks whether to discard them. Cancel keeps you on the page.' },
+      { when: 'Something you typed can’t be saved', shows: 'Its box is red, and Save changes can’t be clicked until it’s fixed.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
     ],
   },
@@ -2542,7 +2551,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'settings-configuration.png', caption: 'Settings → Configuration → Scheduling rules.' },
       },
       {
-        text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Click outside the box or press Enter: “Settings saved” confirms it.',
+        text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Cancel and Save appear beside the box: click Save (or press Enter), and “Settings saved” confirms it.',
         shot: { src: 'settings-notice.png', caption: 'Notice days, set to 14.' },
       },
     ],
@@ -2831,7 +2840,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cancellation-fees.png', caption: 'Free monthly allowance and the fee service mapping.' },
       },
       {
-        text: 'Switch the cancellation policy on.',
+        text: 'Switch the cancellation policy on, then click Save changes at the top. Nothing you changed on the page applies before that.',
       },
       {
         text: 'Open a session (or bulk-edit sessions), pick a status, and read the line under the status picker before you save—it tells you whether the session will be free, billed with a fee service, not billed, or restored.',
@@ -2899,7 +2908,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
       },
       {
-        text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
+        text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Then click Save changes at the top: “Settings saved” confirms it.',
       },
       {
         text: 'Supervision: list the start of the services a supervising therapist is booked for, such as ABA Supervision. They sit in on a client’s session, so the two aren’t shown as a double booking.',
@@ -2915,7 +2924,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'name-rules-settings.png', caption: 'Session settings: a Home visit tag added to In-home.' },
       },
       { text: 'Session type: which option in Clockify’s Session Type field means Recurring (called Standing in Clockify), One-time and Coverage. Change these only if the options are renamed in Clockify.' },
-      { text: 'To undo every change, click Restore defaults.' },
+      { text: 'To go back to the app’s own rules, click Restore defaults, then Save changes.' },
     ],
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },

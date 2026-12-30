@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useLeaveGuard } from './draft';
 import { SETTINGS_HELP } from './help';
 import { SettingsCard } from './parts';
 
@@ -40,12 +41,13 @@ export function SupervisionCard({ value, saving, onSave }: { value: SupervisionH
   const next = { bands: rows.map((r) => ({ limit: r.limit, weekHours: num(r.week), monthHours: num(r.month) })), above: num(above) };
   const check = supervisionHoursSchema.safeParse(next);
   const changed = JSON.stringify(next) !== saved;
+  useLeaveGuard(changed);
   const bad = (index: number, field: 'weekHours' | 'monthHours') => !check.success && check.error.issues.some((i) => i.path[1] === index && i.path[2] === field);
   const order = !check.success && check.error.issues.some((i) => i.path.length === 1 && i.path[0] === 'bands');
   const set = (key: number, patch: Partial<(typeof rows)[number]>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   return (
-    <SettingsCard id="supervision-hours" title="Supervision hours" help={SETTINGS_HELP.supervisionHours} description="How much supervision a client needs each month, from their weekly goal. The first row that fits counts.">
+    <SettingsCard id="supervision-hours" title="Supervision hours" help={SETTINGS_HELP.supervisionHours}>
       <div className="@container space-y-2">
         <div className={`${COLS} text-xs text-muted-foreground`}>
           <span />
@@ -93,6 +95,11 @@ export function SupervisionCard({ value, saving, onSave }: { value: SupervisionH
             <Button type="button" variant="outline" size="sm" disabled={saving || JSON.stringify(next) === JSON.stringify(DEFAULT_SUPERVISION_HOURS)} onClick={() => reset(DEFAULT_SUPERVISION_HOURS)}>
               Use the default hours
             </Button>
+            {changed && (
+              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => reset(value)}>
+                Cancel
+              </Button>
+            )}
             <Button type="button" size="sm" disabled={saving || !changed || !check.success} onClick={() => check.success && onSave(check.data)}>
               {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save
