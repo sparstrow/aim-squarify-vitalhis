@@ -322,7 +322,7 @@ export function ProgramDetailPage() {
         back={backButton}
         title={currentDraft.details.name.trim() || currentBase.name}
         help={PROGRAMS_HELP.detailPage}
-        description={showBook ? (bookBlocker ?? 'Ready to review and book unbooked rows to Clockify.') : undefined}
+        description={showBook ? (bookBlocker ?? undefined) : undefined}
         actions={
           <>
             {/* A weekly group that has been booked keeps its history: it ends with a last date (Change group). */}

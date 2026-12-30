@@ -679,9 +679,7 @@ function ServiceDialog({
                   setPlan(null);
                 }}
               />
-              <p className="text-xs text-muted-foreground">
-                {placed.options.length ? 'Filled in on every session of this service. Pick No fixed location for in-home or online.' : 'No locations yet. Add them on the Locations page.'}
-              </p>
+              {!placed.options.length && <p className="text-xs text-muted-foreground">No locations yet. Add them on the Locations page.</p>}
               {newPlace && preview.isError && <ErrorState message={preview.error.message} onRetry={() => void preview.refetch()} />}
               {plans && affected > 0 && <Elsewhere plans={plans} place={placed.options.find((o) => o.id === newPlace)?.name ?? ''} plan={plan} name={`${ids}-plan`} disabled={save.isPending} onPlan={setPlan} />}
             </div>

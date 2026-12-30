@@ -305,7 +305,7 @@ export function CoverPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Sick-day cover" description="Pick who’s out to see each of their sessions and who can take it." help={COVER_HELP.page} />
+      <PageHeader title="Sick-day cover" help={COVER_HELP.page} />
 
       <Card>
         <CardHeader className="max-md:px-4">

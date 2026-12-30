@@ -130,10 +130,10 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
               <div role="radiogroup" aria-labelledby={`${ids}-runs`} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {(
                   [
-                    [false, 'On set dates', 'A camp or event. You add the days.'],
-                    [true, 'Every week', 'A group that keeps going, say every Monday.'],
+                    [false, 'On set dates'],
+                    [true, 'Every week'],
                   ] as const
-                ).map(([value, label, about]) => (
+                ).map(([value, label]) => (
                   <label
                     key={label}
                     className={cn(
@@ -144,7 +144,6 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
                     <input type="radio" name={`${ids}-runs`} checked={repeats === value} onChange={() => setRepeats(value)} className="mt-0.5 accent-primary outline-none" />
                     <span className="min-w-0 text-sm">
                       <span className="font-medium">{label}</span>
-                      <span className="block text-xs text-muted-foreground">{about}</span>
                     </span>
                   </label>
                 ))}
@@ -174,7 +173,6 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
                 searchPlaceholder="Search projects…"
                 onChange={(id) => setClientId(id)}
               />
-              <p className="text-xs text-muted-foreground">The shared project the therapists&apos; hours go on.</p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

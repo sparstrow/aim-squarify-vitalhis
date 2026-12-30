@@ -50,9 +50,10 @@ export function PageHeader({ title, tabTitle, description, actions, help, back, 
   useTabTitle(tabTitle ?? title);
   if (inToolbar)
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:w-full md:mr-1 min-[1680px]:w-full">
+      <div className="flex min-h-8 items-center gap-3 max-md:w-full md:mr-1 min-[1800px]:w-full">
         <h1 className="text-lg leading-tight font-semibold tracking-tight">{help ? <HelpTarget help={help}>{title}</HelpTarget> : title}</h1>
-        {description && <p className="min-w-0 text-xs text-muted-foreground md:max-[1680px]:hidden">{description}</p>}
+        {/* Always beside the title, so it never drops to a row of its own under the tools. */}
+        {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
     );
   if (back || compact)

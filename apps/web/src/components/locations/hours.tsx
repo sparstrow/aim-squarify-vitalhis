@@ -11,7 +11,7 @@ import {
   type OpeningHours,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
 import { ADMIN_HELP } from '@/components/locations/help';
@@ -70,7 +70,6 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
       <Card>
         <CardHeader>
           <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.weeklyHours}>Weekly hours</HelpTarget></CardTitle>
-          <CardDescription>When {location.name} is open. Applies to every unit and room here.</CardDescription>
         </CardHeader>
         <CardContent>
           <ul className="divide-y">

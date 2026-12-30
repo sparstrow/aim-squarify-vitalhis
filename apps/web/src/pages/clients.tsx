@@ -1153,7 +1153,14 @@ export function ClientsPage() {
             inToolbar
             help={CLIENTS_HELP.clients}
             title="Clients"
-            description="Everyone the clinic sees. Names follow Clockify; services taken are kept here for scheduling."
+            actions={
+              canAdd && (
+                <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setAddOpen(true)}>
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  Add client
+                </Button>
+              )
+            }
           />
           <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
           <StatusTabs
@@ -1355,12 +1362,6 @@ export function ClientsPage() {
             )}
           </div>
           </PhoneMore>
-          {canAdd && (
-            <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setAddOpen(true)}>
-              <Plus className="size-3.5" aria-hidden="true" />
-              Add client
-            </Button>
-          )}
         </div>
 
         {/* Active filter chips */}

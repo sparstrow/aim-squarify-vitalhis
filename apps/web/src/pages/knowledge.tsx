@@ -58,7 +58,6 @@ export function KnowledgePage() {
       <PageHeader
         title="Knowledge center"
         tabTitle={picked ? picked.title : undefined}
-        description="How to use VitalHIS, step by step, and what the app shows you along the way."
         help={KNOWLEDGE_HELP.page}
         actions={canProcedures &&
           <Button asChild variant="outline" size="sm">

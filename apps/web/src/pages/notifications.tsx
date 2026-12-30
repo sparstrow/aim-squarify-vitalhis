@@ -312,11 +312,6 @@ export function NotificationsPage() {
       <PageHeader
         help={clinic ? ADMIN_HELP.notifications : MY_NOTIFICATIONS_HELP.mine}
         title="Notifications"
-        description={
-          tab === 'mine'
-            ? 'Changes to your sessions, time off and weekly hours.'
-            : 'Things to check: sessions for a service a therapist doesn’t offer, services no session uses any more, and clients and therapists whose last day has passed. Close one with X; closed ones stay in History.'
-        }
         actions={<MySettingsLink />}
       />
       <section className="flex flex-col gap-3">

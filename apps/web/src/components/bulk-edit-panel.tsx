@@ -388,7 +388,6 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   <datalist id={`${ids}-${field}s`}>
                     {filterOptions?.[field].values.map((v) => <option key={v.name} value={v.name} />)}
                   </datalist>
-                  {!form[field].trim() && <p className="text-xs text-muted-foreground">Empty clears it on every selected session.</p>}
                 </FieldBlock>
               ))}
 
@@ -424,7 +423,6 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
               {options.data?.typesOn && (
                 <FieldBlock id={ids} field="type" on={form.on.type} onToggle={(on) => toggle('type', on)}>
                   <SessionTypeField type={form.type} coveringFor={form.coveringFor} therapists={options.data.therapists} therapistId={null} onChange={set} hideLabel />
-                  <p className="text-xs text-muted-foreground">Sessions of a recurring session keep the type they have.</p>
                 </FieldBlock>
               )}
 

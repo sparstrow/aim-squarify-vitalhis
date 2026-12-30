@@ -310,7 +310,6 @@ export function NotesPage() {
       <PageHeader
         help={NOTES_HELP.notesPage}
         title="Notes"
-        description="Every note across the records you can read, newest first unless you sort a column. Click a row to open its record."
         actions={
             <div className="flex flex-wrap items-center gap-2">
               {counts && (

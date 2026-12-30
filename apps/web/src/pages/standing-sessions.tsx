@@ -260,7 +260,7 @@ export function StandingSessionsPage() {
   if (!own) return <NoAccess />;
   return (
     <>
-      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.ownPage} description="Your regular weekly sessions, as agreed with each family. To change one, ask the scheduling team." />
+      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.ownPage} />
       <MyRecurring />
     </>
   );
@@ -676,7 +676,7 @@ function PlannerPage() {
 
   return (
     <>
-      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.page} description="The regular weekly sessions each client is normally booked for." actions={addButton} />
+      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.page} actions={addButton} />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">

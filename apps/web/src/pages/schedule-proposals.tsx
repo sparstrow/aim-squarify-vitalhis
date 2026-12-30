@@ -59,7 +59,7 @@ export function ScheduleProposalsPage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
-      <PageHeader title="Schedule Proposals" description="New clients’ weekly schedules, from waiting to accepted." help={PROPOSAL_HELP.page} />
+      <PageHeader title="Schedule Proposals" help={PROPOSAL_HELP.page} />
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
         {(['all', ...PROPOSAL_LIST_STATUSES] as const).map((s) => {
           const n = s === 'all' ? (list.data?.items.length ?? 0) : (counts.get(s) ?? 0);

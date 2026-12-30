@@ -85,7 +85,6 @@ export function LocationsPage() {
         title="Locations"
         tabTitle={unit && location ? `${unit.name} · ${location.name}` : location ? location.name : undefined}
         help={ADMIN_HELP.locations}
-        description="Where sessions happen, and how full rooms get. Linked to Clockify’s Location and Room no. fields."
         actions={
           canEdit && data ? (
             <Button size="sm" onClick={() => setDialog({ kind: 'location', location: null })}>
@@ -922,15 +921,11 @@ function RoomsTable({
 function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdit: boolean; open: (d: DialogState) => void }) {
   const { locationValues, roomValues, sessionsWithoutLocation } = data.clockify;
   const locByValue = (v: string | null) => (v === null ? undefined : data.locations.find((l) => normValue(l.clockifyValue) === normValue(v)));
-  const unlinkedRooms = roomValues.filter((r) => !r.matchId);
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.inClockify}>In Clockify</HelpTarget></CardTitle>
-        <CardDescription>
-          Values staff used in the Location and Room no. fields over the last year, and what they link to. {plural(sessionsWithoutLocation, 'session')} had no
-          Location.
-        </CardDescription>
+        {sessionsWithoutLocation > 0 && <CardDescription>{plural(sessionsWithoutLocation, 'session')} had no Location.</CardDescription>}
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section aria-labelledby="ck-loc" className="space-y-2">
@@ -990,9 +985,6 @@ function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdi
                   );
                 })}
               </ul>
-              {unlinkedRooms.length > 0 && (
-                <p className="text-xs text-muted-foreground">Unlinked values don’t count toward a room. Add the room, or fix the value on those sessions in Clockify.</p>
-              )}
             </>
           )}
         </section>

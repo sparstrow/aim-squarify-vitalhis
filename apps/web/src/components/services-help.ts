@@ -14,7 +14,7 @@ export const SERVICES_HELP = {
   },
   rates: {
     title: 'Rates (per hour)',
-    body: 'What an hour of this service costs in each price group, from Clockify. When a price changes, VitalHIS remembers the day and the old price, so earlier sessions keep theirs in the Amounts check.',
+    body: 'What an hour of this service costs in each price group, from the “Project Template” projects in Clockify. Change it there and it updates here on the next sync. When a price changes, VitalHIS remembers the day and the old price, so earlier sessions keep theirs in the Amounts check.',
     note: 'The day is when the sync first saw the new price.',
   },
   assignSuggested: {

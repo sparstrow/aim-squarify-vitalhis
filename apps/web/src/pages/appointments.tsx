@@ -1216,7 +1216,6 @@ export function AppointmentsPage() {
       <PageHeader
         title="Appointments"
         help={APPOINTMENTS_HELP.appointments}
-        description={seesAll ? 'Sessions logged in Clockify, synced automatically.' : 'Your sessions logged in Clockify, synced automatically.'}
         actions={
           status.data?.configured && (
             <div className="flex items-center gap-2 max-md:flex-wrap">

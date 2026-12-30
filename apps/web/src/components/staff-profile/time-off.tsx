@@ -668,7 +668,6 @@ export function TimeOffDialog({
                   <HelpTarget help={STAFF_HELP.partOfDay}>
                     <Label htmlFor="timeoff-part-day">Part of the day</Label>
                   </HelpTarget>
-                  <p className="text-xs text-muted-foreground">Only some hours, e.g. off 9–11 AM and after 2 PM.</p>
                 </div>
                 <Switch id="timeoff-part-day" checked={partDay} onCheckedChange={setPartDay} />
               </div>
