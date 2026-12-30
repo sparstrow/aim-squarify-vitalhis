@@ -11,6 +11,11 @@ export const PROPOSAL_HELP = {
     title: 'Statuses',
     body: 'Needs a schedule: no proposal yet. Drafting: being built. Proposed: sent to the family, slots on hold. Changes requested: the family asked for changes; make a new version. Accepted, Declined, Withdrawn: done.',
   },
+  remove: {
+    title: 'Delete or Withdraw',
+    body: 'Delete is for a proposal you never marked as proposed, such as a test or a false start: it leaves the list. Once a version was marked as proposed, the button is Withdraw: the proposal ends and stays in the list as Withdrawn, because the family may have it.',
+    note: 'A client who still needs a schedule goes back to Needs a schedule after Delete. The audit log keeps who deleted it.',
+  },
   hold: {
     title: 'On hold',
     body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block.',

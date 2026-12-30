@@ -45,6 +45,7 @@ type ProposalAction =
   | 'proposal.reply_recorded'
   | 'proposal.version_created'
   | 'proposal.withdrawn'
+  | 'proposal.deleted'
   | 'proposal.accepted';
 
 /** How many other clients a proposal names: whose sessions are in a therapist's way. */
@@ -52,6 +53,9 @@ const othersNamed = (p: ScheduleProposal) => {
   const n = new Set(p.sessions.flatMap((s) => s.inTheWay.flatMap((x) => x.clientId ?? []))).size;
   return n ? { clients: n } : {};
 };
+
+/** SQL text: some version of proposal `p` was marked as proposed, so the family may have it. */
+const OFFERED = `EXISTS (SELECT 1 FROM schedule_proposal_versions o WHERE o.proposal_id = p.id AND o.proposed_at IS NOT NULL)`;
 
 export async function scheduleProposalRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
@@ -75,21 +79,27 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
     return sessionSetting(rows[0].name, [], rules);
   };
 
+  /** With no open proposal: how the client's last one ended. */
+  const loadLast = async (q: DbClient, clientId: string): Promise<ClientProposalResponse['last']> => {
+    const { rows } = await q.query<{ id: string; status: ProposalStatus; number: number; start_date: string | null; offered: boolean; updated_at: Date }>(
+      `SELECT p.id, p.status, v.number, to_char(v.start_date, 'YYYY-MM-DD') AS start_date, p.updated_at, ${OFFERED} AS offered
+         FROM schedule_proposals p
+         JOIN LATERAL (SELECT number, start_date FROM schedule_proposal_versions WHERE proposal_id = p.id ORDER BY number DESC LIMIT 1) v ON true
+        WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 1`,
+      [clientId],
+    );
+    const r = rows[0];
+    return r ? { id: r.id, canDelete: !r.offered, status: r.status, version: r.number, startDate: r.start_date, at: r.updated_at.toISOString() } : null;
+  };
+
   app.get('/api/clients/:id/proposal', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
     const { id } = idParams.parse(req.params);
     const client = await findClient(db, config, id);
     const p = await findOpenProposal(db, id);
     if (!p) {
-      const { rows } = await db.query<{ id: string; status: ProposalStatus; number: number; start_date: string | null; updated_at: Date }>(
-        `SELECT p.id, p.status, v.number, to_char(v.start_date, 'YYYY-MM-DD') AS start_date, p.updated_at
-           FROM schedule_proposals p
-           JOIN LATERAL (SELECT number, start_date FROM schedule_proposal_versions WHERE proposal_id = p.id ORDER BY number DESC LIMIT 1) v ON true
-          WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 1`,
-        [id],
-      );
-      const r = rows[0];
-      if (r) await audit(req, db, 'proposal.viewed', r.id, { version: r.number, sessions: 0 });
-      return { proposal: null, last: r ? { status: r.status, version: r.number, startDate: r.start_date, at: r.updated_at.toISOString() } : null };
+      const last = await loadLast(db, id);
+      if (last) await audit(req, db, 'proposal.viewed', last.id, { version: last.version, sessions: 0 });
+      return { proposal: null, last };
     }
     const proposal = await loadProposalView(db, config, client, p);
     await audit(req, db, 'proposal.viewed', p.id, { version: p.number, sessions: proposal.sessions.length, ...othersNamed(proposal) });
@@ -279,6 +289,33 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       await tx.query(`UPDATE schedule_proposals SET status = 'withdrawn', hold_until = NULL, updated_by = $2 WHERE id = $1`, [p.id, req.auth!.user.id]);
       await audit(req, tx, 'proposal.withdrawn', p.id, { version: p.number });
       return { proposal: null };
+    });
+  });
+
+  /** Delete one the family never got (soft delete), open or withdrawn. One that was offered stays on record. */
+  app.delete('/api/proposals/:id', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
+    const { id } = idParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ client_id: string }>(
+        `SELECT p.client_id FROM schedule_proposals p JOIN clients c ON c.id = p.client_id
+          WHERE p.id = $1 AND p.deleted_at IS NULL AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[]) FOR UPDATE OF p`,
+        [id, config.clockify.workspaceIds],
+      );
+      if (!rows[0]) throw new HttpError(404, 'not_found', 'This proposal no longer exists. Reload the page.');
+      // Read after the lock: it may have been marked as proposed a moment ago.
+      const {
+        rows: [p],
+      } = await tx.query<{ offered: boolean; version: number; sessions: number }>(
+        `SELECT ${OFFERED} AS offered, (SELECT max(number)::int FROM schedule_proposal_versions WHERE proposal_id = p.id) AS version,
+                (SELECT count(*)::int FROM schedule_proposal_sessions ps JOIN schedule_proposal_versions v ON v.id = ps.version_id
+                  WHERE v.proposal_id = p.id AND ps.deleted_at IS NULL) AS sessions
+           FROM schedule_proposals p WHERE p.id = $1`,
+        [id],
+      );
+      if (p!.offered) throw new HttpError(409, 'already_proposed', 'This was marked as proposed, so it stays on record. Withdraw it instead. Reload the page.');
+      await tx.query(`UPDATE schedule_proposals SET deleted_at = now(), updated_by = $2 WHERE id = $1`, [id, req.auth!.user.id]);
+      await audit(req, tx, 'proposal.deleted', id, { version: p!.version, sessions: p!.sessions });
+      return { proposal: null, last: await loadLast(tx, rows[0].client_id) };
     });
   });
 

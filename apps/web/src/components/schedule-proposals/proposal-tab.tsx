@@ -109,6 +109,33 @@ export function sessionIssues(s: ProposalSession, checkWeeks: number): string[] 
   ];
 }
 
+/** For a proposal the family never got: it leaves the list, with no trace but the audit log. */
+function DeleteProposal({ id, onDeleted, disabled }: { id: string; onDeleted: (r: ClientProposalResponse) => void; disabled?: boolean }) {
+  const queryClient = useQueryClient();
+  const del = useMutation({
+    mutationFn: () => api<ClientProposalResponse>(`/proposals/${id}`, { method: 'DELETE' }),
+    onSuccess: (r) => {
+      onDeleted(r);
+      void queryClient.invalidateQueries({ queryKey: ['schedule-proposals'] });
+      toast.success('Proposal deleted');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="text-destructive"
+      disabled={disabled || del.isPending}
+      onClick={() => window.confirm('Delete this proposal? It was never marked as proposed, so it leaves the list. You can’t undo this.') && del.mutate()}
+    >
+      {del.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+      Delete
+    </Button>
+  );
+}
+
 export function ProposalTab({ clientId }: { clientId: string }) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -157,10 +184,18 @@ export function ProposalTab({ clientId }: { clientId: string }) {
           icon={<CalendarPlus />}
           title={query.data.last ? `Last proposal ${PROPOSAL_STATUS_LABELS[query.data.last.status].toLowerCase()}` : 'No proposal yet'}
           action={
-            <Button onClick={() => start.mutate()} disabled={start.isPending}>
-              {start.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
-              Start a proposal
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => start.mutate()} disabled={start.isPending}>
+                {start.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                Start a proposal
+              </Button>
+              {query.data.last?.canDelete && (
+                <span className="flex items-center gap-1">
+                  <DeleteProposal id={query.data.last.id} onDeleted={set} disabled={start.isPending} />
+                  <HelpTarget help={PROPOSAL_HELP.remove}>{null}</HelpTarget>
+                </span>
+              )}
+            </div>
           }
         >
           Build a weekly schedule to offer the family, from their goals and the times they can come.
@@ -825,6 +860,7 @@ export function proposalSummary(proposal: ScheduleProposal): string {
 function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; onChange: (r: ClientProposalResponse) => void }) {
   const [replying, setReplying] = useState(false);
   const [accepting, setAccepting] = useState(false);
+  const queryClient = useQueryClient();
   const status = proposal.status;
   const act = useMutation({
     mutationFn: (what: 'propose' | 'versions' | 'withdraw') =>
@@ -833,6 +869,7 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
       }),
     onSuccess: (r, what) => {
       onChange(r);
+      void queryClient.invalidateQueries({ queryKey: ['schedule-proposals'] });
       toast.success(
         what === 'propose' ? 'Marked as proposed' : what === 'versions' ? `Version ${r.proposal?.version.number ?? ''} started` : 'Proposal withdrawn',
       );
@@ -859,7 +896,12 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
     w.document.body.appendChild(pre);
     w.print();
   };
-  const withdraw = (
+  const withdraw = proposal.canDelete ? (
+    <span className="flex items-center gap-1">
+      <DeleteProposal id={proposal.id} onDeleted={onChange} disabled={act.isPending} />
+      <HelpTarget help={PROPOSAL_HELP.remove}>{null}</HelpTarget>
+    </span>
+  ) : (
     <Button
       variant="ghost"
       size="sm"

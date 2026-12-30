@@ -48,7 +48,8 @@ Deviations from the plan, kept small on purpose: sessions are moved by editing t
 - **Summary to send**: days, times, services and therapists' first names, with Copy and Print. The app sends nothing.
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
 - **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
-- **Withdraw** ends a drafting or proposed proposal (holds released); a new one can then be started.
+- **Delete** is for a proposal no version of which was ever marked as proposed (a test, a false start), open or withdrawn. It's a soft delete (`deleted_at`): it's gone from the list and the profile, and a client who still needs a schedule is *Needs a schedule* again.
+- **Withdraw** takes its place once a version was marked as proposed: it ends the proposal (holds released) and keeps it in the list, because the family may have it. A new one can then be started.
 - **Schedule Proposals page** (menu, under Planning, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no recurring sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
 
 ### 11d: accept
@@ -101,11 +102,12 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | POST | `/api/proposals/:id/reply` | `{reply: changes_requested\|declined, note?, cantDo?: sessionId[]}`; 409 `not_proposed`. Declined returns `{proposal: null}` |
 | POST | `/api/proposals/:id/versions` | → 201; 409 `not_changes_requested` |
 | POST | `/api/proposals/:id/withdraw` | → `{proposal: null}` |
+| DELETE | `/api/proposals/:id` | Soft delete → `{proposal: null, last}`; 409 `already_proposed` once a version was marked as proposed |
 | POST | `/api/proposals/:id/accept-check` | `{startDate}` → `{proposal}` checked from that date; nothing saved. 400 `start_in_past`, 409 `not_proposed` |
 | POST | `/api/proposals/:id/accept` | `{startDate}` → `{standingSessions, startDate}`; 409 `missing_therapist`, `client_excluded`, `not_proposed` |
 | GET | `/api/schedule-proposals` | `{items: [{clientId, clientName, status (needs_schedule or a proposal status), proposalId, version, sessions, holdUntil, updatedAt}]}` |
 
-A proposed version can't change: 409 `not_drafting`. With no open proposal, `GET /api/clients/:id/proposal` also returns `last: {status, version, startDate, at}` for the latest one. The proposal carries `holdUntil`, `version.replyNote`, each session's `cantDo`, `weekly` (`free`, `sort`, `busy` or null), `inTheWay` (the therapist's sessions then) and `sortDays`, and `history` (earlier versions with their reply and sessions).
+A proposed version can't change: 409 `not_drafting`. With no open proposal, `GET /api/clients/:id/proposal` also returns `last: {id, canDelete, status, version, startDate, at}` for the latest one. The proposal carries `canDelete`, `holdUntil`, `version.replyNote`, each session's `cantDo`, `weekly` (`free`, `sort`, `busy` or null), `inTheWay` (the therapist's sessions then) and `sortDays`, and `history` (earlier versions with their reply and sessions).
 
 The checks add:
 
@@ -126,6 +128,7 @@ The checks add:
   - `proposal.reply_recorded` `{version, reply, sessionsMarked, note: boolean}` (never the note itself);
   - `proposal.version_created` `{version}`;
   - `proposal.withdrawn` `{version}`;
+  - `proposal.deleted` `{version, sessions}`;
   - `proposal.list_viewed` `{items}`;
   - `proposal.accepted` `{version, standingSessions, startDate}`, plus `client.standing_session_created` `{standingSessionId, serviceId, staffId, proposalId}` per session.
 - `settings.updated` records `proposalHoldDays` when changed.

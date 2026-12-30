@@ -93,6 +93,8 @@ export const scheduleProposalSchema = z.object({
   hasAvailability: z.boolean(),
   /** While proposed: the last day its slots are held for the therapists. */
   holdUntil: isoDate.nullable(),
+  /** No version was ever marked as proposed: it can be deleted instead of withdrawn. */
+  canDelete: z.boolean(),
   /** Earlier versions, newest first, read-only, each with the family's reply. */
   history: z.array(
     z.object({
@@ -114,7 +116,7 @@ export const clientProposalResponseSchema = z.object({
   proposal: scheduleProposalSchema.nullable(),
   /** With no open proposal (reading only): how the last one ended. */
   last: z
-    .object({ status: z.enum(PROPOSAL_STATUSES), version: z.number().int(), startDate: isoDate.nullable(), at: z.string() })
+    .object({ id: z.string().uuid(), canDelete: z.boolean(), status: z.enum(PROPOSAL_STATUSES), version: z.number().int(), startDate: isoDate.nullable(), at: z.string() })
     .nullable()
     .optional(),
 });

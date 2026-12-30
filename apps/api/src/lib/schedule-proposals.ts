@@ -229,6 +229,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     goals: summaries,
     hasAvailability: windows.length > 0,
     holdUntil: p.status === 'proposed' ? p.hold_until : null,
+    canDelete: p.version_status === 'drafting' && !versions.some((v) => v.proposed_at),
     history: versions.map((v) => ({
       number: v.number,
       status: v.status,
