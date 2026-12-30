@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { INVOICE_GROUPS_MAX, INVOICE_LINES_MAX, normName, ROUND_MINUTES, type ClinicSettings, type InvoiceGroup, type Invoicing } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -13,6 +12,13 @@ import { HelpTarget } from '@/components/help/help-target';
 import { NumberField } from './cancellations-cards';
 import { SETTINGS_HELP as HELP } from './help';
 import { ListField, Row, TextField } from './name-rules-card';
+import { JumpBar, SettingsCard, SettingsColumns } from './parts';
+
+const SECTIONS = [
+  { id: 'invoice-basics', label: 'Every invoice' },
+  { id: 'invoice-skip', label: 'Never on an invoice' },
+  { id: 'invoice-groups', label: 'Invoice groups' },
+] as const;
 
 /** Settings → Configuration → Billing → Invoices: what client invoices say, and which sessions stay off them. */
 export function InvoicingCards({
@@ -26,23 +32,16 @@ export function InvoicingCards({
 }) {
   if (settings.isError)
     return (
-      <div className="max-w-2xl">
-        <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
-      </div>
+      <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
     );
   const v = settings.data?.invoicing;
-  if (!v) return <Skeleton className="h-96 w-full max-w-2xl" />;
+  if (!v) return <Skeleton className="h-96 w-full" />;
   const save = (next: Partial<Invoicing>) => onSave({ ...v, ...next });
   return (
-    <div className="space-y-6">
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={HELP.invoiceBasics}>Every invoice</HelpTarget>
-          </CardTitle>
-          <CardDescription>Used when a draft is made. Invoices already made keep what they say.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
+    <>
+      <JumpBar sections={SECTIONS} />
+      <SettingsColumns>
+      <SettingsCard id="invoice-basics" title="Every invoice" help={HELP.invoiceBasics} description="Used when a draft is made. Invoices already made keep what they say.">
           <Row wide id="invoice-title" label="Title" help={HELP.invoiceTitle} description="{group} becomes ABA, OT… and {date} the week’s Monday.">
             <TextField id="invoice-title" value={v.title} maxLength={200} disabled={disabled} onSave={(title) => save({ title })} />
           </Row>
@@ -66,28 +65,20 @@ export function InvoicingCards({
               </SelectContent>
             </Select>
           </Row>
-        </CardContent>
-      </Card>
+      </SettingsCard>
 
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={HELP.invoiceSkip}>Never on an invoice</HelpTarget>
-          </CardTitle>
-          <CardDescription>One name on each line, exactly as in Clockify.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
+      <SettingsCard id="invoice-skip" title="Never on an invoice" help={HELP.invoiceSkip} description="One name on each line, exactly as in Clockify.">
           <Row wide id="invoice-skip-tags" label="Sessions with one of these tags" help={HELP.invoiceSkip} description="Left off even when the session is marked billable.">
             <ListField lines id="invoice-skip-tags" value={v.skipTags} disabled={disabled} onSave={(skipTags) => save({ skipTags })} />
           </Row>
           <Row wide id="invoice-skip-services" label="These services" help={HELP.invoiceSkip} description="Left off for every client.">
             <ListField lines id="invoice-skip-services" value={v.skipServices} disabled={disabled} onSave={(skipServices) => save({ skipServices })} />
           </Row>
-        </CardContent>
-      </Card>
+      </SettingsCard>
 
+      </SettingsColumns>
       <GroupsCard key={JSON.stringify(v.groups)} groups={v.groups} disabled={disabled} onSave={(groups) => save({ groups })} />
-    </div>
+    </>
   );
 }
 
@@ -108,26 +99,18 @@ function GroupsCard({ groups, disabled, onSave }: { groups: InvoiceGroup[]; disa
           ? 'A service is listed twice. Each one goes on one invoice only.'
           : null;
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={HELP.invoiceGroups}>Invoice groups</HelpTarget>
-        </CardTitle>
-        <CardDescription>A client gets one invoice per group and week. A service in no group can’t be invoiced.</CardDescription>
-        <CardAction>
-          <Button size="sm" disabled={!dirty || !!problem || disabled} onClick={() => onSave(draft.map((g) => ({ name: g.name.trim(), description: g.description.trim(), services: g.services.map((s) => ({ service: s.service.trim(), label: s.label.trim() })) })))}>
+    <SettingsCard id="invoice-groups" title="Invoice groups" help={HELP.invoiceGroups} description="A client gets one invoice per group and week. A service in no group can’t be invoiced." action={<Button size="sm" disabled={!dirty || !!problem || disabled} onClick={() => onSave(draft.map((g) => ({ name: g.name.trim(), description: g.description.trim(), services: g.services.map((s) => ({ service: s.service.trim(), label: s.label.trim() })) })))}>
             Save groups
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="space-y-6">
+          </Button>}>
         {problem && (
           <p role="alert" className="text-sm text-destructive">
             {problem}
           </p>
         )}
+        <div className="space-y-3">
         {draft.map((g, i) => (
-          <section key={i} className="space-y-3 rounded-md border p-3" aria-label={g.name || 'New group'}>
+          <section key={i} className="grid items-start gap-x-5 gap-y-3 rounded-md border p-3 @4xl/settings:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" aria-label={g.name || 'New group'}>
+            <div className="min-w-0 space-y-3">
             <div className="flex items-end gap-2">
               <div className="flex-1 space-y-1">
                 <Label htmlFor={`group-${i}`}>Name in the title</Label>
@@ -143,7 +126,8 @@ function GroupsCard({ groups, disabled, onSave }: { groups: InvoiceGroup[]; disa
               </HelpTarget>
               <Textarea id={`group-desc-${i}`} value={g.description} maxLength={1000} rows={3} disabled={disabled} className="field-sizing-content" placeholder="Supervisor’s name, title and registration number" onChange={(e) => change(i, { description: e.target.value })} />
             </div>
-            <div className="space-y-2">
+            </div>
+            <div className="min-w-0 space-y-2">
               <div className="grid grid-cols-[1fr_1fr_2.25rem] gap-2 text-xs text-muted-foreground">
                 <span>Service in Clockify</span>
                 <span>Name on the invoice</span>
@@ -166,10 +150,10 @@ function GroupsCard({ groups, disabled, onSave }: { groups: InvoiceGroup[]; disa
             </div>
           </section>
         ))}
+        </div>
         <Button variant="outline" size="sm" disabled={disabled || draft.length >= INVOICE_GROUPS_MAX} onClick={() => setDraft([...draft, { name: '', description: '', services: [] }])}>
           <Plus /> Add group
         </Button>
-      </CardContent>
-    </Card>
+    </SettingsCard>
   );
 }

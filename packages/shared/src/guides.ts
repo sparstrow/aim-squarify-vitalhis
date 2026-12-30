@@ -2155,7 +2155,7 @@ export const GUIDES: Guide[] = [
     needs: ['schedule.plan', 'settings.access'],
     steps: [
       {
-        text: 'Open Settings, Scheduling rules and find No male therapists for female clients. It’s on from the start. Under the switch you see how many sessions ahead break the rule, and how many people have no gender set. Click Show them to open that list.',
+        text: 'Open Settings, Scheduling rules and find No male therapists for female clients. It’s on from the start. Under its name you see how many sessions ahead break the rule, and how many people have no gender set. Click Show them to open that list.',
         shot: { src: 'gender-rule-setting.png', caption: 'The switch, the sessions to fix and the people still to fill in.' },
       },
       {
@@ -2456,15 +2456,18 @@ export const GUIDES: Guide[] = [
     steps: [
       {
         text: 'Click Settings at the bottom of the menu and pick an area: Organization or Configuration.',
-        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the menu.' },
+        shot: { src: 'settings-menu.png', caption: 'Settings, open beside the menu.' },
       },
       {
-        text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
+        text: 'The settings menu opens beside the page, with the two areas on top and the open area’s pages in groups. Click a page to open it; the one you’re on is highlighted.',
         shot: { src: 'idle-sign-out-setting.png', caption: 'Organization: People & access, and Security & data.' },
       },
       {
-        text: 'To switch area, click the area name (Organization or Configuration) at the top of the settings menu.',
-        shot: { src: 'settings-configuration.png', caption: 'Configuration: Scheduling, Communications and Integrations.' },
+        text: 'To switch area, click Organization or Configuration at the top of the settings menu.',
+        shot: { src: 'settings-configuration.png', caption: 'Configuration: Scheduling rules, with its settings two to a row.' },
+      },
+      {
+        text: 'Long pages have a Jump to bar that stays at the top: click a section to go straight to it. The one you’re reading is blue. On Roles & access it’s a list to pick from, and Discard and Save changes stay beside it.',
       },
       {
         text: 'Not sure where something is? Type in Search settings: it finds pages in both areas, and says which area and group each is in. Press Esc to clear it.',
@@ -2474,7 +2477,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
-      { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
+      { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area. Settings are one below the other, and the Jump to bar slides sideways.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
     ],
   },

@@ -67,7 +67,7 @@ const COLUMNS: { key: AuditColumn; label: string; className?: string }[] = [
   { key: 'event', label: 'Event' },
   { key: 'result', label: 'Result', className: 'w-28' },
   { key: 'record', label: 'Record', className: 'hidden lg:table-cell' },
-  { key: 'ipAddress', label: 'IP address', className: 'hidden md:table-cell w-36' },
+  { key: 'ipAddress', label: 'IP address', className: 'hidden md:table-cell' },
 ];
 
 const PHONE_COLUMNS = COLUMNS.map((c) => ({ key: c.key, label: c.label, width: 0, sortKey: c.key }));
@@ -150,6 +150,7 @@ export function AuditLogPage() {
   return (
     <>
       <PageHeader
+        compact
         help={ADMIN_HELP.auditLog}
         title="Audit log"
         description="Every sign-in and every access to protected records. Entries can’t be edited or deleted."
@@ -257,12 +258,12 @@ export function AuditLogPage() {
                       <TableCell className="whitespace-nowrap tabular-nums" title={e.occurredAt}>
                         {dateFmt.format(new Date(e.occurredAt))}
                       </TableCell>
-                      <TableCell className="max-w-56 truncate">{e.actorEmail ?? <span className="text-muted-foreground">{e.metadata.via === 'cli' ? 'Command line' : 'Unknown'}</span>}</TableCell>
-                      <TableCell>{AUDIT_ACTION_LABELS[e.action] ?? e.action}</TableCell>
+                      <TableCell className="max-w-44 truncate" title={e.actorEmail ?? undefined}>{e.actorEmail ?? <span className="text-muted-foreground">{e.metadata.via === 'cli' ? 'Command line' : 'Unknown'}</span>}</TableCell>
+                      <TableCell className="min-w-44 whitespace-normal">{AUDIT_ACTION_LABELS[e.action] ?? e.action}</TableCell>
                       <TableCell>
                         <Badge variant="outline" className={OUTCOME_STYLE[e.outcome]}>{OUTCOME_LABEL[e.outcome]}</Badge>
                       </TableCell>
-                      <TableCell className="hidden max-w-48 truncate font-mono text-xs text-muted-foreground lg:table-cell">
+                      <TableCell className="hidden max-w-40 truncate font-mono text-xs text-muted-foreground lg:table-cell">
                         {e.entityType ? `${e.entityType}${e.entityId ? `:${e.entityId}` : ''}` : '—'}
                       </TableCell>
                       <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">{e.ipAddress ?? '—'}</TableCell>

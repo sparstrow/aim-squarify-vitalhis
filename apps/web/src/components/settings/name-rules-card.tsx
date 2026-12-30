@@ -1,7 +1,6 @@
 import { Fragment, useState } from 'react';
 import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, SESSION_TYPES, SESSION_TYPE_LABELS, THERAPIES, THERAPY_LABELS, WORK_SETTINGS, WORK_SETTING_LABELS, normName, type ClinicSettings, type NameRules, type WorkSetting } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -10,6 +9,15 @@ import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { SETTINGS_HELP } from './help';
+import { JumpBar, SettingsCard, SettingsColumns } from './parts';
+
+const SECTIONS = [
+  { id: 'name-rules', label: 'Name rules' },
+  { id: 'name-types', label: 'Session type' },
+  { id: 'name-therapies', label: 'Therapies' },
+  { id: 'name-status', label: 'Session status' },
+  { id: 'name-settings', label: 'Session settings' },
+] as const;
 
 type ListKey = 'supervisionServices' | 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses' | 'therapistCancelStatuses';
 
@@ -28,21 +36,21 @@ export function NameRulesCard({
 }) {
   const rules = settings.data?.nameRules;
   const isDefault = !!rules && JSON.stringify(rules) === JSON.stringify(DEFAULT_NAME_RULES);
+  if (settings.isError) return <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />;
+  if (!rules) return <Skeleton className="h-96 w-full" />;
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={SETTINGS_HELP.nameRules}>Name rules</HelpTarget>
-        </CardTitle>
-        <CardDescription>How the app reads Clockify service and tag names. Change them if your names in Clockify are different.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        {settings.isError ? (
-          <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
-        ) : !rules ? (
-          <Skeleton className="h-40 w-full" />
-        ) : (
-          <div className="space-y-5">
+    <>
+      <JumpBar
+        sections={SECTIONS}
+        end={
+          <Button variant="outline" size="sm" className="shrink-0" disabled={disabled || isDefault} onClick={() => onSave(DEFAULT_NAME_RULES)}>
+            Restore defaults
+          </Button>
+        }
+      />
+      <SettingsColumns>
+        <>
+          <SettingsCard id="name-rules" title="Name rules" help={SETTINGS_HELP.nameRules} description="How the app reads Clockify service and tag names. Change them if your names in Clockify are different.">
             <Row id="rule-assistant-service" label="Therapist assistant service" help={SETTINGS_HELP.assistantService} description="The exact name of the assistant’s own service.">
               <TextField
                 id="rule-assistant-service"
@@ -64,84 +72,8 @@ export function NameRulesCard({
                 <ListField id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
               </Row>
             ))}
-            <section className="space-y-4 border-t pt-5">
-              <HelpTarget help={SETTINGS_HELP.statusRules}>
-                <h3 className="text-sm font-medium">Session status</h3>
-              </HelpTarget>
-              <div className="space-y-5">
-                <Row
-                  id="rule-completed-status"
-                  label="Completed status"
-                  help={SETTINGS_HELP.completedStatus}
-                  description="The exact name of the status that means the session went as planned."
-                >
-                  <TextField
-                    id="rule-completed-status"
-                    value={rules.completedStatus}
-                    disabled={disabled}
-                    maxLength={NAME_RULE_WORD_MAX}
-                    onSave={(completedStatus) => onSave({ ...rules, completedStatus })}
-                  />
-                </Row>
-                <Row
-                  id="rule-holiday-status"
-                  label="Holiday status"
-                  help={SETTINGS_HELP.holidayStatus}
-                  description="The exact name of the status for sessions on a day the clinic is closed."
-                >
-                  <TextField
-                    id="rule-holiday-status"
-                    value={rules.holidayStatus}
-                    disabled={disabled}
-                    maxLength={NAME_RULE_WORD_MAX}
-                    onSave={(holidayStatus) => onSave({ ...rules, holidayStatus })}
-                  />
-                </Row>
-                <Row
-                  id="rule-holiday-tag"
-                  label="Holiday tag"
-                  help={SETTINGS_HELP.holidayTag}
-                  description="The exact name of the tag those sessions get when the app makes them."
-                >
-                  <TextField
-                    id="rule-holiday-tag"
-                    value={rules.holidayTag}
-                    disabled={disabled}
-                    maxLength={NAME_RULE_WORD_MAX}
-                    onSave={(holidayTag) => onSave({ ...rules, holidayTag })}
-                  />
-                </Row>
-                <Row
-                  id="rule-therapist-off-status"
-                  label="Therapist time off status"
-                  help={SETTINGS_HELP.therapistOffStatus}
-                  description="The exact name of the status for sessions during their therapist’s time off."
-                >
-                  <TextField
-                    id="rule-therapist-off-status"
-                    value={rules.therapistOffStatus}
-                    disabled={disabled}
-                    maxLength={NAME_RULE_WORD_MAX}
-                    onSave={(therapistOffStatus) => onSave({ ...rules, therapistOffStatus })}
-                  />
-                </Row>
-                {(
-                  [
-                    ['cancelledStatuses', 'Cancelled: statuses starting with', 'A session with one of these statuses was cancelled.'],
-                    ['unconfirmedStatuses', 'Unconfirmed: statuses starting with', 'A session with one of these statuses still needs confirming.'],
-                    ['therapistCancelStatuses', 'Therapist cancelled: statuses starting with', 'The therapist, not the family, cancelled a session with one of these.'],
-                  ] as const
-                ).map(([key, label, description]) => (
-                  <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={`${description} One per line.`} wide>
-                    <ListField lines id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
-                  </Row>
-                ))}
-              </div>
-            </section>
-            <section className="space-y-3 border-t pt-5">
-              <HelpTarget help={SETTINGS_HELP.sessionTypeRules}>
-                <h3 className="text-sm font-medium">Session type</h3>
-              </HelpTarget>
+          </SettingsCard>
+          <SettingsCard id="name-types" title="Session type" help={SETTINGS_HELP.sessionTypeRules}>
               <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
                 <span className="max-sm:hidden" />
                 <span className="text-xs text-muted-foreground max-sm:hidden">Options in Clockify’s Session Type field</span>
@@ -161,11 +93,8 @@ export function NameRulesCard({
               <Row id="rule-coverageTags" label="Coverage: tags" help={SETTINGS_HELP.coverageTags} description="Tags that said coverage before the field, for older sessions.">
                 <ListField id="rule-coverageTags" value={rules.coverageTags} disabled={disabled} onSave={(coverageTags) => onSave({ ...rules, coverageTags })} />
               </Row>
-            </section>
-            <section className="space-y-3 border-t pt-5">
-              <HelpTarget help={SETTINGS_HELP.therapyRules}>
-                <h3 className="text-sm font-medium">Therapies</h3>
-              </HelpTarget>
+          </SettingsCard>
+          <SettingsCard id="name-therapies" title="Therapies" help={SETTINGS_HELP.therapyRules}>
               <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
                 <span className="max-sm:hidden" />
                 <span className="text-xs text-muted-foreground max-sm:hidden">Words in the discipline or service name</span>
@@ -182,11 +111,79 @@ export function NameRulesCard({
                   </Fragment>
                 ))}
               </div>
-            </section>
-            <section className="space-y-3 border-t pt-5">
-              <HelpTarget help={SETTINGS_HELP.settingRules}>
-                <h3 className="text-sm font-medium">Session settings</h3>
-              </HelpTarget>
+          </SettingsCard>
+        </>
+        <>
+          <SettingsCard id="name-status" title="Session status" help={SETTINGS_HELP.statusRules}>
+            <Row
+              id="rule-completed-status"
+              label="Completed status"
+              help={SETTINGS_HELP.completedStatus}
+              description="The exact name of the status that means the session went as planned."
+            >
+              <TextField
+                id="rule-completed-status"
+                value={rules.completedStatus}
+                disabled={disabled}
+                maxLength={NAME_RULE_WORD_MAX}
+                onSave={(completedStatus) => onSave({ ...rules, completedStatus })}
+              />
+            </Row>
+            <Row
+              id="rule-holiday-status"
+              label="Holiday status"
+              help={SETTINGS_HELP.holidayStatus}
+              description="The exact name of the status for sessions on a day the clinic is closed."
+            >
+              <TextField
+                id="rule-holiday-status"
+                value={rules.holidayStatus}
+                disabled={disabled}
+                maxLength={NAME_RULE_WORD_MAX}
+                onSave={(holidayStatus) => onSave({ ...rules, holidayStatus })}
+              />
+            </Row>
+            <Row
+              id="rule-holiday-tag"
+              label="Holiday tag"
+              help={SETTINGS_HELP.holidayTag}
+              description="The exact name of the tag those sessions get when the app makes them."
+            >
+              <TextField
+                id="rule-holiday-tag"
+                value={rules.holidayTag}
+                disabled={disabled}
+                maxLength={NAME_RULE_WORD_MAX}
+                onSave={(holidayTag) => onSave({ ...rules, holidayTag })}
+              />
+            </Row>
+            <Row
+              id="rule-therapist-off-status"
+              label="Therapist time off status"
+              help={SETTINGS_HELP.therapistOffStatus}
+              description="The exact name of the status for sessions during their therapist’s time off."
+            >
+              <TextField
+                id="rule-therapist-off-status"
+                value={rules.therapistOffStatus}
+                disabled={disabled}
+                maxLength={NAME_RULE_WORD_MAX}
+                onSave={(therapistOffStatus) => onSave({ ...rules, therapistOffStatus })}
+              />
+            </Row>
+            {(
+              [
+                ['cancelledStatuses', 'Cancelled: statuses starting with', 'A session with one of these statuses was cancelled.'],
+                ['unconfirmedStatuses', 'Unconfirmed: statuses starting with', 'A session with one of these statuses still needs confirming.'],
+                ['therapistCancelStatuses', 'Therapist cancelled: statuses starting with', 'The therapist, not the family, cancelled a session with one of these.'],
+              ] as const
+            ).map(([key, label, description]) => (
+              <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={`${description} One per line.`} wide>
+                <ListField lines id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
+              </Row>
+            ))}
+          </SettingsCard>
+          <SettingsCard id="name-settings" title="Session settings" help={SETTINGS_HELP.settingRules}>
               <div className="grid grid-cols-[6rem_1fr_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
                 <span className="max-sm:hidden" />
                 <span className="text-xs text-muted-foreground max-sm:hidden">Words in the service name</span>
@@ -195,16 +192,10 @@ export function NameRulesCard({
                   <SettingRow key={s} setting={s} rules={rules} disabled={disabled} onSave={onSave} />
                 ))}
               </div>
-            </section>
-            <div className="flex justify-end border-t pt-4">
-              <Button variant="outline" size="sm" disabled={disabled || isDefault} onClick={() => onSave(DEFAULT_NAME_RULES)}>
-                Restore defaults
-              </Button>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          </SettingsCard>
+        </>
+      </SettingsColumns>
+    </>
   );
 }
 
@@ -235,14 +226,14 @@ function SettingRow({ setting, rules, disabled, onSave }: { setting: WorkSetting
 export function Row({ id, label, help, helpCurrent, description, wide, children }: { id: string; label: string; help: HelpEntry; helpCurrent?: string; description: string; wide?: boolean; children: React.ReactNode }) {
   return (
     <div className="@container">
-      <div className={wide ? 'space-y-2' : 'flex items-start justify-between gap-4 @max-md:flex-col'}>
+      <div className={wide ? 'space-y-1.5' : 'flex items-start justify-between gap-4 @max-md:flex-col'}>
         <div className="min-w-0 space-y-0.5">
           <HelpTarget help={help} current={helpCurrent}>
             <Label htmlFor={id}>{label}</Label>
           </HelpTarget>
-          <p className="text-sm text-muted-foreground">{description}</p>
+          <p className="text-xs text-muted-foreground">{description}</p>
         </div>
-        <div className={wide ? undefined : 'w-64 shrink-0 @max-md:w-full'}>{children}</div>
+        <div className={wide ? undefined : 'w-56 shrink-0 @max-md:w-full'}>{children}</div>
       </div>
     </div>
   );
