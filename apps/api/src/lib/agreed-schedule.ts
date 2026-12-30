@@ -5,6 +5,9 @@ import {
   clientAwayAt,
   goTogether,
   isAssistantService,
+  isFeeService,
+  isSupervisionService,
+  type NameRules,
   normName,
   isOtherLocation,
   sessionSetting,
@@ -29,13 +32,15 @@ import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicInstant, clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
+import { stoppedSql } from './client-left.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { keptInsteadBetween, loadClientFlags } from './client-flags.ts';
 import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadAgreedMissing } from './client-missing.ts';
-import { loadServiceLocations } from './service-locations.ts';
+import { loadServiceLocations, loadUsualLocations } from './service-locations.ts';
+import { loadSupervision } from './supervision.ts';
 import { loadServiceHolds, serviceOffAhead } from './service-hold.ts';
 import { loadOffers, serviceDatesSql } from './staff-offers.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
@@ -43,7 +48,7 @@ import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 
 /**
- * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
+ * A client's agreed schedule (scheduling assistant steps 2–3): goals per discipline and the standing
  * weekly sessions that book them, each standing session checked on its next date. PHI: callers check
  * `schedule.plan` and audit.
  */
@@ -51,8 +56,10 @@ import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 export interface GoalRow {
   id: string;
   client_id: string;
-  service_id: string;
-  service_name: string;
+  discipline_id: string | null;
+  service_id: string | null;
+  name: string;
+  services: ClientGoal['services'] | null;
   unit: 'hours' | 'sessions';
   amount: string;
   session_minutes: number | null;
@@ -61,17 +68,38 @@ export interface GoalRow {
   note: string | null;
 }
 
-export const GOAL_SELECT = `
-  SELECT g.id, g.client_id, g.service_id, s.name AS service_name, g.unit, g.amount::text AS amount, g.session_minutes,
-         to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note
-    FROM client_goals g
-    JOIN services s ON s.id = g.service_id`;
+/** To sort goals by what they're for. */
+export const GOAL_NAME = 'lower(coalesce(d.name, s.name))';
 
-export const toGoal = (r: GoalRow): ClientGoal => ({
+export const GOAL_SELECT = `
+  SELECT g.id, g.client_id, g.discipline_id, g.service_id, coalesce(d.name, s.name) AS name, g.unit, g.amount::text AS amount, g.session_minutes,
+         to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note,
+         (SELECT json_agg(json_build_object('id', x.id, 'name', x.name) ORDER BY lower(x.name), x.id) FROM services x
+           WHERE x.kind = 'client' AND (x.id = g.service_id OR (x.discipline_id = g.discipline_id AND x.workspace_id = (SELECT workspace_id FROM clients WHERE id = g.client_id)))) AS services
+    FROM client_goals g
+    LEFT JOIN services s ON s.id = g.service_id
+    LEFT JOIN disciplines d ON d.id = g.discipline_id`;
+
+/** Services with hours the family agrees to: not supervision, the assistant's own, or fees. */
+export const countsTowardsGoal = (name: string, rules: NameRules) => !isSupervisionService(name, rules) && !isAssistantService(name, rules) && !isFeeService(name, rules);
+
+/**
+ * The services of a discipline whose sessions count towards its goal: the ones given somewhere (the name says
+ * clinic, in-home, online…), so a one-off such as an assessment doesn't. When no name says where, all of them.
+ */
+function goalServices(services: ClientGoal['services'], rules: NameRules): ClientGoal['services'] {
+  const counted = services.filter((s) => countsTowardsGoal(s.name, rules));
+  const placed = counted.filter((s) => sessionSetting(s.name, [], rules) !== null);
+  return placed.length ? placed : counted;
+}
+
+export const toGoal = (rules: NameRules) => (r: GoalRow): ClientGoal => ({
   id: r.id,
   clientId: r.client_id,
+  disciplineId: r.discipline_id,
   serviceId: r.service_id,
-  serviceName: r.service_name,
+  name: r.name,
+  services: r.service_id ? (r.services ?? []) : goalServices(r.services ?? [], rules),
   unit: r.unit,
   amount: Number(r.amount),
   sessionMinutes: r.session_minutes,
@@ -79,6 +107,17 @@ export const toGoal = (r: GoalRow): ClientGoal => ({
   endsOn: r.ends_on,
   note: r.note,
 });
+
+/** The disciplines the clinic offers client services of, by name, and whether any of those counts towards a goal. */
+export async function loadDisciplines(q: DbClient, workspaceId: string, rules: NameRules): Promise<AgreedSchedule['disciplines']> {
+  const { rows } = await q.query<{ id: string; name: string; services: ClientGoal['services'] }>(
+    `SELECT d.id, d.name, json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY lower(s.name), s.id) AS services
+       FROM disciplines d JOIN services s ON s.discipline_id = d.id AND s.kind = 'client' AND s.active AND s.workspace_id = $1
+      WHERE d.deleted_at IS NULL GROUP BY d.id, d.name ORDER BY lower(d.name)`,
+    [workspaceId],
+  );
+  return rows.map((d) => ({ id: d.id, name: d.name, goal: d.services.some((s) => countsTowardsGoal(s.name, rules)), serviceIds: d.services.map((s) => s.id) }));
+}
 
 export interface AgreedClient {
   id: string;
@@ -147,6 +186,8 @@ interface StandingRow {
   one_location: boolean;
   excluded: boolean;
   gender_rule: boolean;
+  /** The client or this service has stopped. */
+  stopped: boolean;
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
   therapist_others: { client: string; dyad: DyadSetting | null; service: string; dyadAllowed: boolean; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
@@ -158,7 +199,8 @@ interface StandingRow {
  * These clients' standing sessions (by weekday, time and service), each checked on its next date
  * from today (clinic time): the therapist's hours and location, first and last day, booking status,
  * other standing sessions at the same time, the client's time off, times and usual location, and a
- * missing therapist assistant. Warnings only.
+ * missing therapist assistant. One of a client or service that has stopped is only a record: it's in
+ * nobody's way. Warnings only.
  */
 export async function loadStanding(q: DbClient, config: Config, clients: readonly AgreedClient[]): Promise<StandingSession[]> {
   if (!clients.length) return [];
@@ -173,8 +215,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             st.booking_status, st.one_location_per_day AS one_location, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
             ${genderBlockedSql('ss.staff_id', 'ss.client_id')} AS gender_rule,
-            (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
-            (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
+            ${stoppedSql('c', 'ss.service_id', 'greatest($2::date, ss.starts_on)')} AS stopped,
+            c.dyad, to_char(c.start_date, 'YYYY-MM-DD') AS client_start,
             (SELECT coalesce(json_agg(json_build_object(
                       'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name, 'dyadAllowed', osv.dyad_allowed,
                       'start', (extract(epoch FROM o.start_time) / 60)::int, 'minutes', o.minutes, 'location', o.location,
@@ -186,7 +228,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
-                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS therapist_others,
+                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date
+                AND NOT ${stoppedSql('oc', 'o.service_id', 'greatest($2::date, o.starts_on, ss.starts_on)')}
+                AND NOT ${stoppedSql('c', 'ss.service_id', 'greatest($2::date, o.starts_on, ss.starts_on)')}) AS therapist_others,
             ARRAY(SELECT osv.name FROM standing_sessions o
               JOIN services osv ON osv.id = o.service_id
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
@@ -197,6 +241,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
        FROM standing_sessions ss
        JOIN services sv ON sv.id = ss.service_id
        JOIN staff st ON st.id = ss.staff_id
+       JOIN clients c ON c.id = ss.client_id
       WHERE ss.client_id = ANY($1::uuid[]) AND ss.deleted_at IS NULL
       ORDER BY ss.weekday, ss.start_time, lower(sv.name)`,
     [clientIds, today],
@@ -232,17 +277,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     [clientIds],
   );
   const needsAssistant = new Set(flagged.rows.map((r) => `${r.client_id}|${r.service_id}`));
-  // Where each client usually has a service (only clients with locations per service on).
-  const places = await q.query<{ client_id: string; service_id: string; name: string; value: string }>(
-    `SELECT cs.client_id, cs.service_id, l.name, l.clockify_value AS value
-       FROM clients c
-       JOIN client_services cs ON cs.client_id = c.id AND cs.deleted_at IS NULL
-       JOIN services s ON s.id = cs.service_id AND s.kind = 'client'
-       JOIN locations l ON l.id = cs.location_id AND l.deleted_at IS NULL
-      WHERE c.id = ANY($1::uuid[]) AND c.per_service_locations`,
-    [clientIds],
-  );
-  const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
+  const usual = await loadUsualLocations(q, clientIds);
   // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
   const settings = await loadClinicSettings(q);
   const travelGap = settings.travelGapMinutes;
@@ -251,11 +286,13 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
         await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
-          `SELECT id, staff_id, weekday, (extract(epoch FROM start_time) / 60)::int AS start, minutes, location,
-                  to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
-             FROM standing_sessions
-            WHERE deleted_at IS NULL AND location IS NOT NULL AND location <> '' AND staff_id = ANY($1::uuid[])`,
-          [[...new Set(rows.map((r) => r.staff_id))]],
+          `SELECT o.id, o.staff_id, o.weekday, (extract(epoch FROM o.start_time) / 60)::int AS start, o.minutes, o.location,
+                  to_char(o.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(o.ends_on, 'YYYY-MM-DD') AS ends_on
+             FROM standing_sessions o
+             JOIN clients c ON c.id = o.client_id
+            WHERE o.deleted_at IS NULL AND o.location IS NOT NULL AND o.location <> '' AND o.staff_id = ANY($1::uuid[])
+              AND NOT ${stoppedSql('c', 'o.service_id', 'greatest($2::date, o.starts_on)')}`,
+          [[...new Set(rows.map((r) => r.staff_id))], today],
         )
       ).rows
     : [];
@@ -331,7 +368,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const travel = travelGapConflict(
         span,
         r.location,
-        placed.filter((o) => o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
+        placed.filter((o) => !r.stopped && o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
         travelGap,
         r.one_location ? {} : null,
       );
@@ -352,7 +389,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         );
         if (!covered) warnings.push({ kind: 'needs_assistant' });
       }
-      const home = isAssistantService(r.service_name, rules) ? undefined : usual.get(`${r.client_id}|${r.service_id}`);
+      const home = usual.get(`${r.client_id}|${r.service_id}`);
       if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
       if (off) {
@@ -387,8 +424,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
 export async function loadSchedule(q: DbClient, config: Config, client: AgreedClient): Promise<AgreedSchedule> {
   // One query at a time: q may be a transaction's client.
   const rules = await loadNameRules(q);
-  const services = await q.query<{ id: string; name: string }>(
-    `SELECT s.id, s.name FROM client_services cs JOIN services s ON s.id = cs.service_id
+  const services = await q.query<{ id: string; name: string; discipline: string | null; disciplineId: string | null }>(
+    `SELECT s.id, s.name, d.name AS discipline, d.id AS "disciplineId" FROM client_services cs JOIN services s ON s.id = cs.service_id
+        LEFT JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL
         WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'
         ORDER BY lower(s.name)`,
     [client.id],
@@ -404,8 +442,8 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     [client.id, normName(rules.assistantService)],
   );
   const assistantServiceIds = assistantServices.rows.map((r) => r.service_id);
-  const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);
-  const serviceLocations = await loadServiceLocations(q, client.id);
+  const goals = (await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY ${GOAL_NAME}, g.starts_on DESC`, [client.id])).rows.map(toGoal(rules));
+  const serviceLocations = await loadServiceLocations(q, client.id, clinicToday(config.timeZone));
   const standing = await loadStanding(q, config, [client]);
   const staff = await q.query<{
     id: string;
@@ -453,7 +491,9 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     clientId: client.id,
     projectId: client.clockify_project_id,
     services: services.rows,
-    goals: goals.rows.map(toGoal),
+    disciplines: await loadDisciplines(q, client.workspace_id, rules),
+    goals,
+    supervision: await loadSupervision(q, config.timeZone, client, goals),
     standing,
     staff: staff.rows.map((s) => ({
       id: s.id,

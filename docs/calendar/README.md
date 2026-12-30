@@ -1,7 +1,7 @@
 # Calendar
 
 ## Overview
-Three screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
+Three screens of sessions from Clockify, under **Calendar** in the menu. Links at the top switch between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** puts the appointment edit form in the pane, and saving refreshes the calendar. Sessions can also be [dragged, duplicated and right-clicked](#moving-and-duplicating-sessions).
 
 Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
 
@@ -35,12 +35,24 @@ Accounts that see only their own sessions (`appointments.read_own`) get one scre
 ### Toolbar
 Every calendar has the same toolbar (`CalendarToolbar`, `components/calendar/calendar-chrome.tsx`): the three screens, My calendar, the profiles' Schedule tabs and the clinic's usual week (**Recurring sessions**, without the dates). Always in this order:
 1. The dates: Today, back, forward, and the range, which opens a date picker.
-2. What narrows them: the search box, **Filter**, then that screen's own switches (Only staff with sessions, Draft, Find someone).
-3. What is shown and how: Booked or Recurring sessions, Day / Week / …, and New session.
+2. What narrows them: the search box, **Filter**, **Advanced**, **Views**, then that screen's own switch (Only staff with sessions).
+3. How it is shown: Day / Week / …, and New session.
 
-It goes by its own width, not the window's (a container query), so an open sidebar or a profile counts: one row where it all fits, else two (three on a narrow tablet in Staff view). On a phone it is three rows (dates; search, Filter and **Options**, which folds the switches; the view and New session), and the year is left out of the dates when it is this year.
+It goes by its own width, not the window's (a container query), so a profile counts: one row where it all fits (the search box gives way first), else two. On a phone it is three rows (dates; search, Filter and **Options**, which folds the rest; the view and New session), and the year is left out of the dates when it is this year.
 
-The line below (`CalendarStatus`) has the totals on the left, with how many cancelled sessions are on screen (the totals leave them out), and the discipline colours on the right. **Key** explains the outlines, symbols and shading; on a phone the colours are in there too. The usual week has only the colours.
+**The grid gets the height.** On the three screens and My calendar there is one line above the toolbar (`CalendarHeader`): the links, Booked or Recurring sessions, **Draft** (Staff and Client view), the totals and the Key. There is no page heading: the top bar names the page. On a profile and on a phone, Booked or Recurring sessions and Draft are in the toolbar, and a profile has the totals under it.
+
+Only the grid and the pane beside it scroll, never the whole page, down to a window about 450px high (`CalendarPage`, and `page` on `CalendarWithPane`). Whatever scrolls inside a side pane must be `relative`: the hidden field of a dropdown is positioned absolutely, and would else hang out of the pane and give the page a scroll bar.
+
+The totals (`CalendarStatus`) say how many cancelled sessions are on screen (they leave them out), with the discipline colours beside them where there is room. **Key** explains the outlines, symbols and shading; the colours are in there too. The usual week has only the colours.
+
+### Hours shown
+Every calendar with hours down the side (`TimeColumns`: Schedule Day and Week, Staff view Day, My calendar, the profiles' Schedule tabs and one person's usual week) opens on the hours that have sessions, so none is below the screen while empty hours fill the top.
+- **Which hours:** the first to the last session shown, with a free hour on both sides where there is room, and at least 8 hours (`fittedHours`, `packages/shared/src/calendar-hours.ts`). With nothing booked, the full day.
+- **How tall:** the hours share the height there is, 40 to 80 pixels each. My calendar needs at least 48, and more where sessions are listed under each other. Below that the calendar scrolls.
+- **Full day** (`FullDayButton`, beside the Key, or beside the colours of a usual week) shows 7 AM to 8 PM, wider for a session outside it, at a fixed height. One choice for every calendar, kept in the browser.
+- **Out of sight:** "1 more below, 3 PM" or "6 more above, up to 10 AM" counts the sessions that can't be seen, whether the calendar or the page around it has to scroll. A click goes to the nearest.
+- The hours stay put during a drag, and are fitted again after the drop.
 
 ### Filter
 One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`), the same one the tables use (`FilterMenu`), with a chip for each filter that is on:
@@ -50,7 +62,16 @@ One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`
 - **Staff and Client view:** a filter leaves only the rows with a matching session. A person ticked by name stays listed with none.
 - Totals follow the filter and say "(filtered)". Weekly goals and hours goals always count every session.
 - It works in the browser on the sessions already loaded (`packages/shared/src/calendar-filter.ts`): no request, so no extra audit event.
-- It is kept in memory only, never in the URL or the browser's storage, because it can name a client. Leaving the page clears it.
+- It is kept in memory only, never in the URL or the browser's storage, because it can name a client. Leaving the page clears it, unless it is saved as a view.
+
+**Advanced** (Shift+F) is the tables' own sheet (`AdvancedFilterSheet`) on the same fields: match All or Any, one level of groups, and is / is not / contains / does not contain / is empty / is not empty. Fields whose value is an id or a code (staff, client, discipline, session type, setting, weekly goal) have no "contains". It is on every calendar, profiles and the usual week too.
+- In Staff and Client view a rule about the person (or the weekly goal) is judged on the row, so "Staff is not X" keeps the others with an empty week; a rule about sessions, "is not" included, needs a session that matches (`calendarRowMatches`).
+- An advanced filter shows as one chip that opens the sheet again.
+
+**Views** (V) saves the filter, the mode (Day / Week / Month / Agenda) and the Only with sessions switch under a name; never the dates, the search or Draft.
+- The tables' saved views ([table-toolkit](../table-toolkit/README.md)): `/api/table-views`, per person, on the server only, soft-deleted, audited without names or values. Table keys `calendar_schedule` (My calendar too), `calendar_staff` and `calendar_clients`; reading and saving them needs `appointments.read` or `appointments.read_own`, like the calendar itself.
+- The starred view is applied once when the page opens, except when it was opened on one session's day (a notification), so nothing hides that session. D / W / M / A from another calendar keeps the mode asked for and takes only the filter.
+- Not on profiles or the usual week.
 - On a phone it opens as a sheet from the bottom, with **Clear all** and a **Show N** button.
 
 ### Moving and duplicating sessions
@@ -67,7 +88,7 @@ All of it lives in `components/calendar/session-edit.tsx` (`useSessionEdit`), on
 ### My calendar
 What a therapist's account (`appointments.read_own` without `appointments.read`) sees at `/calendar`. It is the Schedule laid out for one person (`own` on `ScheduleCalendar`):
 - No Schedule / Staff view / Client view links, since those compare people. `/calendar/staff` and `/calendar/clients` redirect to `/calendar`, and the command palette leaves them out.
-- **Week and Day** always show the sessions themselves, never hourly counts. Cards say the start and end, client, service, and location and room. Sessions at the same time are listed under each other when side by side would cut the names short (`stackLanes` on `TimeColumns`). It opens scrolled to the first session.
+- **Week and Day** always show the sessions themselves, never hourly counts. Cards say the start and end, client, service, and location and room. Sessions at the same time are listed under each other when side by side would cut the names short (`stackLanes` on `TimeColumns`).
 - Each day's header has its session count and hours. The **weekly hours goal** (Week view) is beside the week's totals.
 - **Now and next**: the session under way and the next one (`NextUp`), worked out from the dates already loaded, so there is no extra read. Shown only when those dates include today. Cancelled sessions and ones marked as time off are left out.
 - Their own hours and time off are marked, with "Not working" in grey instead of red. An account linked to more than one Clockify user has no hours marked and no goal.
@@ -121,9 +142,8 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
 - **Owner and admin** see every session.
 - **Staff-role accounts** (`appointments.read_own`) get only their linked staff's sessions. The staff list is only themselves, and the clients list is only clients from those sessions. These limits are applied on the server; [My calendar](#my-calendar) is only how it looks.
 - **Audit:** every query writes `calendar.viewed` on `clockify_time_entries` with `{ view, from, to, sessions, clients, staff, truncated, scope: 'all' | 'own' }`. It holds counts and dates only, never names.
-- Nothing about clients is stored in the browser. Only the chosen view name (`vitalhis.calendar.view`, `vitalhis.calendar.staffMode`) is kept in `localStorage`.
+- Nothing about clients is stored in the browser. Only the chosen view name (`vitalhis.calendar.view`, `vitalhis.calendar.staffMode`) and Full day (`vitalhis.calendar.fullDay`) are kept in `localStorage`.
 
 ## Notes
 - Times are shown in the browser's time zone, and weeks start on Monday.
-- Day columns cover 7 AM to 8 PM, widened to fit any session outside that.
-- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/calendar-filter.test.ts`, `apps/api/test/session-drag.test.ts`.
+- Tests: `apps/api/test/calendar.test.ts`, `apps/api/test/calendar-hours.test.ts`, `apps/api/test/calendar-filter.test.ts`, `apps/api/test/session-drag.test.ts`.

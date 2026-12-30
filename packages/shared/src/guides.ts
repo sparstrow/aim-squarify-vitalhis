@@ -11,24 +11,32 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has one row on top and a row of tabs. The top row says who they are and, in chips, what is switched on for them; All details has the rest. Overview has a Summary in plain English, what needs fixing beside it, and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     needs: 'clients.read',
     steps: [
       {
-        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The card at the top has their status (click it to change it), parents and contacts, date of birth with their age, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
-        shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
+        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The top row has their status (click it to change it), age, next and last session, and their first contact, with buttons to call or email them. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab.',
+        shot: { src: 'profile-header.png', caption: 'The top row, and the tabs.' },
       },
       {
-        text: 'Overview starts with the Summary: the profile in a few sentences. Click a line to open the tab it comes from. Under it, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
-        shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
+        text: 'Click All details, on the right, for everything else: gender, date of birth, start date, last day, services, and all parents and contacts. The pencils change a date, and Add puts in another contact. Click anywhere else to close it.',
+        shot: { src: 'profile-all-details.png', caption: 'All details, open.' },
       },
       {
-        text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The recurring sessions are on the right. The amber number on the tab is how many recurring sessions need checking.',
-        shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
+        text: 'Overview starts with the Summary: the profile in a few sentences. What needs a look comes first. Click a line to open the tab it comes from. An amber button beside the title appears when there are recurring sessions to check or a service to review: click it to go there. Beside the Summary (under it on a phone or a narrow window) are Upcoming appointment warnings and Missing information, which says where each item is filled in; click one to go and add it. Notes and Conversations are under the Summary, a line each on small screens: click the line to open it. If a service’s only therapist has left, a red issue shows above it all.',
+        shot: { src: 'profile-overview.png', caption: 'The Overview tab: the Summary, and what to fix beside it.' },
       },
       {
-        text: 'Past recurring sessions, with no date left before they end, are hidden so the list stays short. Switch on Show past, beside Add, to see them under the current ones: grey, with a dashed outline and marked Past. The number is how many there are.',
+        text: 'Goals and Services has a block per discipline: its weekly goal on the left, and on the right a row per service with its location, its therapists (with Only them), whether it needs a therapist assistant, and its hours each week from the recurring sessions. Add goal starts a discipline, and Add in its block adds a service of it. The pencils change the goal or the service. The … menu on a service has Pause, End and Remove.',
+        shot: { src: 'profile-plan.png', caption: 'The Goals and Services tab.' },
+      },
+      {
+        text: 'Recurring sessions has the sessions they have every week. Calendar shows them as a usual week, with no dates, and List one under the other with what to check written out. Add puts in a new one. The amber number on the tab is how many need checking.',
+        shot: { src: 'recurring-client-week.png', caption: 'The Recurring sessions tab, as a calendar.' },
+      },
+      {
+        text: 'Past recurring sessions, with no date left before they end, are hidden so the list stays short. In List, switch on Show past to see them under the current ones: grey, with a dashed outline and marked Past. The number is how many there are.',
         shot: { src: 'profile-past-recurring.png', caption: 'Show past switched on.' },
       },
       {
@@ -45,13 +53,14 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
+      { when: 'You can’t plan schedules', shows: 'No Goals and Services, Recurring sessions, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
-      { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and only the notes follow.' },
+      { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and there is no Missing information card.' },
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
       { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
       { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
-      { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. Prev and Next are arrows beside the name. The tab bar stays at the top as you scroll.' },
+      { when: 'The window is narrow, or many flags are on', shows: 'The top row leaves out the last session, the contact or the age. They are always under All details.' },
+      { when: 'On a phone', shows: 'The top has the name, status and flags. Everything under All details is on a Details tab instead. Prev and Next are arrows beside the name. The tab bar stays at the top as you scroll.' },
     ],
   },
   {
@@ -76,7 +85,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'missing-filter.png', caption: 'Only the clients with no weekly goal.' },
       },
       {
-        text: 'Double-click a client. On Overview, Missing information lists each thing and why it matters.',
+        text: 'Double-click a client. On Overview, Missing information lists each thing and the tab where it’s filled in. Point at one to read why it matters; on a phone that’s written under it.',
         shot: { src: 'missing-overview.png', caption: 'Missing information on the Overview tab.' },
       },
       {
@@ -91,7 +100,7 @@ export const GUIDES: Guide[] = [
       { when: 'A weekly goal, recurring session or availability has ended', shows: 'It counts as missing again. One that starts later counts as filled in.' },
       { when: 'A parent is saved without an email', shows: 'Parent email is missing. Clicking it opens that parent to add the address.' },
       { when: 'The client has no services', shows: 'Weekly goal and Recurring sessions say “Add a service first.”' },
-      { when: 'Different locations per service is on and one has no location', shows: 'Service location is missing.' },
+      { when: 'A service they take at the clinic has no location', shows: 'Service location is missing. Clicking it opens that service to pick one, or No fixed location.' },
       { when: 'A service they take has no therapist picked', shows: '“Therapist for a service” is missing. Clicking it opens that service to pick one. The Summary names each service.' },
       { when: 'A recurring session has no location or no room', shows: '“Recurring session location” or “Recurring session room” is missing. Clicking it opens that session. Its card says “No location yet” or “No room yet”, and the Summary says how many.' },
       { when: 'The session is in-home, online, in the community or at school, or its location has no rooms', shows: 'No room is asked for. Sessions away from the clinic aren’t asked for a location either.' },
@@ -113,7 +122,7 @@ export const GUIDES: Guide[] = [
         text: 'Open Clients. Parent name and Parent email sit beside each child. “+1” means there is one more parent: click the client to see them all.',
       },
       {
-        text: 'To add a parent, click the client. In the pane (or in the card at the top of their profile), find Parents and contacts and click Add.',
+        text: 'To add a parent, click the client. In the pane (or under All details on their profile), find Parents and contacts and click Add.',
         shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
       },
       {
@@ -121,7 +130,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'contacts-form.png', caption: 'Add a parent or contact: name, relationship, email and phone number.' },
       },
       {
-        text: 'They’re listed under Parents and contacts. Click an email to write to them or a phone number to call it, or use the copy button beside it.',
+        text: 'They’re listed under Parents and contacts, and the first one is in the top row of the profile too. Click an email to write to them or a phone number to call it, or use the copy button beside it.',
         shot: { src: 'contacts-list.png', caption: 'Two parents, each with an email and a phone number.' },
       },
       {
@@ -150,7 +159,7 @@ export const GUIDES: Guide[] = [
     needs: ['clients.read', 'staff.read', 'locations.read', 'services.read', 'appointments.read'],
     steps: [
       {
-        text: 'Open Clients and click a row. Find Notes in the pane (or on the profile’s Overview tab), type your note and click Add note (or press Ctrl+Enter).',
+        text: 'Open Clients and click a row. Find Notes in the pane (or on the profile’s Overview tab, where you may need to click the Notes line to open it), type your note and click Add note (or press Ctrl+Enter).',
         shot: { src: 'notes-add.png', caption: 'The Notes section in the client pane, ready to add a note.' },
       },
       {
@@ -170,7 +179,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'notes-appointment.png', caption: 'The Notes section at the bottom of the appointment details.' },
       },
       {
-        text: 'Open Notes in the sidebar to see every note you have access to in one list, with search, record type, status and author filters. An appointment’s note also shows its date, time, service and therapist. Click any row to open that record.',
+        text: 'Open Notes in the menu to see every note you have access to in one list, with search, record type, status and author filters. An appointment’s note also shows its date, time, service and therapist. Click any row to open that record.',
         shot: { src: 'notes-page.png', caption: 'The Notes page with filters and a list of notes across records.' },
       },
       {
@@ -219,7 +228,7 @@ export const GUIDES: Guide[] = [
     needs: 'appointments.create',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
+        text: 'Open the client’s profile and go to the Goals and Services tab. Under Services and weekly goals, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
         shot: { src: 'assistant-client.png', caption: 'The assistant switch at the bottom of a service’s pop-up.' },
       },
       {
@@ -285,7 +294,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'duration-recurring.png', caption: 'A recurring session: day, start, end and length.' },
       },
       {
-        text: 'A weekly goal has a Session length too, on the client’s Agreed schedule tab. Type it when the family agreed on one, or leave it empty when any length is fine.',
+        text: 'A weekly goal has a Session length too, on the client’s Goals and Services tab. Click the pencil beside the discipline, or Add goal. Type the length when the family agreed on one, or leave it empty when any length is fine.',
         shot: { src: 'duration-goal.png', caption: 'A weekly goal of 9 h, in 3 h sessions.' },
       },
     ],
@@ -297,29 +306,83 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
-    id: 'service-locations',
+    id: 'weekly-goals',
     area: 'Clients',
-    title: 'Set a different location for each service',
+    title: 'Set a client’s weekly goals',
     summary:
-      'For a client who has some services at one clinic and some at another. Booking then fills in the right location for the service and warns you if you pick a different one.',
+      'The weekly goal is how much of a discipline (ABA, OT or Speech) the family agreed to. It sits under the discipline’s name, with one number for all its services together, and shows whether the recurring sessions give enough. How the hours are split between home, clinic and online comes from the recurring sessions.',
     who: 'Owners, admins and schedulers',
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, switch on Different locations per service. A pop-up asks where they have each one: pick a location, or No fixed location for in-home and online. Click Switch on. To change one later, click the pencil on the service.',
-        shot: { src: 'locations-client.png', caption: 'Every service needs an answer before it switches on.' },
+        text: 'Open the client’s profile and go to the Goals and Services tab. Services and weekly goals has a block per discipline. On the left you see the goal and how much of it the recurring sessions give. On the right are its services. Each week, on a service’s row, says how many of those hours are there.',
+        shot: { src: 'goals-card.png', caption: 'One ABA goal of 8 h: 6 h at home and 2 h at the clinic.' },
       },
       {
-        text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New recurring sessions fill it in the same way.',
+        text: 'Click Add goal. Pick the discipline, hours or sessions a week, the amount, and the session length if one was agreed. Click Add goal. They don’t need a service of that discipline yet: its block appears, ready for them. If the block is already there, click Set goal in it.',
+      },
+      {
+        text: 'Click Add in the discipline’s block to add each service they take, such as home and clinic. Only services of that discipline are listed. Pick its location and therapists, then click Add service. If the hours aren’t agreed yet, use Add a service without a goal under the blocks.',
+      },
+      {
+        text: 'To correct a goal, click the pencil beside the discipline, change it and click Save goal. When the family agrees to a different amount from a date, click New goal from a date instead: the old goal ends the day before and is kept.',
+        shot: { src: 'goals-change.png', caption: 'A goal opened from its discipline.' },
+      },
+      {
+        text: 'If the recurring sessions don’t give enough, click Add on the Recurring sessions card below. The location and length are filled in from the service and its goal.',
+      },
+      {
+        text: 'ABA supervision isn’t part of the weekly goal and isn’t booked: supervisors record it with a timer in Clockify. Under the ABA goal you see how many hours a client needs this month, from their weekly goal, and how many are recorded so far. The hours for each size of goal are in Settings → Configuration → Scheduling rules.',
+        shot: { src: 'supervision-settings.png', caption: 'Hours of supervision a month for each weekly goal.' },
+      },
+    ],
+    situations: [
+      { when: 'The recurring sessions meet the goal', shows: 'A green tick under Recurring sessions, for example “6 of 6 h”. It’s amber when they give less, or more.' },
+      { when: 'A new goal starts later', shows: 'Both are under the discipline: the current one with its last day, and the next one with its first day.' },
+      { when: 'A goal has ended', shows: 'It’s under Show past goals, below the services.' },
+      { when: 'A client has one service at home and one at the clinic', shows: 'One goal for both. Each service’s row says how much of it is there.' },
+      { when: 'An assessment, supervision or a cancellation fee', shows: 'It doesn’t count towards the goal.' },
+      { when: 'A client is short of supervision this month', shows: 'Only the numbers, for example “Supervision in December: 0.75 of 4 h recorded”. There’s no warning.' },
+      { when: 'The service has no discipline', shows: 'Its goal is on its own row.' },
+      { when: 'The goal was a mistake', shows: 'Click it, then Remove. If the agreement just changed, use New goal from a date.' },
+      { when: 'You can’t plan schedules', shows: 'A Services tab with the services only, no goals.' },
+    ],
+  },
+  {
+    id: 'service-locations',
+    area: 'Clients',
+    title: 'Set where a client has each service',
+    summary:
+      'Each service a client takes has a location. It’s the one place a session’s location comes from: every form fills it in, and warns you if you pick a different one.',
+    who: 'Owners, admins and schedulers',
+    needs: 'schedule.plan',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to the Goals and Services tab. Under Services and weekly goals, each row shows its location. No location yet with a Use button means their recurring sessions are all at that clinic: click it to check and save it.',
+        shot: { src: 'locations-client.png', caption: 'A service with no location yet, and the suggestion.' },
+      },
+      {
+        text: 'To pick or change one, click the pencil on the service. Choose a location, or No fixed location for in-home and online, and save.',
+      },
+      {
+        text: 'If sessions are still planned somewhere else, they’re listed first: recurring sessions, drafts and booked ones. Choose Move them, or Keep them where they are.',
+        shot: { src: 'locations-move.png', caption: 'Changing the clinic asks what to do with the sessions already planned.' },
+      },
+      {
+        text: 'Book as usual. Once the client and service are picked, the location is filled in. The list shows the client’s location first, then Other locations. If you pick another, a warning names the usual clinic; you can still save.',
         shot: { src: 'locations-booking.png', caption: 'A different location picked, with the warning.' },
       },
     ],
     situations: [
-      { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
-      { when: 'The switch is on and you add a service', shows: 'The pop-up asks for its location too. Add service stays off until you pick one, or No fixed location.' },
-      { when: 'A recurring session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
+      { when: 'The client takes only one service', shows: 'New session picks it for you, and fills in its location.' },
+      { when: 'The service has no location yet', shows: 'The location follows the therapist’s hours at that time. Service location is in the client’s missing information.' },
+      { when: 'The service has No fixed location', shows: 'The location stays blank.' },
+      { when: 'You picked the location yourself', shows: 'It stays, unless you change the client or service.' },
+      { when: 'You open a session that already exists', shows: 'It keeps its own location. It’s filled in again only if you change its client or service.' },
+      { when: 'You move the sessions to another clinic', shows: 'Their rooms are cleared, so pick new ones. Sessions whose therapist works elsewhere then get a warning.' },
+      { when: 'A session is somewhere else', shows: 'It is marked to check, naming the usual clinic: recurring, draft and booked ones still to come.' },
       { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
-      { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },
+      { when: 'You want to change the price', shows: 'A location here doesn’t change the client’s rates.' },
     ],
   },
   {
@@ -358,20 +421,20 @@ export const GUIDES: Guide[] = [
     area: 'Staff',
     title: 'Find your way around a staff profile',
     summary:
-      'A staff profile is laid out like a client’s: a short header and a row of tabs. The header says who they are, Overview what needs a look, and each of the other tabs holds one thing: their sessions, hours, services, clients, time off, chats and app access.',
+      'A staff profile is laid out like a client’s: one row on top and a row of tabs. The top row says who they are, Overview what needs a look, and each of the other tabs holds one thing: their sessions, hours, services, clients, time off, chats and app access.',
     who: 'Anyone who can read staff (some tabs need more access)',
     needs: 'staff.read',
     steps: [
       {
-        text: 'Open Staff and tap a card, or in List view double-click a row. The card at the top has their status (click it to change it), job title, any badge such as No new clients, and the services they offer. The row under it has their locations, gender, time at the clinic, experience, app account, and first and last session. Edit details changes their name, job title, dates and booking.',
-        shot: { src: 'staff-profile-header.png', caption: 'The card at the top, and the tabs.' },
+        text: 'Open Staff and tap a card, or in List view double-click a row. The top row has their status (click it to change it), any badge such as No new clients, job title, sessions in the last 30 days and where they work. All details has the rest: gender, time at the clinic, experience, app account, first and last session, and the services they offer. Edit details changes their name, job title, dates and booking.',
+        shot: { src: 'staff-profile-header.png', caption: 'The top row, and the tabs.' },
       },
       {
         text: 'To go to someone else, click their name in the bar at the top and search. Picking a person opens their profile here, on the tab you are on. The icon beside a name opens that profile in a new browser tab instead. On a phone, use the arrows button beside the name.',
         shot: { src: 'staff-profile-switcher.png', caption: 'Switching to another staff member.' },
       },
       {
-        text: 'Overview starts with the Summary, their profile in a few sentences, and their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
+        text: 'Overview starts with the Summary, their profile in a few sentences, with what needs a look first. Amber buttons beside the title appear when something is waiting, such as time off sessions to decide or recurring sessions to check: click one to go there. Beside the Summary (under it on a phone or a narrow window) are Upcoming appointment warnings, Missing information, their weekly hours goal, upcoming time off and, if the clinic uses it, where they work. Their week in numbers and the notes are under the Summary; on small screens, click the Notes line to open it.',
         shot: { src: 'staff-profile-overview.png', caption: 'The Overview tab.' },
       },
       {
@@ -388,7 +451,7 @@ export const GUIDES: Guide[] = [
       { when: 'You can’t use Team chat', shows: 'No Conversations tab.' },
       { when: 'You don’t manage accounts', shows: 'No Access tab.' },
       { when: 'Nothing is missing', shows: 'No Missing information card.' },
-      { when: 'On a phone', shows: 'A shorter top with the name, status and badges. The rest of the top card, with Gender and Edit details, is on a Details tab.' },
+      { when: 'On a phone', shows: 'A shorter top with the name, status and badges. What is under All details, and Edit details, are on a Details tab.' },
     ],
   },
   {
@@ -408,7 +471,7 @@ export const GUIDES: Guide[] = [
         text: 'Open a therapist’s profile for the same: their working hours, usual week, this week against their goal, regular clients, time off, and clients they must never be booked with.',
         shot: { src: 'summary-staff.png', caption: 'A therapist’s Summary.' },
       },
-      { text: 'Click a line with an arrow to open the tab it comes from, for example Usual week for the Agreed schedule. To change something, change it on that tab: the Summary follows.' },
+      { text: 'Click a line with an arrow to open the tab it comes from, for example Usual week for Recurring sessions. To change something, change it on that tab: the Summary follows.' },
     ],
     situations: [
       { when: 'A line isn’t there', shows: 'There’s nothing to say about it, or your access doesn’t include it. For example, the usual week needs schedule planning access.' },
@@ -466,7 +529,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'staff-missing-filter.png', caption: 'Only the people with no weekly hours goal.' },
       },
       {
-        text: 'Double-click someone. On Overview, Missing information lists each thing and why it matters.',
+        text: 'Double-click someone. On Overview, Missing information lists each thing and where it’s filled in. Point at one to read why it matters; on a phone that’s written under it.',
         shot: { src: 'staff-missing-overview.png', caption: 'Missing information on the Overview tab.' },
       },
       {
@@ -518,7 +581,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
       },
       {
-        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
+        text: 'To stop these notifications, open Settings in the menu, choose Configuration, then Notifications. Under Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
         shot: { src: 'last-day-settings.png', caption: 'Settings → Notifications: switches grouped by module.' },
       },
     ],
@@ -548,7 +611,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'caseload-groups.png', caption: 'One regular client, three to check, and two who were only covered.' },
       },
       {
-        text: 'For a service only one person may do, such as ABA Supervision, give each client their supervisor: open the client, go to Agreed schedule, click the pencil on ABA Supervision, pick the therapist and switch on Only them. Click Save. Anyone else booked for it is flagged.',
+        text: 'For a service only one person may do, such as ABA Supervision, give each client their supervisor: open the client, go to Goals and Services, click the pencil on ABA Supervision, pick the therapist and switch on Only them. Click Save. Anyone else booked for it is flagged.',
         shot: { src: 'flags-profile.png', caption: 'Therapists on a service, with Only them switched on.' },
       },
       {
@@ -572,7 +635,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'caseload-planned.png', caption: 'The switch is planned.' },
       },
       {
-        text: 'The client’s Agreed schedule shows both therapists with their dates.',
+        text: 'The client’s Goals and Services shows both therapists with their dates.',
         shot: { src: 'caseload-client.png', caption: 'ABA Supervision: one therapist until December 31, the next from January 1.' },
       },
       {
@@ -591,7 +654,7 @@ export const GUIDES: Guide[] = [
       { when: 'Sessions are already booked with the current therapist after that day', shows: 'They are counted in the pop-up, with how many are close. “Remove them” deletes them; otherwise they stay and are flagged until you change the therapist on each from the calendar.' },
       { when: 'The new therapist is on the client’s avoid list, breaks the gender rule or leaves before that day', shows: 'It says so beside the client. Pick someone else before you can save.' },
       { when: 'Nobody else offers the service', shows: '“Nobody else offers this service”. Add the service on another therapist’s Services tab first.' },
-      { when: 'The new therapist isn’t available at that time', shows: 'The recurring session moves and is flagged to check on the client’s Agreed schedule.' },
+      { when: 'The new therapist isn’t available at that time', shows: 'The recurring session moves and is flagged to check on the client’s Recurring sessions tab.' },
       { when: 'You leave a client without a new therapist', shows: 'They stay with the current one. Once that therapist has left, the client shows the issue.' },
       { when: 'The therapist is listed without Only them', shows: 'They can be switched, but there is no issue when they leave.' },
     ],
@@ -647,7 +710,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-status-new.png', caption: 'A client’s profile showing the New badge.' },
       },
       {
-        text: 'Click the client and fill in what you know: parents and contacts, services taken, price group and agreed schedule.',
+        text: 'Click the client and fill in what you know: parents and contacts, services taken, weekly goals, recurring sessions and price group.',
       },
       {
         text: 'Set Status to Active (or On hold) once their details are in.',
@@ -668,7 +731,7 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click the pencil beside Last day in the top card.',
+        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click All details, then the pencil beside Last day.',
         shot: { src: 'client-last-day-field.png', caption: 'The Last day field under Status.' },
       },
       {
@@ -680,7 +743,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-last-day-schedule.png', caption: 'A last day of Wednesday: Thursday onwards shows Left.' },
       },
       {
-        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
+        text: 'To stop these notifications, open Settings in the menu, choose Configuration, then Notifications. Under Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
         shot: { src: 'client-last-day-settings.png', caption: 'Settings → Notifications: the client switch.' },
       },
     ],
@@ -704,8 +767,8 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile. Date of birth is in the top card, with their age today beside it. On a phone it’s on the Details tab, and it’s also in the pane on the Clients page.',
-        shot: { src: 'date-of-birth-card.png', caption: 'The date of birth and age in the top card.' },
+        text: 'Open the client’s profile. Their age today is in the top row. Click All details for the date of birth. On a phone it’s on the Details tab, and it’s also in the pane on the Clients page.',
+        shot: { src: 'date-of-birth-card.png', caption: 'The date of birth and age, under All details.' },
       },
       {
         text: 'Click the pencil beside it and pick the date. The pop-up shows the age it gives, so a wrong year is easy to spot. Click Save.',
@@ -733,7 +796,7 @@ export const GUIDES: Guide[] = [
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile and click the pencil beside Start date in the top card (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
+        text: 'Open the client’s profile and click All details, then the pencil beside Start date (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
         shot: { src: 'client-start-date.png', caption: 'Setting a start date.' },
       },
       {
@@ -773,7 +836,7 @@ export const GUIDES: Guide[] = [
     needs: 'users.manage',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
+        text: 'Open Settings in the menu, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
         shot: { src: 'users-add.png', caption: 'The Add a user form, with what the Therapist role can do.' },
       },
       {
@@ -813,7 +876,7 @@ export const GUIDES: Guide[] = [
     needs: 'users.manage',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Organization, then Users. Click the person’s name, then Password reset link.',
+        text: 'Open Settings in the menu, choose Organization, then Users. Click the person’s name, then Password reset link.',
         shot: { src: 'reset-button.png', caption: 'An account that already has a password.' },
       },
       {
@@ -905,7 +968,7 @@ export const GUIDES: Guide[] = [
       { when: 'It changes a therapist’s hours', shows: 'The new week counts from the day you give, and earlier hours are kept. Sessions that fall outside it are kept and flagged, and Claude tells you how many. If the hours are locked, nothing is saved.' },
       { when: 'It changes the services a therapist offers, or from when until when', shows: 'If sessions of that service are planned on days they wouldn’t offer it, nothing is saved and Claude tells you how many. Move or cancel them first, or make the change in the app.' },
       { when: 'It changes a therapist’s weekly hours limits, where they work, booking status or the day they joined', shows: 'It’s saved. Sessions already booked are kept, and Claude tells you how many are now flagged because of where they work, their booking status or a date before they joined.' },
-      { when: 'It adds a weekly goal for a service that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
+      { when: 'It adds a weekly goal for a discipline that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
       { when: 'You ask it to change a therapist on a booked session, a whole series, a therapist’s last day, profile or login, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
       { when: 'You tell it what happened, such as a family pausing', shows: 'It can look up the clinic’s Scheduling procedures to see what needs updating. It still asks before it saves anything.' },
       { when: 'You want time off removed', shows: 'Claude can change the dates but not remove it. Remove it in the app.' },
@@ -963,15 +1026,15 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-therapist-list.png', caption: 'The same therapist’s recurring sessions as a list.' },
       },
       {
-        text: 'For a client, open their Schedule tab, click Booked sessions and pick Recurring sessions. Their list of recurring sessions is on the Agreed schedule tab.',
+        text: 'For a client, open their profile and click Recurring sessions. It has the same Calendar and List. Add puts in a new one, and Show past, in List, brings back the ones that ended.',
         shot: { src: 'recurring-client-week.png', caption: 'A client’s usual week.' },
       },
       { text: 'Click a session to see its details, then Edit or Remove it.' },
     ],
     situations: [
       { when: 'A recurring session hasn’t started yet, or has an end date', shows: 'It shows with From or Until. The total counts the ones that start later apart.' },
-      { when: 'A recurring session has ended', shows: 'It isn’t shown. Find it on Weekly recurring sessions, under Ended.' },
-      { when: 'You can’t plan schedules', shows: 'There is no Recurring sessions tab, and a client’s Schedule tab has no choice to pick.' },
+      { when: 'A recurring session has ended', shows: 'It isn’t shown. For a client, switch on Show past in List. For a therapist, find it on Weekly recurring sessions, under Ended.' },
+      { when: 'You can’t plan schedules', shows: 'There is no Recurring sessions tab.' },
     ],
   },
   {
@@ -984,7 +1047,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those with no date left. Narrow the list with Search, Filter and Group by.',
+        text: 'Open Weekly recurring sessions under Sessions in the menu. Current shows the sessions still running, To check the ones with a warning, Ended those with no date left. Narrow the list with Search, Filter and Group by.',
         shot: { src: 'standing-list.png', caption: 'Every client’s weekly sessions, with how many have a warning.' },
       },
       {
@@ -992,7 +1055,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'standing-check.png', caption: 'Has warnings on: only the sessions with a warning.' },
       },
       {
-        text: 'Click a row to see all its details. Edit changes it, Remove is for one entered by mistake, and Open the client’s agreed schedule goes to the client.',
+        text: 'Click a row to see all its details. Edit changes it, Remove is for one entered by mistake, and Open the client’s recurring sessions goes to the client.',
         shot: { src: 'standing-pane.png', caption: 'A session that still needs a therapist assistant.' },
       },
       {
@@ -1034,10 +1097,10 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules)',
     needs: 'schedule.plan',
     prereqs: [
-      { guide: 'standing-sessions', text: 'Recurring sessions, on each client’s Agreed schedule tab. They’re what the week should have, so they’re added first and stay where they are.' },
+      { guide: 'standing-sessions', text: 'Recurring sessions, on each client’s Recurring sessions tab. They’re what the week should have, so they’re added first and stay where they are.' },
       { text: 'Therapists’ weekly hours and the services they offer, on their profiles. Without them a therapist is never suggested.' },
       { text: 'When each client can come, on their Availability tab. Without it, only another therapist at the same time is tried.' },
-      { text: 'Weekly goals, on each client’s Agreed schedule tab, to add sessions that are missing.' },
+      { text: 'Weekly goals, on each client’s Goals and Services tab, to add sessions that are missing.' },
     ],
     steps: [
       {
@@ -1065,7 +1128,8 @@ export const GUIDES: Guide[] = [
       { when: 'The service is paused or ended', shows: 'The session is marked Left out.' },
       { when: 'Only siblings’ pick-up or therapy days don’t fit', shows: 'The session isn’t changed. It keeps its warning and is always under Still to check, so you can fix it by hand.' },
       { when: 'Only certain therapists may see the client and none is free', shows: 'Nobody else is suggested. It’s under Still to check, so you can tell the family.' },
-      { when: 'A supervisor sits in on an ABA session', shows: 'That’s fine: no warning, and it stays. A missing supervision session is put inside one of the client’s ABA sessions.' },
+      { when: 'A supervisor sits in on an ABA session', shows: 'That’s fine: no warning, and it stays. Supervision isn’t added for a weekly goal: supervisors record it as they do it.' },
+      { when: 'A therapist is away and nobody else can take the session', shows: 'It’s under Still to check. If someone is free for the same therapy somewhere else then, such as at the clinic instead of at home, it says who: ask the family first. Nothing is changed by itself.' },
       { when: 'A client has two therapists at once for another reason', shows: 'Neither is moved. Both are under Still to check.' },
       { when: 'The schedule changed while you were looking', shows: 'The option isn’t used. New options are worked out, with a message.' },
       { when: 'You changed or published one of the sessions before you undo', shows: 'That one stays as it is now, and the message says how many. The others go back.' },
@@ -1080,7 +1144,7 @@ export const GUIDES: Guide[] = [
       'You don’t have to finish the whole week before anything goes to Clockify. Look over one therapist or one client, publish only their sessions, then go on to the next. Everyone else stays in the draft.',
     who: 'Scheduling team, admins and owners (Plan schedules; publishing also needs Publish weeks to Clockify)',
     needs: 'schedule.plan',
-    prereqs: [{ text: 'Recurring sessions, on each client’s Agreed schedule tab: a draft is usually built from them.' }],
+    prereqs: [{ text: 'Recurring sessions, on each client’s Recurring sessions tab: a draft is usually built from them.' }],
     steps: [
       {
         text: 'Open Calendar, Staff view or Client view, switch on Draft and go to the week. If it has no draft yet, click New draft. The Draft week bar shows how many sessions are still a draft and how many are published.',
@@ -1249,7 +1313,7 @@ export const GUIDES: Guide[] = [
         text: 'Deleting asks the same question. This and following events ends the recurring session from this date, All events from today, so nothing is made for those weeks again.',
       },
       {
-        text: 'When you change a recurring session itself (on Weekly recurring sessions or the client’s Agreed schedule), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
+        text: 'When you change a recurring session itself (on Weekly recurring sessions or the client’s Recurring sessions tab), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
         shot: { src: 'standing-made-prompt.png', caption: 'A new start time, offered for the four weeks already made.' },
       },
     ],
@@ -1278,7 +1342,7 @@ export const GUIDES: Guide[] = [
         text: 'Narrow it down with the search box, the Billable and Non-billable tabs or Filter, for example to one therapist. The totals follow.',
       },
       {
-        text: 'Before you share your screen, click the eye at the top (or press Shift+H). On a phone, open the menu, tap your name and choose Hide amounts.',
+        text: 'Before you share your screen, click the eye at the top (or press Shift+H). On a phone, tap More, then your name, and choose Hide amounts.',
         shot: { src: 'amounts-hidden.png', caption: 'The crossed-out eye means amounts are hidden.' },
       },
       {
@@ -1306,7 +1370,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Every client needs a price group, on the Billing tab of their profile. Services shows how many have none, and can assign them for you.' }],
     steps: [
       {
-        text: 'Open Amounts check in the sidebar. Each line is a week, Monday to Sunday, with the total in Clockify and in VitalHIS. All match means every session has the same amount.',
+        text: 'Open Amounts check under Billing in the menu. Each line is a week, Monday to Sunday, with the total in Clockify and in VitalHIS. All match means every session has the same amount.',
         shot: { src: 'amounts-check-weeks.png', caption: 'The last eight weeks, with the sessions to check.' },
       },
       {
@@ -1345,7 +1409,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Invoices in the sidebar. It starts on last week; the arrows go to another one. The first time, click Link clients, check the Square customer beside each client, pick the missing ones, and Save. You do this once per client.',
+        text: 'Open Invoices under Billing in the menu. It starts on last week; the arrows go to another one. The first time, click Link clients, check the Square customer beside each client, pick the missing ones, and Save. You do this once per client.',
         shot: { src: 'invoices-link.png', caption: 'Customers with the same name are filled in for you to check.' },
       },
       {
@@ -1389,7 +1453,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
-        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        text: 'Open Calendar in the menu. It opens on this week, on the hours you have sessions; Full day shows the rest of the day. Each card shows the start and end time, how long it lasts, the client, the service and the room. Each day says how many sessions you have and for how long.',
         shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week.' },
       },
       {
@@ -1405,7 +1469,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'my-calendar-agenda.png', caption: 'Agenda: the month as a list.' },
       },
       {
-        text: 'For the sessions you have every week, open Weekly recurring sessions in the sidebar. Calendar shows them as a usual week, with no dates; List shows them day by day. You can look but not change them: ask the scheduling team. My calendar shows the same when you change Booked sessions to Recurring sessions.',
+        text: 'For the sessions you have every week, open Weekly recurring sessions under Sessions in the menu. Calendar shows them as a usual week, with no dates; List shows them day by day. You can look but not change them: ask the scheduling team. My calendar shows the same when you change Booked sessions to Recurring sessions.',
         shot: { src: 'my-recurring.png', caption: 'A therapist’s usual week.' },
       },
     ],
@@ -1510,7 +1574,7 @@ export const GUIDES: Guide[] = [
       { when: 'You switch off Last days', shows: 'It asks to confirm: until it runs again, staff and clients past their last day keep their access and status.' },
       { when: 'Clockify isn’t connected on the server', shows: 'Clockify sync says so and can’t be run or scheduled. Make sessions ahead makes drafts only.' },
       { when: 'A run failed', shows: 'Failed beside it, with a short reason code. The next run tries again.' },
-      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu.' },
     ],
   },
   {
@@ -1526,7 +1590,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Programs & events in the sidebar to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
+        text: 'Open Programs & events under Sessions in the menu to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
         shot: { src: 'programs-list.png', caption: 'The Programs & events list: a weekly group and a camp, with booking status.' },
       },
       {
@@ -1643,7 +1707,7 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'Click Accept and make recurring sessions. Each session becomes a recurring session from the start date, the holds end and the proposal is Accepted. Nothing goes to Clockify now: the weekly draft includes them from that week, and they’re published with it.',
-        shot: { src: 'proposal-accepted.png', caption: 'Accepted: the sessions are now recurring sessions on the Agreed schedule.' },
+        shot: { src: 'proposal-accepted.png', caption: 'Accepted: the sessions are now on the Recurring sessions tab.' },
       },
     ],
     situations: [
@@ -1666,7 +1730,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
+        text: 'Open Schedule Proposals under Planning in the menu. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
         shot: { src: 'proposals-list.png', caption: 'One client needs a schedule, one proposal is being drafted.' },
       },
       {
@@ -1696,7 +1760,7 @@ export const GUIDES: Guide[] = [
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days in Settings, Configuration, Scheduling rules (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the menu and the Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -1709,11 +1773,11 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     prereqs: [
       { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
-      { text: 'Set the client’s weekly goals on the Agreed schedule tab: they say how many hours of each service to place.' },
+      { text: 'Set the client’s weekly goals on the Goals and Services tab, with Add goal: they say how many hours to place.' },
     ],
     steps: [
       {
-        text: 'Set the client’s weekly goals on the Agreed schedule tab and when they can come on the Availability tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
+        text: 'Set the client’s weekly goals on the Goals and Services tab and when they can come on the Availability tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
         shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
       },
       {
@@ -1753,7 +1817,7 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist’s weekly client is already booked for the coming weeks', shows: 'It counts as one session “every week”, not as several one-offs.' },
       { when: 'You give away a one-off session before the family says yes', shows: 'It’s handed over right away, for that day only. The question reminds you the new schedule isn’t agreed yet: you can also do it once they accept.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -1766,7 +1830,7 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
+        text: 'Open the client’s profile and go to the Goals and Services tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
@@ -1777,7 +1841,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-list.png', caption: 'Four weekly times, with Time off beside them.' },
       },
       {
-        text: 'On the Agreed schedule tab, under Services at the top, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
+        text: 'On the Goals and Services tab, under Services and weekly goals, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
         shot: { src: 'client-availability-preferred.png', caption: 'A service’s therapists, with a note for each.' },
       },
       {
@@ -1807,7 +1871,7 @@ export const GUIDES: Guide[] = [
       { when: 'Both the client and the therapist are away', shows: 'It counts as cancelled by the client: nobody has to cover it.' },
       { when: 'You’d rather leave these sessions out', shows: 'An admin can switch off Keep sessions while a client is away in Settings, Scheduling rules.' },
       { when: 'The therapist you want isn’t in the Therapists picker for a service', shows: 'They’re already listed, on the avoid list, not taking sessions, or don’t offer that service.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -1847,7 +1911,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you. Find someone in the Staff view fills in the day shown.',
+        text: 'Open Slot Finder under Planning in the menu. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you.',
         shot: { src: 'slot-finder-from-client-view.png', caption: 'Find a therapist under a client short of their goal (6 of 9 h).' },
       },
       {
@@ -1879,7 +1943,7 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
       { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
       { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
-      { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the sidebar, and the page says you don’t have access.' },
+      { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the menu, and the page says you don’t have access.' },
     ],
   },
   {
@@ -1923,7 +1987,9 @@ export const GUIDES: Guide[] = [
       { when: 'The session is in a new client’s proposal', shows: 'The list is about every week: who is free for good, who only has single days to sort out, and who has another client every week. See Recommend a schedule for a new client.' },
       { when: 'The client or service isn’t picked yet', shows: 'A line saying they aren’t counted. Times, time off and other sessions still are.' },
       { when: 'Someone says Can’t be picked', shows: 'The reason is beside their name, such as the client’s avoid list or being away, or that form’s own list doesn’t offer them.' },
-      { when: 'The session in the way repeats every week', shows: 'Who could cover it, but no Give it to them. Change its therapist on the client’s profile, under Agreed schedule.' },
+      { when: 'The session in the way repeats every week', shows: 'Who could cover it, but no Give it to them. Change its therapist on the client’s profile, under Recurring sessions.' },
+      { when: 'A session was cancelled, or a week’s recurring session was deleted', shows: 'The therapist is free then, whatever the notice. A deleted one frees that week only: the weeks after are still kept for the client. If the family cancelled, change the status instead of deleting, so there is a record.' },
+      { when: 'A client has stopped service, or that service has ended', shows: 'Their recurring session stays on the profile as a record, but its therapist is free after the last day. With no last day entered, they’re free as soon as the status is Stopped service.' },
       { when: 'The family wants to hear first, or keeps their therapist', shows: 'Both are said above the list, and only the therapists they keep are suggested.' },
       { when: 'You plan schedules', shows: 'Draft sessions count too, as sessions and in the hours. Without Plan schedules only booked and recurring sessions do.' },
       { when: 'You give a session to someone who isn’t free', shows: 'The question lists what to check first. You can still go ahead, and the calendar flags the session afterwards.' },
@@ -1942,7 +2008,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Sick-day cover in the sidebar and pick the therapist. The day starts as today; change it to plan ahead. The top line says how many sessions need cover, and Also off lists who else is away.',
+        text: 'Open Sick-day cover under Planning in the menu and pick the therapist. The day starts as today; change it to plan ahead. The top line says how many sessions need cover, and Also off lists who else is away.',
         shot: { src: 'cover-pick.png', caption: 'Who’s out, and who else is off that day.' },
       },
       {
@@ -1962,8 +2028,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cover-covered.png', caption: 'The day’s only session is already covered.' },
       },
       { text: 'Better still, record the sick call as time off first (Record it, under the top line). Its sessions are then marked, each gets a Decide button here, and that person isn’t suggested for anyone else’s sessions that day.' },
+      {
+        text: 'A family may be happy to have the session somewhere else that day. Or somewhere else that day lists the same therapy at the clinic instead of at home, or the other way round, with who is free then and whether the price changes. Ask the family, then click Decide, choose Another therapist covers it and pick it under Service that day.',
+        shot: { src: 'cover-other-way.png', caption: 'One person can go to their home, and two are free at the clinic.' },
+      },
     ],
     situations: [
+      { when: 'The session is held somewhere else that day', shows: 'Only that date changes. The hours count towards the weekly goal, and the session gets that service’s price. The recurring session and the client’s services stay as they are.' },
+      { when: 'A line says “They don’t take it yet”', shows: 'That service isn’t on the client’s profile. You can still book it for that day. If their Clockify project doesn’t have it, the app says so: add it there first.' },
       { when: 'Someone has covered this client before', shows: '“Covered them 3 times, last Dec 8” beside their name: the family already knows them.' },
       { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
       { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists under Can take it. Others who are free are under Almost fits, with “Client keeps their therapist”: ask the family first. If they’d rather not, cancel the session.' },
@@ -1976,7 +2048,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session was already cancelled', shows: 'It isn’t listed; the top says how many were left out. Its therapist counts as free.' },
       { when: 'Recurring sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Weekly recurring sessions. Book or draft the day to see them here.' },
       { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
-      { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+      { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the menu, and the page says you don’t have access.' },
     ],
   },
   {
@@ -2047,16 +2119,16 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Pause or end one service',
     summary:
-      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised before its return date (a week, unless changed in Settings) so you can confirm with the family before resuming.',
+      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. Nothing can be booked for a paused service until you resume it, and a reminder is raised before its return date (a week, unless changed in Settings) so you can confirm with the family. Resuming offers the sessions the pause took off the schedule again.',
     who: 'Scheduling team, admins and owners (edit clients)',
     needs: 'clients.edit',
     steps: [
       {
-        text: 'Open the client’s profile, go to the Agreed schedule tab and find the Services list. Under the service, click Pause. Pick the first day on hold: today, or a day ahead if they still come until then. Pick the day they expect to restart (you can leave it empty if nobody knows yet). Sessions before the first day stay. If sessions are booked or drafted during the pause, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
-        shot: { src: 'service-hold-pause.png', caption: 'Pausing ABA from Dec 29 until Jan 18: the sessions planned between those days are listed.' },
+        text: 'Open the client’s profile, go to the Goals and Services tab and find the service. Open the … menu on its row and click Pause. Pick the first day on hold: today, or a day ahead if they still come until then. Pick the day they expect to restart (you can leave it empty if nobody knows yet). Sessions before the first day stay. If sessions are booked or drafted during the pause, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
+        shot: { src: 'service-hold-pause.png', caption: 'Pausing ABA from Dec 29, with no return date yet: the sessions planned from then on are counted, the late one apart.' },
       },
       {
-        text: 'For a service that is finished, click End instead and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it. If sessions are still planned after that day (booked, in a draft, or standing), the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them.',
+        text: 'For a service that is finished, click End in the same menu and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it. If sessions are still planned after that day (booked, in a draft, or standing), the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them.',
         shot: { src: 'service-hold-end.png', caption: 'Ending Speech Therapy: a booked session inside 24 hours is a late cancellation, only cancelled if you tick the box.' },
       },
       {
@@ -2064,8 +2136,12 @@ export const GUIDES: Guide[] = [
         shot: { src: 'service-hold-reminder.png', caption: 'The reminder a week before the return date, with Resume service.' },
       },
       {
-        text: 'The app never resumes a service by itself. Until you press Resume, its sessions stay out of new drafts, even after the return date; the service reads “confirm and resume” in amber.',
-        shot: { src: 'service-hold-paused.png', caption: 'ABA is on hold twice, with an earlier pause in its history. Speech Therapy has ended.' },
+        text: 'The app never resumes a service by itself. Until you press Resume, nothing can be booked or published for it from the first day on hold, even after the return date; the service reads “confirm and resume” in amber.',
+        shot: { src: 'service-hold-paused.png', caption: 'ABA is on hold, with an earlier pause in its history. Speech Therapy has ended.' },
+      },
+      {
+        text: 'When you press Resume and pick the first day back, the pop-up lists the sessions that are missing because of the pause, up to the last week that has a schedule. Ones with something to check, such as the therapist being busy now, start unticked. Tick the ones to have again and save: the button says how many come back. Cancelled sessions get their usual status back; the others are booked again, or added to the draft of a week that isn’t published yet.',
+        shot: { src: 'service-hold-resume.png', caption: 'Resuming ABA: the missing sessions, ready to bring back.' },
       },
       {
         text: 'Owners and admins can change the notice hours and the two cancellation statuses under Settings, Cancellations, Client cancellations.',
@@ -2076,13 +2152,17 @@ export const GUIDES: Guide[] = [
       { when: 'All their services are paused', shows: 'Set the client’s Status to On hold as well. Drafts made before then get the warning “The client is on hold” and aren’t published. Their recurring sessions stay on the profile.' },
       { when: 'One service is paused and the client has others', shows: 'Only that service reads “On hold until …”. Their other services and sessions are untouched.' },
       { when: 'You pause with no return date', shows: 'It reads “On hold from …”. No reminder is raised until you give a date.' },
-      { when: 'The pause starts on a day ahead', shows: 'Sessions before that day stay and new ones are still made. Sessions from that day on get the warning “Service on hold”. Remove pause takes it off if it isn’t happening after all.' },
+      { when: 'The pause starts on a day ahead', shows: 'Sessions before that day stay and new ones are still made. Sessions already booked from that day on get the warning “Service on hold”, and no new ones can be booked then. Remove pause takes it off if it isn’t happening after all, and offers the sessions it cancelled again.' },
       { when: 'A family pauses and comes back several times', shows: 'Each pause is kept with the day it started and the first day back, under “earlier pauses” below the service. Once a pause has a first day back, Pause again adds the next one.' },
       { when: 'The new pause overlaps another one', shows: 'It isn’t saved. Set the first day back on the earlier pause first, or change the dates.' },
       { when: 'The return date is already within a week when you save', shows: 'The reminder is raised straight away.' },
       { when: 'You pause or end a service that still has recurring sessions', shows: 'New drafts and Make sessions ahead leave those sessions out. Sessions already made stay as they are: remove them from the calendar if they shouldn’t happen.' },
       { when: 'You pause or end a service and sessions are still planned in that time', shows: 'A warning in the pop-up with how many booked sessions, draft sessions and recurring sessions (recurring ones only when ending), and what should happen to them. Cancel for the client saves the cancellation status; delete removes them; keep leaves them for you.' },
-      { when: 'Someone books, drafts or keeps a session for a service that is on hold, or after it ended', shows: '“Service on hold until …” or “Service ended on …” as a warning on the appointment, draft session or recurring session, and in the booking and edit forms as soon as you pick the client and service. It counts as something to check. It’s a warning only, so a make-up can still be booked.' },
+      { when: 'Someone books a session on a paused day, or moves one there', shows: 'It’s refused: “This service is paused then. Resume it on the client’s profile first.” Days before the first day on hold can still be booked. In a weekly series only the paused dates are left out.' },
+      { when: 'A session you kept is on a paused day', shows: 'The warning “Service on hold until …”. You can still change its time that day or its status, or delete it. A draft session isn’t published until you resume.' },
+      { when: 'Someone books a session after the service ended', shows: '“Service ended on …”, as something to check. It’s a warning only, so a make-up can still be booked.' },
+      { when: 'A session in the Resume pop-up says “maybe for another reason”', shows: 'It was cancelled or removed during the pause, but not from the Pause pop-up. It starts unticked: tick it only if the family wants it back.' },
+      { when: 'Nothing is listed when you resume', shows: 'No recurring session is missing, or no week from that day on has a schedule yet. Later weeks get their sessions when they’re made.' },
       { when: 'A booked session starts within the notice hours (24 by default)', shows: 'It’s a late cancellation. The pop-up says how many, and (with the cancellation policy on) how many would be billed a fee or covered as free. They’re only cancelled if you tick “Cancel the late ones too”; otherwise they stay booked.' },
       { when: 'The notice hours or the cancellation statuses need changing', shows: 'Owners and admins change them under Settings, Cancellations, Client cancellations.' },
       { when: 'You can’t edit or delete booked sessions, or don’t have schedule access', shows: 'The warning says what you can’t clear. Ask someone who can, or do it from the calendar.' },
@@ -2104,8 +2184,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'gender-rule-setting.png', caption: 'The switch, the sessions to fix and the people still to fill in.' },
       },
       {
-        text: 'Set the gender on the client’s profile (at the top) or the staff profile (also at the top). For many clients at once, tick them in the Clients list and choose Edit, Gender.',
-        shot: { src: 'gender-rule-client.png', caption: 'Gender at the top of the client’s profile.' },
+        text: 'Set the gender on the client’s or therapist’s profile, under All details. For many clients at once, tick them in the Clients list and choose Edit, Gender.',
+        shot: { src: 'gender-rule-client.png', caption: 'Gender, under All details on the client’s profile.' },
       },
       {
         text: 'If the change affects sessions ahead, a pop-up lists them first: booked ones (with those starting soon called out), drafts and recurring sessions. Keep the booked ones and change the therapists one by one, or delete them from Clockify. Nothing changes until you press Save.',
@@ -2126,7 +2206,7 @@ export const GUIDES: Guide[] = [
       { when: 'A booked session already breaks the rule', shows: 'It stays booked with a warning in Appointments, and a red outline on the calendar.' },
       { when: 'A draft or recurring session breaks the rule', shows: 'It stays in the list with the warning, but it isn’t published or made into new sessions until you change the therapist.' },
       { when: 'You look for a therapist in the Slot Finder', shows: 'Male therapists are under Can’t, with “Male therapist with a female client” as the reason.' },
-      { when: 'A client keeps one therapist (Only them), and that therapist can’t see them under the rule', shows: 'Nobody fits. Change the kept therapist on the client’s Agreed schedule first.' },
+      { when: 'A client keeps one therapist (Only them), and that therapist can’t see them under the rule', shows: 'Nobody fits. Change the kept therapist on the client’s Goals and Services first.' },
       { when: 'The rule is switched off', shows: 'No warnings and nothing is refused. The genders already filled in are kept.' },
     ],
   },
@@ -2214,7 +2294,7 @@ export const GUIDES: Guide[] = [
         text: 'Click Save on the card to keep it, or Cancel to put back what was there.',
       },
       {
-        text: 'Go to the Agreed schedule tab. Under Services, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
+        text: 'Go to the Goals and Services tab. Under Services and weekly goals, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
         shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
       },
       {
@@ -2279,7 +2359,7 @@ export const GUIDES: Guide[] = [
     needs: ['time_off.request', 'time_off.approve'],
     steps: [
       {
-        text: 'Therapist: open Time off in the sidebar (on the My time off tab if you see tabs). In My time off, click Request time off.',
+        text: 'Therapist: open Time off in the menu (on the My time off tab if you see tabs). In My time off, click Request time off.',
         shot: { src: 'my-time-off.png', caption: 'My time off, with the Request time off button.' },
       },
       {
@@ -2291,8 +2371,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'my-time-off-waiting.png', caption: 'A request waiting for approval. The amber badge counts sessions already booked on those days.' },
       },
       {
-        text: 'Scheduling team: the number next to Time off in the sidebar counts everything waiting (time off and new hours).',
-        shot: { src: 'sidebar-count.png', caption: 'The sidebar count on Time off.' },
+        text: 'Scheduling team: the number on Team in the menu counts everything waiting (time off and new hours). Click Team, then Time off. On a phone the number is on More.',
+        shot: { src: 'sidebar-count.png', caption: 'Team in the menu, open, with the number waiting on Time off.' },
       },
       {
         text: 'Open Time off (the Team requests tab opens first if you see tabs). Check each request’s badges (short notice, sessions booked then), then click Approve or Decline.',
@@ -2308,7 +2388,7 @@ export const GUIDES: Guide[] = [
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
       { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. When you approve, a pop-up lists them and marks the ticked ones; nothing is moved or cancelled.' },
       { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 not covered”, and green once none are left.' },
-      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar or on the Team requests tab.' },
+      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the menu or on the Team requests tab.' },
       { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
     ],
@@ -2331,7 +2411,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'owner-ok-form.png', caption: 'Add time off: the day it was asked for, waiting for the owner, with a short-notice warning.' },
       },
       {
-        text: 'The request waits under Waiting for approval, with its badges: short notice, and sessions already booked on those days. It also counts next to Time off in the sidebar.',
+        text: 'The request waits under Waiting for approval, with its badges: short notice, and sessions already booked on those days. It also counts in the number on Team in the menu.',
         shot: { src: 'owner-ok-waiting.png', caption: 'A request waiting for the owner, sent at short notice.' },
       },
       {
@@ -2361,6 +2441,36 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'audit-log',
+    area: 'Admin',
+    title: 'Find something in the audit log',
+    summary: 'The audit log records every sign-in and every time protected records are viewed or changed. The tabs and the Filter button narrow it to what you’re looking for.',
+    who: 'Owners and admins only',
+    needs: ['audit.read', 'settings.access'],
+    steps: [
+      {
+        text: 'Open Settings, then Organization, then Audit log. The newest events are on top.',
+        shot: { src: 'audit-log.png', caption: 'The audit log with its tabs and Filter button.' },
+      },
+      {
+        text: 'Pick a tab. Changes: something was added, edited, sent or removed. Views: something was only looked at, searched or downloaded. Sign-ins & access: signing in and out, accounts, invites and roles.',
+        shot: { src: 'audit-log-changes.png', caption: 'Only the changes.' },
+      },
+      {
+        text: 'To narrow it more, click Filter and pick When, User, Event, Result, Record or IP address.',
+        shot: { src: 'audit-log-filter.png', caption: 'What the audit log filters on.' },
+      },
+      { text: 'Each filter shows as a chip. Click the chip to change it, or its X to remove it. The tabs and filters stay on top as you scroll.' },
+    ],
+    situations: [
+      { when: 'You want to know who changed something', shows: 'Click Changes, then filter When to the days you have in mind.' },
+      { when: 'You want what one person did', shows: 'Filter User and type part of their email. It works together with the tab.' },
+      { when: 'Nothing matches', shows: '“No events match these filters”, with a button that clears the filters and goes back to All.' },
+      { when: 'You click Export', shows: 'The file can hold every event that matches the tab and the filters, up to 10,000.' },
+      { when: 'You want to delete old events', shows: 'You can’t: the log can’t be edited or deleted by anyone.' },
+    ],
+  },
+  {
     id: 'find-settings',
     area: 'Admin',
     title: 'Find your way around Settings',
@@ -2370,8 +2480,8 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Click Settings at the foot of the sidebar and pick an area: Organization or Configuration.',
-        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the sidebar.' },
+        text: 'Click Settings at the bottom of the menu and pick an area: Organization or Configuration.',
+        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the menu.' },
       },
       {
         text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
@@ -2387,7 +2497,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your menu, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
       { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
@@ -2420,9 +2530,11 @@ export const GUIDES: Guide[] = [
       { when: 'You have several tabs open', shows: 'Using one tab keeps all of them signed in.' },
       { when: 'You change the time while people are signed in', shows: 'It counts for them too. Tabs already open follow within a few minutes.' },
       { when: 'It’s off', shows: 'You stay signed in until you sign out or close the browser. There is no daily limit.' },
-      { when: 'A time is set and you’ve been signed in for 12 hours', shows: '“Your session ended. Please sign in again.”, even if you were active.' },
+      { when: 'A time is set and you’ve been signed in for 12 hours', shows: 'The sign-in page opens by itself and says your session ended, even if you were active. Sign in to go back to the page you were on.' },
+      { when: 'The internet or the app is down when you open a page', shows: '“Can’t reach the server”. It keeps trying, and the page opens by itself once it’s connected.' },
       { when: 'You sign in again after being signed out', shows: 'Every tab goes back to the page it was on, with fresh information. You only sign in on one of them.' },
-      { when: 'Someone else signs in on that browser', shows: 'All tabs start at Home, not at the pages you had open.' },
+      { when: 'You click Sign out yourself', shows: 'The next time you sign in, that tab opens on the calendar.' },
+      { when: 'Someone else signs in on that browser', shows: 'All tabs start on the calendar, not at the pages you had open.' },
     ],
   },
   {
@@ -2435,7 +2547,7 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Open Settings in the sidebar and choose Configuration. Scheduling rules opens first.',
+        text: 'Open Settings in the menu and choose Configuration. Scheduling rules opens first.',
         shot: { src: 'settings-configuration.png', caption: 'Settings → Configuration → Scheduling rules.' },
       },
       {
@@ -2459,7 +2571,7 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
+        text: 'Open Settings in the menu, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
         shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
       },
       {
@@ -2529,10 +2641,40 @@ export const GUIDES: Guide[] = [
       { when: 'You give one day of a recurring session to another therapist', shows: 'Coverage, for the therapist who usually has it. You don’t need to set it.' },
       { when: 'You move one day of a recurring session', shows: 'It stays Recurring and says where it moved from.' },
       { when: 'A session belongs to a recurring session', shows: 'Its type can’t be picked by hand.' },
-      { when: 'You start a draft from last week or an earlier draft', shows: 'One-time sessions are left out, and coverage goes back to the therapist who was covered. The message says how many.' },
+      { when: 'You start a draft from last week or an earlier draft', shows: 'One-time sessions are left out, and coverage goes back to the therapist who was covered. The message says how many. Clients who stopped service are left out too.' },
       { when: 'The week was duplicated in Clockify and coverage came along', shows: 'The warning “Coverage again” on that session. Give it back to the usual therapist, or leave it if the cover carries on.' },
       { when: 'An older session has the Coverage tag', shows: 'Coverage. The tag isn’t needed on new sessions.' },
       { when: 'A session was booked in Clockify without a type', shows: 'Not set. Pick one when you edit it.' },
+    ],
+  },
+  {
+    id: 'calendar-hours',
+    area: 'Calendar and sessions',
+    title: 'See every session at once, or the full day',
+    summary:
+      'Calendars open on the hours that have sessions, so an afternoon session isn’t left below the screen. Full day brings back 7 AM to 8 PM. If something still doesn’t fit, the calendar tells you.',
+    who: 'Anyone who can see the calendar',
+    needs: ['appointments.read', 'appointments.read_own'],
+    steps: [
+      {
+        text: 'Open Calendar in Day or Week. It starts near the first session and ends near the last one, and the hours get taller or shorter to fit your screen. The Schedule and Recurring sessions tabs of a client or therapist do the same.',
+        shot: { src: 'calendar-fitted.png', caption: 'A week that fits: 9 AM to 6 PM.' },
+      },
+      {
+        text: 'To see the empty hours too, for example to book an evening session, click Full day above the calendar. Click it again to go back.',
+        shot: { src: 'calendar-full-day.png', caption: 'Full day on: 7 AM to 8 PM.' },
+      },
+      {
+        text: 'If a button such as “1 more below, 3 PM” shows on the calendar, there are sessions out of sight. Click it to go to the nearest one.',
+        shot: { src: 'calendar-more-below.png', caption: 'A client’s Monday session is further down.' },
+      },
+    ],
+    situations: [
+      { when: 'The hours are different from week to week, or from person to person', shows: 'They follow the sessions shown. For the same hours every time, switch on Full day: the app remembers it in this browser, for every calendar.' },
+      { when: 'Nothing is booked', shows: 'The full day, 7 AM to 8 PM.' },
+      { when: 'A session is before 7 AM or after 8 PM', shows: 'It is always shown: Full day gets longer to fit it.' },
+      { when: 'You search or filter', shows: 'The hours follow the sessions that are left.' },
+      { when: 'You want to drag a session to an hour that isn’t shown', shows: 'Click Full day first, or type the time in the form.' },
     ],
   },
   {
@@ -2540,7 +2682,7 @@ export const GUIDES: Guide[] = [
     area: 'Calendar and sessions',
     title: 'Show only some sessions on the calendar',
     summary:
-      'Filter narrows any calendar to the sessions you want to see: one location, only recurring sessions, only cancelled ones, and so on. It is in the same place on the Schedule, Staff view, Client view and the Schedule tab of a profile.',
+      'Filter narrows any calendar to the sessions you want to see: one location, only recurring sessions, only cancelled ones, and so on. Advanced combines conditions, and Views keeps the ones you use often. They are in the same place on the Schedule, Staff view and Client view.',
     who: 'Anyone who can see the calendar',
     needs: ['appointments.read', 'appointments.read_own'],
     steps: [
@@ -2557,7 +2699,15 @@ export const GUIDES: Guide[] = [
         shot: { src: 'calendar-filter-chips.png', caption: 'Staff view, filtered to one location.' },
       },
       {
-        text: 'On a phone, Filter opens from the bottom of the screen. Tick what you want, then tap the blue Show button. The other switches are under Options.',
+        text: 'For more than ticking values, click Advanced (or press Shift and F). Add condition picks a field and how to compare it, such as “is not”. All means every condition must be true, Any means one is enough, and Add group makes a set of its own. Nothing changes until you click the blue Show button.',
+        shot: { src: 'calendar-advanced.png', caption: 'Everything that isn’t at one location.' },
+      },
+      {
+        text: 'To use the same filters again, click Views (or press V), then Save current view, and give it a name. Click the name to get it back. The star makes it the one the calendar opens with; the bin deletes it.',
+        shot: { src: 'calendar-views.png', caption: 'A saved view, on now.' },
+      },
+      {
+        text: 'On a phone, Filter opens from the bottom of the screen. Tick what you want, then tap the blue Show button. Advanced, Views and the other switches are under Options.',
         shot: { src: 'calendar-filter-phone.png', caption: 'Filtering on a phone.' },
       },
       { text: 'Click Key, on the right above the calendar, to see what the outlines, symbols and shading mean.' },
@@ -2569,7 +2719,10 @@ export const GUIDES: Guide[] = [
       { when: 'You filter Staff view or Client view by a person’s name', shows: 'They stay listed even with no sessions that week.' },
       { when: 'You want the clients whose weekly goal isn’t met', shows: 'Client view: Filter, then Weekly goal. Only for those who plan the schedule.' },
       { when: 'A filter is on', shows: 'The totals say (filtered) and count only what is shown. Weekly goals and hours goals still count every session.' },
-      { when: 'You leave the page', shows: 'The filters are cleared: they aren’t kept.' },
+      { when: 'You leave the page', shows: 'The filters are cleared, unless you saved them under Views. A view with the star is on again when you come back.' },
+      { when: 'You save a view', shows: 'It keeps the filters, Day or Week (or Month, Agenda), and the Only with sessions switch. It doesn’t keep the dates or what you typed in the search. Only you see your views, and the Schedule, Staff view and Client view each have their own.' },
+      { when: 'You use Filter while an advanced filter is on', shows: 'The new choice replaces the advanced filter.' },
+      { when: 'You’re on a client’s or therapist’s Schedule tab, or on Recurring sessions', shows: 'Filter and Advanced work the same there. Views are only for the booked sessions on the Calendar pages.' },
     ],
   },
   {
@@ -2735,7 +2888,7 @@ export const GUIDES: Guide[] = [
     needs: 'settings.access',
     steps: [
       {
-        text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
+        text: 'Open Settings in the menu, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
         shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
       },
       {
@@ -2865,7 +3018,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Time off in the sidebar (on the My time off tab if you see tabs) and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
+        text: 'Open Time off in the menu (on the My time off tab if you see tabs) and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
         shot: { src: 'my-hours.png', caption: 'My hours: your current hours, and the Send new hours button.' },
       },
       {
@@ -2945,7 +3098,7 @@ export const GUIDES: Guide[] = [
     needs: 'everyone',
     steps: [
       {
-        text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click VitalHIS (or a parent name like Calendar or Settings) to go back.',
+        text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click a parent name like Calendar or Settings to go back to it. VitalHIS opens the calendar.',
         shot: { src: 'top-bar.png', caption: 'The bar at the top on a computer: breadcrumb on the left, tools and account on the right.' },
       },
       {
@@ -2961,11 +3114,45 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'On a phone', shows: 'The top bar shows the menu button on the left, and Ask VitalHIS and the notification bell on the right. Your account, with Change name and Sign out, is at the bottom of the menu.' },
+      { when: 'On a phone', shows: 'The top bar shows Ask VitalHIS and the notification bell. The menu is the bar at the bottom. Your account, with Change name and Sign out, is under More.' },
       { when: 'You change your name and have a staff profile', shows: 'Only your account’s name changes. The name on the staff profile and in Clockify stays as it was.' },
       { when: 'You open a client or staff profile', shows: 'Prev and Next buttons appear beside Search pages…. They open the next person on the same tab.' },
       { when: 'In a narrow computer window', shows: 'Search pages… shrinks to a magnifying glass icon and your name hides beside your initials so nothing overflows.' },
       { when: 'You type a client’s or therapist’s name in Search pages…', shows: 'It only finds pages, not clients or staff. Use the search box on Clients or Staff to find a person.' },
+    ],
+  },
+  {
+    id: 'menu',
+    area: 'Getting started',
+    title: 'Find your way around the menu',
+    summary:
+      'VitalHIS opens on the calendar. The menu is on the left on a computer and at the bottom on a phone, and holds only the pages you have access to.',
+    who: 'Everyone',
+    needs: 'everyone',
+    steps: [
+      {
+        text: 'Sign in. The calendar opens. On a computer the menu is on the left: each button has its name under the icon, and the page you’re on is blue.',
+        shot: { src: 'menu-computer.png', caption: 'The menu on a computer, for someone who can open everything.' },
+      },
+      {
+        text: 'Calendar, Chat, Clients and Notes open right away. The others are groups: click one, then pick the page. Sessions has Appointments, Weekly recurring sessions, and Programs & events. Planning has Slot Finder, Sick-day cover and Schedule Proposals. Team has Staff and Time off. Billing has Invoices and Amounts check. Clinic has Services and Locations. Guides has Scheduling procedures and the Knowledge center.',
+        shot: { src: 'menu-group.png', caption: 'Sessions, open beside the menu.' },
+      },
+      {
+        text: 'A blue number means something is waiting: chats with new messages on Chat, and requests to answer on Team (under Time off).',
+      },
+      {
+        text: 'On a phone, the bar at the bottom has the pages your work needs most. Tap More for all the others, Settings and your account.',
+        shot: { src: 'phone-bar.png', caption: 'A therapist’s bar on a phone: Calendar, Time off, Appointments, Chat and More.' },
+      },
+    ],
+    situations: [
+      { when: 'You have only one page of a group', shows: 'That page itself, without the group. A therapist sees Time off, not Team.' },
+      { when: 'A page in a guide isn’t in your menu', shows: 'You don’t have access to it. An owner or admin sets that under Settings → Organization → Roles & access.' },
+      { when: 'Your access changes', shows: 'The menu and the phone’s bar change with it the next time the app loads.' },
+      { when: 'You don’t have the calendar', shows: 'The app opens on the first page in your menu.' },
+      { when: 'You know the page’s name', shows: 'On a computer, press Ctrl+K (⌘+K on a Mac), type it and press Enter.' },
+      { when: 'The window is very short', shows: 'The menu scrolls. Nothing is left out.' },
     ],
   },
   {
@@ -2986,7 +3173,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'my-notifications.png', caption: 'A session taken off the schedule, one moved, three new ones, and time off approved.' },
       },
       {
-        text: 'To choose what you hear about, open the account menu (your name at the top right; on a phone, at the bottom of the menu) and click My notification settings. In VitalHIS is the bell and the Notifications page. On my phone also sends an alert. Each switch saves right away.',
+        text: 'To choose what you hear about, open the account menu (your name at the top right; on a phone, under More) and click My notification settings. In VitalHIS is the bell and the Notifications page. On my phone also sends an alert. Each switch saves right away.',
         shot: { src: 'my-notification-settings.png', caption: 'My notification settings: here, changes to weekly hours don’t alert the phone.' },
       },
       {
@@ -3018,11 +3205,11 @@ export const GUIDES: Guide[] = [
     needs: 'ai_chat.use',
     steps: [
       {
-        text: 'Owners and admins: open Settings in the sidebar, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
+        text: 'Owners and admins: open Settings in the menu, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
         shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch in Settings.' },
       },
       {
-        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). You can also open VitalHIS AI at the top of Team chat; both share the same conversation. Pick an example or type your own question and press Enter.',
+        text: 'Click Ask near the bottom of the menu (on a phone, the question mark at the top). You can also open VitalHIS AI at the top of Team chat; both share the same conversation. Pick an example or type your own question and press Enter.',
         shot: { src: 'ask-open.png', caption: 'The panel, with example questions.' },
       },
       {
@@ -3053,7 +3240,7 @@ export const GUIDES: Guide[] = [
       { when: 'You ask about a week that isn’t booked yet', shows: 'The booked sessions, and the draft week and recurring sessions if you plan schedules.' },
       { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
       { when: 'You’ve asked all your questions for the day', shows: '“You’ve asked all your questions for today.” You can ask again tomorrow.' },
-      { when: 'Ask VitalHIS isn’t in the sidebar', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
+      { when: 'Ask VitalHIS isn’t in the menu', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
     ],
   },
   {
@@ -3066,7 +3253,7 @@ export const GUIDES: Guide[] = [
     needs: 'procedures.read',
     steps: [
       {
-        text: 'Open Scheduling procedures in the sidebar and click what happened. Below the tree are the rules for every situation, what each warning means, and a weekly check.',
+        text: 'Open Scheduling procedures under Guides in the menu and click what happened. Below the tree are the rules for every situation, what each warning means, and a weekly check.',
         shot: { src: 'procedures-tree.png', caption: 'The tree of situations.' },
       },
       {
@@ -3093,7 +3280,7 @@ export const GUIDES: Guide[] = [
     needs: 'chat.use',
     steps: [
       {
-        text: 'Open Team chat in the sidebar. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
+        text: 'Open Chat in the menu. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
         shot: { src: 'chat-list.png', caption: 'The list of chats, with VitalHIS AI pinned at the top.' },
       },
       {
@@ -3162,8 +3349,8 @@ export const GUIDES: Guide[] = [
     needs: 'everyone',
     steps: [
       {
-        text: 'Open VitalHIS in your phone’s browser and sign in as usual. Tap the three lines at the top left for the menu. Your account and Sign out are at the bottom of it.',
-        shot: { src: 'phone-menu.png', caption: 'The menu on a phone.' },
+        text: 'Open VitalHIS in your phone’s browser and sign in as usual. It opens on the calendar. The bar at the bottom has the pages you use most; tap More for the rest, and for your account and Sign out.',
+        shot: { src: 'phone-menu.png', caption: 'More on a phone, with the bar’s other pages.' },
       },
       {
         text: 'The first time you use VitalHIS on a device, it asks if you want alerts: new Team chat messages and, for therapists, changes to your own schedule and time off. Tap Turn on, then Allow when your phone or browser asks. On an iPhone, first add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen) and open it from there.',
@@ -3174,7 +3361,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
       },
       {
-        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Filter opens from the bottom of the screen, Options holds the other switches, and Key explains the colours.',
+        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Filter opens from the bottom of the screen, Options holds Advanced, Views and the other switches, and Key explains the colours.',
         shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
       },
       {

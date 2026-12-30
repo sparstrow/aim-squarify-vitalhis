@@ -49,7 +49,7 @@ beforeAll(async () => {
   // Ended has everything planned, all of it over.
   for (const [name, end] of [['Full', null], ['Ended', '2020-02-01']] as const) {
     const c = id[name];
-    await t.db.query(`INSERT INTO client_services (client_id, service_id, source, ended_on) VALUES ($1, $2, 'user', $3)`, [c, ot, end]);
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source, ended_on, location_id) VALUES ($1, $2, 'user', $3, $4)`, [c, ot, end, end ? null : clinic]);
     await t.db.query(`INSERT INTO client_contacts (client_id, name, email) VALUES ($1, 'Parent', $2)`, [c, end ? null : 'parent@example.test']);
     await t.db.query(`INSERT INTO client_goals (client_id, service_id, unit, amount, starts_on, ends_on) VALUES ($1, $2, 'hours', 6, '2020-01-01', $3)`, [c, ot, end]);
     await t.db.query(
@@ -69,7 +69,7 @@ describe('missing information on clients', () => {
     const rows = await query({});
     const by = Object.fromEntries(rows.map((c) => [c.name, c]));
     expect(by.Full!.missing).toEqual([]);
-    expect(by.Full!.plan).toEqual({ goals: [{ service: 'OT - Clinic', unit: 'hours', amount: 6 }], standing: 2, availability: [1, 5] });
+    expect(by.Full!.plan).toEqual({ goals: [{ name: 'OT - Clinic', unit: 'hours', amount: 6 }], standing: 2, availability: [1, 5] });
     expect(by.Empty!.missing).toEqual(ALL);
     expect(by.Empty!.plan).toEqual({ goals: [], standing: 0, availability: [] });
     // What has ended doesn't count, and neither does a parent without an email.
@@ -79,7 +79,7 @@ describe('missing information on clients', () => {
     expect(await missing('Empty')).toEqual(ALL);
   });
 
-  it('asks for a start date only before the first session, and a location only when they differ per service', async () => {
+  it('asks for a start date only before the first session, and for where they have each service', async () => {
     await t.db.query(
       `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, clockify_project_id, start_at, end_at, duration_seconds, raw, source_hash)
        VALUES ($1, 'e1', 'u1', 'Ended', now() - interval '2 days', now() - interval '47 hours', 3600, '{}', 'h')`,
@@ -87,15 +87,23 @@ describe('missing information on clients', () => {
     );
     expect(await missing('Ended')).not.toContain('startDate');
     expect(await missing('Full')).toEqual([]);
-    await t.db.query(`UPDATE clients SET per_service_locations = true WHERE id = $1`, [id.Full]);
+    const answer = (location: string | null, nowhere = false) => t.db.query(`UPDATE client_services SET location_id = (SELECT id FROM locations WHERE name = $2), no_fixed_location = $3 WHERE client_id = $1`, [id.Full, location, nowhere]);
+    await answer(null);
     expect(await missing('Full')).toEqual(['serviceLocation']);
+    expect(await plan('Full')).toEqual({ ...NONE, locationServiceIds: [ot] });
     expect(await missing('Full', 'accountant')).toEqual([]);
-    await t.db.query(`UPDATE clients SET per_service_locations = false WHERE id = $1`, [id.Full]);
+    // Named for the home: nobody asks where.
+    await t.db.query(`UPDATE services SET name = 'OT - In home' WHERE id = $1`, [ot]);
+    expect(await missing('Full')).toEqual([]);
+    await t.db.query(`UPDATE services SET name = 'OT - Clinic' WHERE id = $1`, [ot]);
+    await answer(null, true);
+    expect(await missing('Full')).toEqual([]);
+    await answer('Main');
   });
 
   /** What the agreed schedule says is missing, beside the profile's list. */
   const plan = async (name: string) => ((await req('GET', `/api/clients/${id[name]}/agreed-schedule`, h.owner!)).json() as AgreedSchedule).missing;
-  const NONE = { therapistServiceIds: [], locationStandingIds: [], roomStandingIds: [] };
+  const NONE = { therapistServiceIds: [], locationServiceIds: [], locationStandingIds: [], roomStandingIds: [] };
 
   it('asks for the location and room of a recurring session', async () => {
     const { rows } = await t.db.query<{ id: string }>(`SELECT id FROM standing_sessions WHERE client_id = $1 ORDER BY weekday`, [id.Full]);

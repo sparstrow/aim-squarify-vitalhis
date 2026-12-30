@@ -3,8 +3,8 @@
 ## Overview
 One-to-one chats and groups between staff who sign in to VitalHIS, with replies, `@mentions`, reactions, forwarding, and shared records (appointments, clients, staff).
 
-- **Where:** sidebar item **Team chat** at `/chat` (`?chat=<id>&at=<message number>`; ids only).
-  - **Left:** list of chats with search, a **New chat** button (choose a person, or **New group** with name and people), a bell for phone alerts, and for owners the tabs **My chats** and **All chats** (read only). **VitalHIS AI** is pinned at the top of the list when Ask VitalHIS is on, set up, and the role may use it; it shares its conversation with the sidebar's Ask VitalHIS and isn't stored. It has the same **Share** button as a chat (see [Ask VitalHIS](../ai-chat/README.md)).
+- **Where:** menu item **Chat** at `/chat` (`?chat=<id>&at=<message number>`; ids only).
+  - **Left:** list of chats with search, a **New chat** button (choose a person, or **New group** with name and people), a bell for phone alerts, and for owners the tabs **My chats** and **All chats** (read only). **VitalHIS AI** is pinned at the top of the list when Ask VitalHIS is on, set up, and the role may use it; it shares its conversation with the menu's Ask VitalHIS and isn't stored. It has the same **Share** button as a chat (see [Ask VitalHIS](../ai-chat/README.md)).
   - **Right:** the conversation. On a phone, the conversation fills the screen with a back arrow.
 - **Conversation header:** name, people, search in this chat, and info (people, add people, rename, make admin, remove, mute, leave). Chat info tells staff: *"Messages are kept by the clinic as part of its records."*
 - **Writing a message:** **Share** (a paperclip on a phone: Appointment by date, Client, Staff), an emoji button in the message box on a computer, text with `@mentions`, and Send (`Enter`; `Shift+Enter` for a new line). Before sending a shared record, the message box names anyone in the chat who can't open it.
@@ -67,6 +67,7 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 
 ## Notes
 - **Live updates:** SSE (`GET /api/chats/events`) backed by Postgres `LISTEN/NOTIFY` (`apps/api/src/lib/chat-live.ts`, channel `vitalhis_chat`). Only IDs travel over the stream; the client fetches changes through the normal permission-checked routes. `useChatLive` (`apps/web/src/lib/chat.ts`) holds the one connection per tab, and everything is fetched again after it drops. Requires a direct or session-pooled Postgres connection (not a transaction pooler). The SSE heartbeat checks the session without refreshing `last_seen_at`, so an open tab never holds off auto-logoff.
+- **Many tabs:** one person can have 10 live tabs (`MAX_PER_USER`). When an 11th opens, the oldest gets a `paused` event and its connection closes. It connects again and catches up when someone goes back to it (or after 10 s if it's still on screen). Without the event, tabs reconnected by themselves and pushed each other out endlessly, each time reading the chat list again and writing `chats.listed`.
 - **Values that could become settings:** edit window 15 min (`CHAT_EDIT_MINUTES`), delete window 60 min (`CHAT_DELETE_MINUTES`), and keeping messages with no expiry.
 - **Technical constants:** alert delay 8 s (`ALERT_DELAY_MS`, so someone actively reading isn't alerted), `CHAT_BODY_MAX` (4000), `CHAT_NAME_MAX` (80), `CHAT_RECORDS_MAX` (10), `CHAT_MEMBERS_MAX` (200), `CHAT_PAGE_SIZE` (50).
 - **Emoji picker data:** comes from `emojibase-data` 18.0.0 (MIT), generated into `apps/web/src/components/chat/emoji-data.json` (up to emoji version 15, no skin tone variants).

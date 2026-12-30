@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   clientAwayAt,
   closedAt,
+  goalCounts,
   goalProgress,
   goalsInWeek,
   goTogether,
@@ -26,11 +27,13 @@ import {
   type RecommendStrategy,
   type Unsolved,
   type UnsolvedReason,
+  type UsualLocation,
   type WorkSetting,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
-import { addDaysIso, GOAL_SELECT, toGoal, type GoalRow } from './agreed-schedule.ts';
+import { loadOtherWays, type OtherWay } from './other-ways.ts';
+import { addDaysIso, GOAL_NAME, GOAL_SELECT, toGoal, type GoalRow } from './agreed-schedule.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { staffRowOnSql } from './client-flags.ts';
@@ -41,6 +44,7 @@ import { draftToCheckRow, loadAgreedRows, loadDraftRows, type AgreedRow, type Dr
 import { fromMin, sessionLengths, windowsOn } from './schedule-proposals.ts';
 import { isoWeekday, toMin } from './slot-finder.ts';
 import { loadOffers } from './staff-offers.ts';
+import { loadUsualLocations } from './service-locations.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 
@@ -64,8 +68,8 @@ const SHORTEST = 30;
 const LEFT_TO_PEOPLE = new Set(['tell_family', 'coverage_again', 'time_off_undecided', 'not_time_off']);
 /** The time itself works; only its place among the family's other sessions doesn't. */
 const GROUPING = new Set(['sibling_apart', 'not_stacked', 'split_days']);
-/** Left as it is, and listed: only the family's other sessions are in the way, or the client has two therapists at once. */
-const MAYBE_FINE = new Set([...GROUPING, 'client_booked']);
+/** Left as it is, and listed: only the family's other sessions are in the way, the client has two therapists at once, or it's not their usual location. */
+const MAYBE_FINE = new Set([...GROUPING, 'client_booked', 'other_location']);
 /** The session can't happen at all: it's left out rather than moved. */
 const CANT_HAPPEN = new Set(['service_held', 'service_ended', 'client_left', 'client_on_hold']);
 
@@ -144,7 +148,11 @@ interface World {
   staff: Staff[];
   clients: Map<string, Client>;
   goals: ClientGoal[];
+  /** By goal: the services the client takes for it this week. */
+  goalServices: Map<string, ClientGoal['services']>;
   goalTolerance: number;
+  /** By `client|service`: the same therapy somewhere else, to ask the family about when their therapist is away. */
+  otherWays: Map<string, OtherWay[]>;
   check: (s: Session, all: readonly Session[], moved?: boolean) => DraftWarning[];
   /** Sessions whose warnings can change when this one does. */
   siblings: (clientId: string) => string[];
@@ -163,7 +171,7 @@ interface World {
   dropped: Set<string>;
   /** Clients away on a day of this week: a shorter week is expected. */
   awayThisWeek: Set<string>;
-  serviceLocation: Map<string, string>;
+  serviceLocation: Map<string, UsualLocation>;
   /** Minutes in Clockify this week, by therapist. */
   booked: Map<string, number>;
   groupAccounts: Set<string>;
@@ -199,24 +207,37 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
        FROM staff st WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[]) ORDER BY lower(st.name), st.id`,
     [ws],
   );
-  // Goals of clients who are receiving service all week, for services that aren't paused or ended.
-  const goals =
+  // Goals of clients who are receiving service all week.
+  const everyGoal =
     person?.kind === 'staff'
       ? []
       : (
           await q.query<GoalRow>(
             `${GOAL_SELECT}
                JOIN clients c ON c.id = g.client_id AND c.deleted_at IS NULL AND NOT c.archived AND c.workspace_id = ANY($3::text[])
-               JOIN client_services cs ON cs.client_id = g.client_id AND cs.service_id = g.service_id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= $2::date)
-                AND NOT EXISTS (SELECT 1 FROM client_service_pauses p WHERE p.client_id = g.client_id AND p.service_id = g.service_id AND p.deleted_at IS NULL
-                                  AND p.starts_on <= $2::date AND (p.resumed_on IS NULL OR p.resumed_on > $1::date))
               WHERE g.deleted_at IS NULL AND g.starts_on <= $2::date AND (g.ends_on IS NULL OR g.ends_on >= $1::date)
                 AND c.care_status NOT IN ('on_hold', 'discharged') AND (c.start_date IS NULL OR c.start_date <= $1::date) AND (c.last_day IS NULL OR c.last_day >= $2::date)
                 AND ($4::uuid IS NULL OR g.client_id = $4)
-              ORDER BY lower(c.name), lower(s.name), g.id`,
+              ORDER BY lower(c.name), ${GOAL_NAME}, g.id`,
             [weekStart, weekEnd, ws, person?.id ?? null],
           )
-        ).rows.map(toGoal);
+        ).rows.map(toGoal(rules));
+  // The services they take for each (supervision is never booked: it's recorded as it happens). One of them on pause makes a shorter week expected, so that goal isn't filled.
+  const { rows: taken } = await q.query<{ client_id: string; service_id: string; paused: boolean }>(
+    `SELECT cs.client_id, cs.service_id,
+            EXISTS (SELECT 1 FROM client_service_pauses p WHERE p.client_id = cs.client_id AND p.service_id = cs.service_id AND p.deleted_at IS NULL
+                      AND p.starts_on <= $2::date AND (p.resumed_on IS NULL OR p.resumed_on > $1::date)) AS paused
+       FROM client_services cs
+      WHERE cs.client_id = ANY($3::uuid[]) AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= $2::date)`,
+    [weekStart, weekEnd, everyGoal.map((g) => g.clientId)],
+  );
+  const goalServices = new Map(
+    everyGoal.flatMap((g) => {
+      const mine = taken.filter((t) => t.client_id === g.clientId && g.services.some((s) => s.id === t.service_id && !isSupervisionService(s.name, rules)));
+      return mine.length && !mine.some((t) => t.paused) ? [[g.id, g.services.filter((s) => mine.some((t) => t.service_id === s.id))] as const] : [];
+    }),
+  );
+  const goals = everyGoal.filter((g) => goalServices.has(g.id));
   const clientIds = [...new Set([...rows.map((r) => r.client_id), ...agreedRows.filter(inScope).map((r) => r.client_id), ...goals.map((g) => g.clientId)])];
   const { rows: clients } = await q.query<Client>(`SELECT id, name, workspace_id, clockify_project_id AS project_id FROM clients WHERE id = ANY($1::uuid[])`, [clientIds]);
   const staffIds = [...new Set([...staff.map((s) => s.id), ...rows.map((r) => r.staff_id), ...agreedRows.map((r) => r.staff_id)])];
@@ -267,12 +288,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     `SELECT DISTINCT client_id AS id FROM client_time_off WHERE deleted_at IS NULL AND starts_on <= $2::date AND ends_on >= $1::date AND client_id = ANY($3::uuid[])`,
     [weekStart, weekEnd, clientIds],
   );
-  const { rows: places } = await q.query<{ k: string; location: string }>(
-    `SELECT cs.client_id || '|' || cs.service_id AS k, l.clockify_value AS location
-       FROM client_services cs JOIN clients c ON c.id = cs.client_id AND c.per_service_locations JOIN locations l ON l.id = cs.location_id AND l.deleted_at IS NULL
-      WHERE cs.deleted_at IS NULL AND cs.client_id = ANY($1::uuid[])`,
-    [clientIds],
-  );
+  const places = await loadUsualLocations(q, clientIds);
   const windows = new Map<string, Awaited<ReturnType<typeof loadClientAvailability>>>();
   for (const w of await loadClientAvailability(q, clientIds)) windows.set(w.clientId, [...(windows.get(w.clientId) ?? []), w]);
 
@@ -286,9 +302,13 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
   const undraftedOff = byClient(await loadClientTimeOff(q, [...new Set(undrafted.map((u) => u.client_id))], weekStart, weekEnd));
   const closedDays = await loadClosedDays(q, weekStart, weekEnd);
   const agreedById = new Map(agreedRows.map((r) => [r.standing_session_id, r]));
+  const otherWays = await loadOtherWays(q, rules, [...sessions, ...missing].flatMap((s) => (s.serviceId ? [{ clientId: s.clientId, serviceId: s.serviceId }] : [])), null);
   const checks = await prepareDraftChecks(q, ws, tz, [...sessions, ...missing], {
     staff: staff.map((s) => ({ staffId: s.id, clockifyUserId: s.clockify_user_id, bookingStatus: s.booking_status })),
-    clients: goals.flatMap((g) => (byId.has(g.clientId) ? [{ clientId: g.clientId, projectId: byId.get(g.clientId)!.project_id, serviceId: g.serviceId }] : [])),
+    clients: [
+      ...goals.flatMap((g) => (byId.has(g.clientId) ? goalServices.get(g.id)!.map((s) => ({ clientId: g.clientId, projectId: byId.get(g.clientId)!.project_id, serviceId: s.id })) : [])),
+      ...[...sessions, ...missing].flatMap((s) => (otherWays.get(`${s.clientId}|${s.serviceId}`) ?? []).map((o) => ({ clientId: s.clientId, projectId: s.projectId, serviceId: o.serviceId }))),
+    ],
     days: { from: weekStart, to: weekEnd },
   });
   const booked = new Map<string, number>();
@@ -304,7 +324,9 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     staff,
     clients: byId,
     goals: [...goalsInWeek(goals, weekStart, weekEnd).values()],
+    goalServices,
     goalTolerance: settings.goalToleranceMinutes,
+    otherWays,
     check: (s, all, moved) => checks.check(s, all, moved === undefined ? {} : { moved }),
     siblings: checks.siblings,
     offers: await loadOffers(q, staffIds),
@@ -323,7 +345,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
     ],
     dropped: new Set([...dropped.map((d) => d.k), ...entries.flatMap((e) => (e.client_id && e.cancelled ? [`${e.client_id}|${e.date}|${fromMin(e.from)}`] : []))]),
     awayThisWeek: new Set(away.map((a) => a.id)),
-    serviceLocation: new Map(places.map((p) => [p.k, p.location])),
+    serviceLocation: places,
     booked,
     groupAccounts: new Set(settings.groupStaffIds),
     locations: await loadLocations(q),
@@ -697,8 +719,25 @@ class Plan {
     if (this.warnings(s).some((x) => x.kind === 'keep_therapist') || this.onlyThem(s)) return 'only_them';
     return times.length || paired || w.joins(s.serviceName) ? 'nobody_free' : 'no_client_times';
   }
+  /**
+   * Nobody can take it as it is while its therapist is away: could they have the same therapy somewhere else
+   * at that time (at the clinic instead of at home)? Never done by itself, as the family is asked first.
+   */
+  private offers(s: Session): Unsolved['offers'] {
+    if (!this.warnings(s).some((x) => x.kind === 'time_off' && x.status === 'approved')) return undefined;
+    const out = (this.w.otherWays.get(`${s.clientId}|${s.serviceId}`) ?? []).flatMap((o) => {
+      const as = { ...s, serviceId: o.serviceId, serviceName: o.serviceName };
+      const free = this.w.staff.filter((st) => {
+        if (st.id === s.staffId || !this.canTake(st, as, s.date) || (st.max_week_hours !== null && this.fit(st, as).hours > st.max_week_hours)) return false;
+        const after = this.tryOut(this.at(as, st, s.date, toMin(s.start), o.location, null), s);
+        return !!after && !acted(after).length;
+      });
+      return free.length ? [{ serviceName: o.serviceName, location: o.location, staff: free.map((st) => st.name) }] : [];
+    });
+    return out.length ? out : undefined;
+  }
   private asItIs(why: readonly DraftWarning[]): UnsolvedReason {
-    return why.some((x) => x.kind === 'client_booked') ? 'two_at_once' : 'grouping';
+    return why.some((x) => x.kind === 'client_booked') ? 'two_at_once' : why.some((x) => x.kind === 'other_location') ? 'other_location' : 'grouping';
   }
   private warningsOf(next: Session) {
     return this.w.check(next, [...this.sessions.filter((s) => s.id !== next.id), next], !this.asAgreed(next));
@@ -710,10 +749,9 @@ class Plan {
   }
 
   private goalMinutes(g: ClientGoal): number[] {
-    const key = serviceKey(g.serviceName);
     return [
-      ...this.sessions.filter((s) => s.clientId === g.clientId && serviceKey(s.serviceName) === key).map((s) => s.minutes),
-      ...this.w.other.filter((o) => o.clientId === g.clientId && serviceKey(o.service) === key).map((o) => o.to - o.from),
+      ...this.sessions.filter((s) => s.clientId === g.clientId && goalCounts(g, s.serviceName)).map((s) => s.minutes),
+      ...this.w.other.filter((o) => o.clientId === g.clientId && goalCounts(g, o.service)).map((o) => o.to - o.from),
     ];
   }
   /** Goals this week falls short of. A client away some days has a shorter week on purpose. */
@@ -729,35 +767,43 @@ class Plan {
   private fill({ goal, gap, missing }: ReturnType<Plan['gaps']>[number]) {
     const { w } = this;
     const c = w.clients.get(goal.clientId)!;
-    const usual = [
-      ...this.sessions.filter((s) => s.clientId === c.id && s.serviceId === goal.serviceId).map((s) => ({ ...spanOf(s), location: s.location })),
-      ...w.other.filter((o) => o.clientId === c.id && serviceKey(o.service) === serviceKey(goal.serviceName)),
-    ];
-    const location = w.serviceLocation.get(`${c.id}|${goal.serviceId}`) ?? usual.find((u) => u.location)?.location ?? null;
-    let left = missing.length;
-    for (const minutes of missing) {
+    // The service they have most this week first; another one they take when nothing fits.
+    const choices = w.goalServices
+      .get(goal.id)!
+      .map((service) => ({
+        service,
+        had: [
+          ...this.sessions.filter((s) => s.clientId === c.id && s.serviceId === service.id).map((s) => ({ ...spanOf(s), location: s.location })),
+          ...w.other.filter((o) => o.clientId === c.id && serviceKey(o.service) === serviceKey(service.name)),
+        ],
+      }))
+      .sort((a, b) => b.had.length - a.had.length);
+    const usual = choices.flatMap((x) => x.had);
+    const slot = (minutes: number, { service, had }: (typeof choices)[number]): Session | null => {
+      const location = w.serviceLocation.get(`${c.id}|${service.id}`)?.value ?? had.find((u) => u.location)?.location ?? null;
       const blank: Session = {
-        id: `add-${++this.added}`, clientId: c.id, clientName: c.name, serviceId: goal.serviceId, serviceName: goal.serviceName, projectId: c.project_id, workspaceId: c.workspace_id,
+        id: `add-${++this.added}`, clientId: c.id, clientName: c.name, serviceId: service.id, serviceName: service.name, projectId: c.project_id, workspaceId: c.workspace_id,
         staffId: '', staffName: '', clockifyUserId: null, staffStartsOn: null, lastDay: null, bookingStatus: 'open', discipline: null, workSettings: [], excluded: false,
         date: w.dates[0]!, start: '00:00', minutes, startAt: w.now, endAt: w.now, location, room: null,
       };
-      const mine = [...this.sessions.filter((s) => s.clientId === c.id).map((s) => ({ ...spanOf(s), service: s.serviceName })), ...w.other.filter((o) => o.clientId === c.id)].filter((o) => !w.together(o.service, goal.serviceName));
-      // A day without this service first, then their usual start time.
-      const days = new Set([...usual.map((u) => u.date), ...[...this.changes.values()].flatMap((x) => (x.kind === 'add' && x.clientId === c.id && x.serviceId === goal.serviceId ? [x.after!.date] : []))]);
+      const mine = [...this.sessions.filter((s) => s.clientId === c.id).map((s) => ({ ...spanOf(s), service: s.serviceName })), ...w.other.filter((o) => o.clientId === c.id)].filter((o) => !w.together(o.service, service.name));
+      // A day without a session towards this goal first, then their usual start time.
+      const days = new Set([...usual.map((u) => u.date), ...[...this.changes.values()].flatMap((x) => (x.kind === 'add' && x.clientId === c.id && goalCounts(goal, x.serviceName) ? [x.after!.date] : []))]);
       const rank = (t: { date: string; from: number }) => (days.has(t.date) ? 40 : 0) + (usual.length && !usual.some((u) => u.from === t.from) ? 3 : 0);
-      const all = w.joins(goal.serviceName) ? this.joinTimes(blank) : this.clientTimes(blank);
+      const all = w.joins(service.name) ? this.joinTimes(blank) : this.clientTimes(blank);
       const times = all.filter((t) => !mine.some((m) => overlap(m, { date: t.date, from: t.from, to: t.from + minutes })));
+      for (const next of this.places(blank, null, times, rank)) if (this.tryOut(next, null)) return next;
+      return null;
+    };
+    let left = missing.length;
+    for (const minutes of missing) {
       let found: Session | null = null;
-      for (const next of this.places(blank, null, times, rank))
-        if (this.tryOut(next, null)) {
-          found = next;
-          break;
-        }
+      for (const choice of choices) if ((found = slot(minutes, choice))) break;
       if (!found) break;
       this.keep(found, null, [], gap);
       left--;
     }
-    if (left > 0) this.unsolved.push({ sessionId: null, clientId: c.id, clientName: c.name, serviceName: goal.serviceName, why: [], goal: gap, place: null, reason: w.joins(goal.serviceName) ? 'nothing_to_join' : w.windows.get(c.id)?.length ? 'nobody_free' : 'no_client_times' });
+    if (left > 0) this.unsolved.push({ sessionId: null, clientId: c.id, clientName: c.name, serviceName: goal.name, why: [], goal: gap, place: null, reason: w.joins(goal.name) ? 'nothing_to_join' : w.windows.get(c.id)?.length ? 'nobody_free' : 'no_client_times' });
   }
 
   run(): RecommendOption & { problems: number } {
@@ -783,7 +829,7 @@ class Plan {
     for (const g of this.gaps()) this.fill(g);
     const left = this.problems();
     this.unsolved.unshift(
-      ...left.map((s) => ({ sessionId: s.id, clientId: s.clientId, clientName: s.clientName, serviceName: s.serviceName, why: acted(this.warnings(s)), goal: null, place: placeOf(s), reason: reasons.get(s.id) ?? ('nobody_free' as const) })),
+      ...left.map((s) => ({ sessionId: s.id, clientId: s.clientId, clientName: s.clientName, serviceName: s.serviceName, why: acted(this.warnings(s)), goal: null, place: placeOf(s), reason: reasons.get(s.id) ?? ('nobody_free' as const), offers: this.offers(s) })),
     );
     const changes = [...this.changes.values()].sort(
       (a, b) => a.clientName.localeCompare(b.clientName) || (a.before ?? a.after)!.date.localeCompare((b.before ?? b.after)!.date) || (a.before ?? a.after)!.start.localeCompare((b.before ?? b.after)!.start),

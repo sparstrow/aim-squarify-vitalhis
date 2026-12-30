@@ -45,8 +45,8 @@ export function WeekHoursCard({ member, canEdit, weekSeconds }: { member: StaffM
   const status = label && typeof weekSeconds === 'number' ? weekHoursStatus(weekSeconds / 3600, member.minWeekHours, member.maxWeekHours) : null;
 
   return (
-    <Card className="gap-3">
-      <CardHeader className="flex flex-row items-center justify-between">
+    <Card className="gap-2 py-3">
+      <CardHeader className="flex flex-row items-center justify-between px-4">
         <CardTitle className="text-sm">
           <HelpTarget help={STAFF_HELP.weekHours}>Weekly hours goal</HelpTarget>
         </CardTitle>
@@ -63,12 +63,12 @@ export function WeekHoursCard({ member, canEdit, weekSeconds }: { member: StaffM
           </Button>
         )}
       </CardHeader>
-      <CardContent className="space-y-1.5">
+      <CardContent className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4">
         {!label ? (
           <p className="text-sm text-muted-foreground">No goal set.{canEdit ? ' Set the least and most hours a week they should be booked for.' : ''}</p>
         ) : (
           <>
-            <p className="text-xl font-semibold tabular-nums">{label}</p>
+            <p className="text-lg leading-tight font-semibold tabular-nums">{label}</p>
             {weekSeconds === undefined ? (
               <Skeleton className="h-5 w-40" />
             ) : weekSeconds !== null && status ? (

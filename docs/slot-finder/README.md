@@ -3,7 +3,7 @@
 Plan: [scheduling-plan.md](../scheduling-plan.md), step 10.
 
 ## Overview
-Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in the command palette, for `schedule.plan`). It answers one question: *who can take this slot?*, for example "who's free Tuesday 4:30–6:30 for in-home ABA?".
+Its own page, **Slot Finder** (`/slot-finder`, menu under Planning and in the command palette, for `schedule.plan`). It answers one question: *who can take this slot?*, for example "who's free Tuesday 4:30–6:30 for in-home ABA?".
 
 **The slot** (a form across the top, kept while you change one thing and search again):
 - **Day**, and **Repeat**: just this day, or the same weekday every week for 4, 8, 12 or 26 weeks.
@@ -17,7 +17,7 @@ Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in
 - on the client's avoid list;
 - where they work (only while the Where they work setting is on);
 - before their first day or after their last; time off (approved or asked for); their approved hours that day (no hours set is a problem: we can't say they're free); hours at another location;
-- already has a session in Clockify then, or a recurring session. A cancelled one, or a recurring one whose client is away that day, keeps nobody busy. Unpublished drafts aren't looked at;
+- already has a session in Clockify then, or a recurring session. A cancelled one, or a recurring one whose client is away that day or whose session that week was booked and then deleted, keeps nobody busy. Unpublished drafts aren't looked at;
 - over their weekly maximum with this slot (booked hours that week in Clockify, without cancelled sessions, + the slot).
 
 **Results**, in three groups:
@@ -35,7 +35,7 @@ Within a group, best first: already sees this client, wants more hours (under th
 
 **Actions:** **Book** opens the booking form with the therapist, client, service (matched by name once the client's services load), day, start, length and (for a weekly slot) a weekly series of that many sessions filled in. **Add to draft** (when a client is chosen and the first day's week has a draft) puts the session in that week's draft. Nothing is booked from the finder itself.
 
-**Opened from:** the sidebar; **Find someone** in the Staff calendar's toolbar (planners, filled with the day shown); and **Find a therapist** under a client whose weekly goal isn't met in the Client view (filled with the week and the client). The fill is kept in memory, never the URL.
+**Opened from:** the menu, and **Find a therapist** under a client whose weekly goal isn't met in the Client view (filled with the week and the client). The fill is kept in memory, never the URL.
 
 States: skeleton while the pickers load, error with retry, a start message before the first search, skeleton while searching, an error with *Try again*, "No active therapists", and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, each field that needs it, each group, the hours and the client note (`apps/web/src/components/slot-finder/help.ts`).
 

@@ -28,7 +28,7 @@ import { useCan } from '@/lib/session';
 
 /**
  * Parents and contacts of a client: who the clinic writes to (name, relationship, email, phone). Shown in the
- * client pane and, `compact`, side by side in the profile's header card. Seeing them needs clients.read; changing them, clients.edit.
+ * client pane and, `compact`, under All details on their profile (on phones, its Details tab); the first one is in the profile's top row too (`MainContact`). Seeing them needs clients.read; changing them, clients.edit.
  * The Clients search matches their names and emails.
  */
 
@@ -49,7 +49,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
 
   return (
     <section aria-labelledby={`contacts-${clientId}`} className={compact ? 'space-y-1' : 'space-y-2'}>
-      <div className="flex items-center justify-between gap-2">
+      <div className={cn('flex items-center justify-between gap-2', compact && 'md:justify-start md:gap-3')}>
         <h3 id={`contacts-${clientId}`} className={compact ? 'text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase' : 'text-sm font-medium'}>
           <HelpTarget help={CLIENTS_HELP.contacts}>Parents and contacts</HelpTarget>
         </h3>
@@ -69,9 +69,9 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
           None yet.{canEdit && !compact ? ' Add the parents or guardians the clinic writes to, so an email from them finds this client.' : ''}
         </p>
       ) : (
-        <ul className={compact ? 'grid gap-x-6 gap-y-2 text-sm max-md:gap-y-1.5 @lg:grid-cols-2' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
+        <ul className={compact ? 'flex flex-wrap gap-x-6 gap-y-2 text-sm max-md:flex-col max-md:gap-y-1.5' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
           {list.data.contacts.map((c) => (
-            <li key={c.id} className={cn('flex items-start', compact ? 'min-w-0 max-md:items-center md:gap-2' : 'gap-2 px-3 py-2')}>
+            <li key={c.id} className={cn('flex items-start', compact ? 'max-w-full min-w-0 max-md:items-center md:gap-2' : 'gap-2 px-3 py-2')}>
               {!compact && <UsersRound className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
               {/* In the header card the buttons sit beside the details, not at the far edge of the column. */}
               <div className={cn('min-w-0 flex-1', compact && 'md:flex-initial')}>
@@ -97,7 +97,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
                 )}
                 {c.phone && (
                   <div className={cn('flex items-center gap-1', !compact && 'mt-0.5')}>
-                    <a href={`tel:${c.phone.replace(/(x|ext).*$/i, '').replace(/[^+0-9]/g, '')}`} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
+                    <a href={telHref(c.phone)} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
                       {c.phone}
                     </a>
                     <Button variant="ghost" size="icon" className={cn('size-6 shrink-0 text-muted-foreground', compact && 'max-md:-my-1.5')} onClick={() => copy(c.phone!, 'phone number')} aria-label={`Copy ${c.name}’s phone number`} title="Copy phone number">
@@ -124,6 +124,49 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
       {editing && <ContactDialog clientId={clientId} clientName={clientName} editing={editing} onClose={() => setEditing(null)} />}
       {removing && <RemoveContactDialog clientId={clientId} contact={removing} onClose={() => setRemoving(null)} />}
     </section>
+  );
+}
+
+const telHref = (phone: string) => `tel:${phone.replace(/(x|ext).*$/i, '').replace(/[^+0-9]/g, '')}`;
+
+/** The first contact in the profile's top row, to call or write to; the rest are under All details (`onMore`). */
+export function MainContact({ clientId, onMore, short }: { clientId: string; onMore: () => void; /** Little room: the first name only. */ short?: boolean }) {
+  const list = useQuery({ queryKey: contactsKey(clientId), queryFn: () => api<ClientContactsResponse>(`/clients/${clientId}/contacts`) });
+  if (list.isError) return null;
+  if (!list.data) return <Skeleton className="h-4 w-32" />;
+  const [first, ...more] = list.data.contacts;
+  if (!first)
+    return (
+      <Button variant="link" size="sm" className="h-auto p-0 font-normal text-muted-foreground" onClick={onMore}>
+        No contacts yet
+      </Button>
+    );
+  return (
+    <>
+      <span className="min-w-0 truncate font-medium" title={[first.name, first.relationship].filter(Boolean).join(', ')}>
+        {short ? first.name.split(/\s+/)[0] : first.name}
+      </span>
+      {!short && first.relationship && <span className="text-muted-foreground">{first.relationship}</span>}
+      {first.phone && (
+        <Button asChild variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground">
+          <a href={telHref(first.phone)} aria-label={`Call ${first.name}`} title={`Call ${first.phone}`}>
+            <Phone className="size-3.5" aria-hidden="true" />
+          </a>
+        </Button>
+      )}
+      {first.email && (
+        <Button asChild variant="ghost" size="icon" className="-ml-1.5 size-7 shrink-0 text-muted-foreground">
+          <a href={`mailto:${first.email}`} aria-label={`Email ${first.name}`} title={`Email ${first.email}`}>
+            <Mail className="size-3.5" aria-hidden="true" />
+          </a>
+        </Button>
+      )}
+      {more.length > 0 && (
+        <Button variant="link" size="sm" className="h-auto p-0 font-normal" onClick={onMore} aria-label={`${more.length} more ${more.length === 1 ? 'contact' : 'contacts'}`} title={more.map((c) => c.name).join(', ')}>
+          +{more.length}
+        </Button>
+      )}
+    </>
   );
 }
 

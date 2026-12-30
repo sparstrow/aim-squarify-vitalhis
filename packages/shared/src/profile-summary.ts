@@ -5,7 +5,7 @@ import type { CalendarSession } from './calendar.ts';
 import { pauseOn, pausesAhead, type ClientDetail } from './clients.ts';
 import type { Exclusion } from './exclusions.ts';
 import type { Note } from './notes.ts';
-import { goalProgress, goalsInWeek, serviceKey, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
+import { goalCounts, goalProgress, goalsInWeek, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
 import type { DraftWarning } from './schedule.ts';
 import type { UpcomingWarnings } from './session-warnings.ts';
 import { STAFF_MISSING_LABELS, type StaffMissing } from './staff-missing.ts';
@@ -19,7 +19,7 @@ import { notEnded, type StaffMember } from './staff.ts';
  * A line with nothing to say is left out too.
  */
 
-export type ClientSummaryTab = 'schedule' | 'agreed' | 'availability' | 'preferences' | 'services';
+export type ClientSummaryTab = 'schedule' | 'agreed' | 'recurring' | 'availability' | 'preferences' | 'services';
 export type StaffSummaryTab = 'schedule' | 'recurring' | 'availability' | 'services' | 'clients' | 'timeoff';
 
 export interface SummaryLine<Tab extends string> {
@@ -158,7 +158,7 @@ function goalSentence(goal: ClientGoal, p: GoalProgress, cancelled: number): str
       : p.status === 'over'
         ? `${num(p.booked)}, over the ${num(p.target)} ${units} agreed`
         : `${num(p.booked)} of the ${num(p.target)} ${units} agreed`;
-  return `${goal.serviceName} has ${how}${cancelled ? `, counting the cancelled ${cancelled === 1 ? 'one' : 'ones'}` : ''}.`;
+  return `${goal.name} has ${how}${cancelled ? `, counting the cancelled ${cancelled === 1 ? 'one' : 'ones'}` : ''}.`;
 }
 
 /** Recurring sessions said together when only the weekday differs. */
@@ -185,8 +185,8 @@ function clientWeek({ client: c, agreed, today, goalTolerance, timeZone }: Clien
   const n = c.thisWeek.length;
   const cancelled = c.thisWeek.filter((s) => s.cancelled).length;
   const [from, to] = weekOf(today);
-  const of = (g: ClientGoal) => c.thisWeek.filter((s) => s.serviceName && serviceKey(s.serviceName) === serviceKey(g.serviceName));
-  const goals = agreed ? [...goalsInWeek(agreed.goals, from, to).values()].sort((a, b) => a.serviceName.localeCompare(b.serviceName)) : [];
+  const of = (g: ClientGoal) => c.thisWeek.filter((s) => goalCounts(g, s.serviceName));
+  const goals = agreed ? [...goalsInWeek(agreed.goals, from, to).values()].sort((a, b) => a.name.localeCompare(b.name)) : [];
   const served = needsClientInfo(c);
   const on = (iso: string) => (dayOf(iso, timeZone) === today ? '' : 'on ') + whenText(iso, today, timeZone);
   if (!n && !served) return null;
@@ -229,8 +229,10 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
     ...noPlace,
     missingText(missing),
   );
-  // These two are fixed on one tab; the rest has its own card on Overview.
-  const lookTab = (toCheck > 0 || review > 0 || noTherapist.length > 0 || noPlace.length > 0) && !c.therapistLeft.length && !warnings?.sessions.length && !missing.length ? servicesTab : null;
+  // Services and recurring sessions each have a tab; the rest has its own card on Overview.
+  const ofServices = review > 0 || noTherapist.length > 0;
+  const ofRecurring = toCheck > 0 || noPlace.length > 0;
+  const lookTab = ofServices === ofRecurring || c.therapistLeft.length || warnings?.sessions.length || missing.length ? null : ofRecurring ? 'recurring' : servicesTab;
 
   return kept<ClientSummaryTab>([
     {
@@ -246,7 +248,7 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
         ...paused.map((p) => `${p.name} ${p.ahead ? `will be paused from ${dayText(p.from, today)}` : 'is paused'}${p.back ? ` until ${dayText(p.back, today)}` : ', with no date to restart'}.`),
       ),
     },
-    agreed && { key: 'plan', label: 'Usual week', tab: 'agreed', text: planText(agreed.standing, today) ?? (served ? 'No recurring sessions are entered.' : null) },
+    agreed && { key: 'plan', label: 'Usual week', tab: 'recurring', text: planText(agreed.standing, today) ?? (served ? 'No recurring sessions are entered.' : null) },
     { key: 'week', label: 'This week', tab: 'schedule', text: clientWeek(input) },
     {
       key: 'ahead',
@@ -379,16 +381,26 @@ function staffWeek(m: StaffMember, week: NonNullable<StaffSummaryInput['week']>,
   );
 }
 
+/** What needs a look on a therapist, counted once for the Summary's sentence and the buttons beside its title. */
+export function staffToCheck({ member: m, availability, timeOff, recurring, caseload, today }: Pick<StaffSummaryInput, 'member' | 'availability' | 'timeOff' | 'recurring' | 'caseload' | 'today'>) {
+  return {
+    /** Clients with nobody to take over from someone who is leaving. */
+    orphans: caseload && m.lastDay ? new Set(caseload.rows.filter(needsSwitch).map((r) => r.clientId)).size : 0,
+    recurring: recurring ? standingToCheckCount(recurringWeek(recurring, today).current) : 0,
+    /** Sessions during time off, still to be decided. */
+    undecided: (timeOff ?? []).filter((t) => t.endsOn >= today && t.status !== 'declined').reduce((n, t) => n + t.bookedSessions, 0),
+    /** New working hours waiting for approval. */
+    requests: availability?.requests.length ?? 0,
+    review: m.services.filter((s) => s.needsReview).length,
+  };
+}
+
 export function staffSummary({ member: m, availability, timeOff, week, recurring, caseload, warnings, avoid, notes, missing, today, timeZone, warningWords }: StaffSummaryInput): SummaryLine<StaffSummaryTab>[] {
   const names = (rows: Caseload['rows']) => [...new Map(rows.map((r) => [r.clientId, r.clientName])).values()];
   const regular = caseload ? names(caseload.rows.filter((r) => r.group === 'regular' && !r.endsOn)) : [];
   const leaving = caseload ? names(caseload.rows.filter((r) => r.endsOn)) : [];
-  const orphans = caseload && m.lastDay ? names(caseload.rows.filter(needsSwitch)).length : 0;
+  const { orphans, recurring: toCheck, undecided, requests, review } = staffToCheck({ member: m, availability, timeOff, recurring, caseload, today });
   const ahead = (timeOff ?? []).filter((t) => t.endsOn >= today && t.status !== 'declined').sort((a, b) => a.startsOn.localeCompare(b.startsOn));
-  const undecided = ahead.reduce((n, t) => n + t.bookedSessions, 0);
-  const review = m.services.filter((s) => s.needsReview).length;
-  const requests = availability?.requests.length ?? 0;
-  const toCheck = recurring ? standingToCheckCount(recurringWeek(recurring, today).current) : 0;
   const look = say(
     orphans > 0 && `${plural(orphans, 'client still needs', 'clients still need')} someone else${m.lastDay! >= today ? ' before they leave' : ''}.`,
     warningsText(warnings, today, timeZone, warningWords),

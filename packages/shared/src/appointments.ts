@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BULK_EDIT_MAX } from './limits.ts';
 import { usualLocationSchema } from './service-locations.ts';
 import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
@@ -293,7 +294,7 @@ export type AppointmentUpdate = z.input<typeof appointmentUpdateSchema>;
 // ─── Bulk edit: the same change applied to many sessions ───
 
 /** Most sessions one bulk edit can change (the largest page). */
-export const BULK_EDIT_MAX = 500;
+export { BULK_EDIT_MAX };
 export const TAG_MODES = ['add', 'remove', 'replace'] as const;
 
 /** Only the fields present are changed; everything else on each session stays as it is. */
@@ -374,8 +375,8 @@ export const editOptionsSchema = z.object({
 });
 export type EditOptions = z.infer<typeof editOptionsSchema>;
 export const serviceOptionsSchema = z.object({
-  /** `usualLocation`: where this client has the service (locations per service), when set. */
-  services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.optional() })),
+  /** `usualLocation`: where this client has the service; null = no fixed location, left out = no answer yet. */
+  services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.nullable().optional() })),
   /**
    * Ids (from `services`) of the services the client takes on their profile. Null when the client has
    * none recorded (or isn't in our records), so the picker doesn't narrow by client.

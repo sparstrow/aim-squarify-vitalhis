@@ -15,7 +15,7 @@ import { HttpError } from './errors.ts';
  */
 
 /** SQL: a client's service is paused on a day. The arguments are SQL expressions. */
-const pausedSql = (client: string, service: string, day: string) =>
+export const pausedSql = (client: string, service: string, day: string) =>
   `EXISTS (SELECT 1 FROM client_service_pauses p_ WHERE p_.client_id = ${client} AND p_.service_id = ${service} AND p_.deleted_at IS NULL
              AND p_.starts_on <= ${day} AND (p_.resumed_on IS NULL OR p_.resumed_on > ${day}))`;
 
@@ -99,7 +99,7 @@ export async function pauseService(
   serviceId: string,
   pauseId: string | null,
   { from, until }: { from: string; until: string | null },
-  opts: { cleanup?: boolean } = {},
+  opts: { cleanup?: boolean; stoppedIds?: readonly string[] } = {},
 ): Promise<void> {
   const today = clinicToday(timeZone);
   const userId = req.auth!.user.id;
@@ -111,9 +111,11 @@ export async function pauseService(
   if (pauses.some((p) => p.id !== pauseId && (p.resumedOn === null || p.resumedOn > from))) {
     throw new HttpError(409, 'pause_overlaps', 'This service has another pause at that time or later. Enter the first day back on the earlier pause first, or change the dates.');
   }
-  const draftsRemoved = opts.cleanup ? await removeDrafts(tx, req, timeZone, clientId, serviceId, addDays(from, -1), until) : null;
+  const removedIds = opts.cleanup ? await removeDrafts(tx, req, timeZone, clientId, serviceId, addDays(from, -1), until) : null;
+  const draftsRemoved = removedIds && removedIds.length;
+  const stopped = opts.stoppedIds ?? [];
   const same = !!cur && cur.resumedOn === null && cur.from === from && cur.until === until;
-  if (same && !draftsRemoved) return;
+  if (same && !draftsRemoved && !stopped.length) return;
   let closed: string | null = null;
   let id = pauseId;
   if (!same) {
@@ -132,6 +134,16 @@ export async function pauseService(
     await tx.query(`UPDATE client_services SET ended_on = NULL WHERE client_id = $1 AND service_id = $2 AND ended_on IS NOT NULL`, [clientId, serviceId]);
     // A new date makes the earlier reminder out of date.
     closed = await closeReminder(tx, clientId, serviceId, 'rescheduled', userId);
+  }
+  if (stopped.length || removedIds?.length) {
+    await tx.query(
+      `UPDATE client_service_pauses p SET stopped_draft_ids = p.stopped_draft_ids || $2::uuid[],
+              stopped_entry_ids = p.stopped_entry_ids || ARRAY(
+                SELECT e.id FROM clockify_time_entries e JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
+                 WHERE e.id = ANY($3::uuid[]) AND c.id = p.client_id AND e.id <> ALL(p.stopped_entry_ids))
+        WHERE p.id = $1`,
+      [id, removedIds ?? [], stopped],
+    );
   }
   await writeAudit(tx, {
     ...auditContext(req),
@@ -253,16 +265,17 @@ export async function previewServicePlans(
 }
 
 /** Remove the unpublished draft sessions of a service that fall in a window (days after `after`, before `before`). */
-async function removeDrafts(tx: DbClient, req: FastifyRequest, timeZone: string, clientId: string, serviceId: string, after: string | null, before: string | null): Promise<number> {
-  const { rowCount } = await tx.query(
+async function removeDrafts(tx: DbClient, req: FastifyRequest, timeZone: string, clientId: string, serviceId: string, after: string | null, before: string | null): Promise<string[]> {
+  const { rows } = await tx.query<{ id: string }>(
     `UPDATE draft_sessions d SET deleted_at = now(), updated_by = $6
        FROM schedule_weeks w
       WHERE w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published' AND d.clockify_entry_id IS NULL
         AND d.client_id = $1 AND d.service_id = $2 AND d.deleted_at IS NULL
-        AND d.on_date >= $5::date AND ($3::date IS NULL OR d.on_date > $3::date) AND ($4::date IS NULL OR d.on_date < $4::date)`,
+        AND d.on_date >= $5::date AND ($3::date IS NULL OR d.on_date > $3::date) AND ($4::date IS NULL OR d.on_date < $4::date)
+      RETURNING d.id`,
     [clientId, serviceId, after, before, clinicToday(timeZone), req.auth!.user.id],
   );
-  return rowCount ?? 0;
+  return rows.map((r) => r.id);
 }
 
 /** Stop the standing sessions of a service after `endedOn` and remove its unpublished draft sessions after it. */
@@ -278,7 +291,7 @@ async function cleanUp(tx: DbClient, req: FastifyRequest, timeZone: string, clie
       WHERE client_id = $1 AND service_id = $2 AND deleted_at IS NULL AND starts_on <= $3::date AND (ends_on IS NULL OR ends_on > $3::date) RETURNING id`,
     [clientId, serviceId, endedOn, userId],
   );
-  const draftsRemoved = await removeDrafts(tx, req, timeZone, clientId, serviceId, endedOn, null);
+  const draftsRemoved = (await removeDrafts(tx, req, timeZone, clientId, serviceId, endedOn, null)).length;
   return { standingRemoved: removed.rowCount ?? 0, standingEnded: ended.rowCount ?? 0, draftsRemoved };
 }
 
@@ -418,3 +431,9 @@ export async function serviceHoldAtDates(
   const info = rows[0] && { pauses: rows[0].pauses, endedOn: rows[0].ended_on };
   return dates.map((d) => serviceOffAt(info, d));
 }
+
+export const SERVICE_PAUSED_TEXT = 'This service is paused for the client then. Press Resume on the client’s profile first, or pick a day outside the pause.';
+
+/** Nothing is booked for a service on a day it's paused, or moved there: is it paused on this day? */
+export const isServicePaused = async (q: DbClient, workspaceId: string, projectId: string | null | undefined, serviceName: string | null | undefined, date: string) =>
+  (await serviceHoldAtDates(q, workspaceId, projectId, serviceName, [date]))[0]?.kind === 'service_held';

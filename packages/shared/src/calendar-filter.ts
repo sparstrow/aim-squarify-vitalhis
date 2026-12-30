@@ -2,13 +2,15 @@ import type { CalendarResponse, CalendarSession } from './calendar.ts';
 import { SESSION_TYPES, SESSION_TYPE_LABELS, SESSION_TYPE_NOT_SET } from './session-type.ts';
 import { WORK_SETTINGS, WORK_SETTING_LABELS } from './staff.ts';
 import { SESSION_STATUS_KINDS } from './name-rules.ts';
-import { flattenFilterConditions, type FilterTree } from './table-filter.ts';
+import { evaluateFilterTree, type EvalFieldDef, type EvalFieldMap } from './evaluate-filter.ts';
+import { flattenFilterConditions, isFilterGroup, type FilterCondition, type FilterTree } from './table-filter.ts';
 
 /**
  * The calendar's Filter: the same on the Schedule, Staff view, Client view, My calendar, the Schedule
- * tab of a profile and the usual week. It runs in the browser on the sessions already loaded, so no
- * filter (which can name a client) is sent, logged or stored. Ticked values of one field are "any of
- * these"; fields add up ("Clinic A" and "Cancelled").
+ * tab of a profile and the usual week. It runs in the browser on the sessions already loaded, so a
+ * filter (which can name a client) is only sent when someone saves it as a view. Ticked values of one
+ * field are "any of these"; fields add up ("Clinic A" and "Cancelled"). The Advanced filter also has
+ * Any, groups and "is not".
  */
 export const CALENDAR_FILTER_FIELDS = ['goal', 'location', 'type', 'status', 'setting', 'discipline', 'service', 'staff', 'client', 'room'] as const;
 export type CalendarFilterField = (typeof CALENDAR_FILTER_FIELDS)[number];
@@ -61,23 +63,35 @@ export function sessionFilterValue(s: CalendarSession, field: SessionFilterField
   }
 }
 
-const conditionsOf = (filter: CalendarFilter) => flattenFilterConditions(filter).filter((c) => c.values.length > 0);
+const SESSION_FIELDS = CALENDAR_FILTER_FIELDS.filter((f): f is SessionFilterField => f !== 'goal');
+const SESSION_FIELD_MAP = Object.fromEntries(
+  SESSION_FIELDS.map((f): [SessionFilterField, EvalFieldDef<CalendarSession>] => [f, { kind: 'text', getValue: (s) => sessionFilterValue(s, f) }]),
+) as EvalFieldMap<CalendarSession>;
 
-/** Whether a session passes every field that has something ticked. */
-export function matchesCalendarFilter(s: CalendarSession, filter: CalendarFilter): boolean {
-  return conditionsOf(filter).every((c) => c.field === 'goal' || c.values.includes(sessionFilterValue(s, c.field)));
+/**
+ * Whether a session passes the filter. `goalOf` (Client view) is its client's week; without it a rule
+ * about the weekly goal is left out.
+ */
+export function matchesCalendarFilter(s: CalendarSession, filter: CalendarFilter, goalOf?: (clientId: string | null) => GoalState | undefined): boolean {
+  if (!filter.items.length) return true;
+  return evaluateFilterTree<CalendarSession, string>(s, filter, goalOf ? { ...SESSION_FIELD_MAP, goal: { kind: 'text', getValue: (x) => goalOf(x.clientId) } } : SESSION_FIELD_MAP);
 }
 
 /**
  * Whether a row of the Staff or Client view stays. `shown` is how many of its sessions passed the
- * filter. A row picked by name stays with nothing on it (an empty week is an answer too); any other
- * filter leaves only the rows with a session that matches.
+ * filter. A row picked by name (or left out by it) is judged on its name, so it stays with nothing on
+ * it: an empty week is an answer too. A rule about sessions needs one that matches.
  */
 export function calendarRowMatches(filter: CalendarFilter, row: { kind: 'staff' | 'client'; id: string; shown: number; goal?: GoalState }): boolean {
-  return conditionsOf(filter).every((c) => {
-    if (c.field === row.kind) return c.values.includes(row.id);
-    if (c.field === 'goal') return !!row.goal && c.values.includes(row.goal);
-    return row.shown > 0;
+  const forRow = (c: FilterCondition<CalendarFilterField>): FilterCondition => {
+    const blank = c.values.length === 0 && c.op !== 'is_empty' && c.op !== 'is_not_empty';
+    return blank || c.field === row.kind || c.field === 'goal' ? c : { field: 'shown', op: 'is', values: ['true'] };
+  };
+  const tree: FilterTree = { match: filter.match, items: filter.items.map((i) => (isFilterGroup(i) ? { ...i, conditions: i.conditions.map(forRow) } : forRow(i))) };
+  return evaluateFilterTree<typeof row, string>(row, tree, {
+    [row.kind]: { kind: 'text', getValue: (r) => r.id },
+    goal: { kind: 'text', getValue: (r) => r.goal },
+    shown: { kind: 'boolean', getValue: (r) => r.shown > 0 },
   });
 }
 
@@ -125,12 +139,12 @@ export function calendarFilterOptions(
     if (s.clientId && s.clientName && !names.client!.has(s.clientId)) names.client!.set(s.clientId, s.clientName);
     if (s.status) statusOrder.set(s.status.label, SESSION_STATUS_KINDS.indexOf(s.status.kind));
   }
-  const ticked = new Map(conditionsOf(filter).map((c) => [c.field, c.values]));
+  const ticked = flattenFilterConditions(filter).filter((c) => c.op === 'is' || c.op === 'is_not');
 
   const optionsFor = (field: SessionFilterField): CalendarFilterOption[] => {
     const counts = new Map<string, number>();
     if (field === roster) for (const id of names[field]!.keys()) counts.set(id, 0);
-    for (const v of ticked.get(field) ?? []) counts.set(v, 0);
+    for (const c of ticked) if (c.field === field) for (const v of c.values) counts.set(v, 0);
     for (const s of sessions) {
       const v = sessionFilterValue(s, field);
       counts.set(v, (counts.get(v) ?? 0) + 1);
@@ -146,5 +160,5 @@ export function calendarFilterOptions(
     else list.sort(byLabel);
     return none === undefined ? list : [...list, { value: '', label: NOT_SET[field], count: none }];
   };
-  return Object.fromEntries(CALENDAR_FILTER_FIELDS.filter((f): f is SessionFilterField => f !== 'goal').map((f) => [f, optionsFor(f)])) as Record<SessionFilterField, CalendarFilterOption[]>;
+  return Object.fromEntries(SESSION_FIELDS.map((f) => [f, optionsFor(f)])) as Record<SessionFilterField, CalendarFilterOption[]>;
 }

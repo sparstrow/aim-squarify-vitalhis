@@ -24,7 +24,7 @@ export const CASELOAD_HELP = {
   },
   idle: {
     title: 'Listed, no recent sessions',
-    body: 'The therapist is on the client’s services, but had no sessions with them in the last 4 weeks and has none ahead. Switch them, or take the therapist off on the client’s Agreed schedule tab.',
+    body: 'The therapist is on the client’s services, but had no sessions with them in the last 4 weeks and has none ahead. Switch them, or take the therapist off on the client’s Goals and Services tab.',
   },
   onlyThem: {
     title: 'Only them',

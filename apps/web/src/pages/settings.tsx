@@ -29,6 +29,7 @@ import { SETTINGS_HELP } from '@/components/settings/help';
 import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
 import { InvoicingCards } from '@/components/settings/invoicing-cards';
+import { SupervisionCard } from '@/components/settings/supervision-card';
 import { GroupAccountsCard } from '@/components/settings/group-accounts-card';
 import { HolidaysCard } from '@/components/settings/holidays-card';
 import { IdleSignOutCard } from '@/components/settings/idle-sign-out-card';
@@ -229,6 +230,7 @@ export function SchedulingSettingsPage() {
         </CardContent>
       </Card>
       <GroupAccountsCard />
+      {settings.data && <SupervisionCard value={settings.data.supervisionHours} saving={save.isPending} onSave={(supervisionHours) => save.mutate({ supervisionHours })} />}
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>

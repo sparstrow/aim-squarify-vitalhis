@@ -20,11 +20,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
+import { FullDayButton } from '@/components/calendar/full-day';
 import type { ChipField } from '@/components/calendar/session-chip';
 import { HelpTarget } from '@/components/help/help-target';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
-import { CalendarToolbar } from '@/components/calendar/calendar-chrome';
-import { CalendarFilterButton, CalendarFilterChips, useCalendarFilter, useCalendarFilterFields } from '@/components/calendar/calendar-filter';
+import { CalendarHeader, CalendarToolbar } from '@/components/calendar/calendar-chrome';
+import { CalendarAdvancedFilter, CalendarFilterButton, CalendarFilterChips, useCalendarFilter, useCalendarFilterFields } from '@/components/calendar/calendar-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
@@ -35,11 +36,12 @@ import { api } from '@/lib/api';
 import { toneFor } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 /**
- * One therapist's or one client's recurring sessions on their profile: the therapist's own tab (a
- * calendar or a list) and the usual week on a client's Schedule tab. Both read the Weekly recurring sessions list, and a
+ * One therapist's or one client's recurring sessions on the Recurring sessions tab of their profile, as a
+ * calendar or a list (a client's list is the one on their agreed schedule). The calendars read the Weekly recurring sessions list, and a
  * click opens the same details, edit and remove as that page. schedule.plan only.
  *
  * `own`: a therapist's own (My calendar and the page itself), to look at only. `ClinicRecurring` and
@@ -85,10 +87,13 @@ function Totals({ rows }: { rows: readonly StandingListRow[] }) {
 function RecurringFrame({
   person,
   head,
+  tools,
   children,
 }: {
   person: RecurringPerson;
   head?: ReactNode;
+  /** Beside the totals, once there are sessions. */
+  tools?: (rows: StandingListRow[], disciplines: CalendarResponse['disciplines']) => ReactNode;
   children: (rows: StandingListRow[], openId: string | null, open: (id: string) => void, disciplines: CalendarResponse['disciplines']) => ReactNode;
 }) {
   const own = 'own' in person;
@@ -104,8 +109,9 @@ function RecurringFrame({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {query.data ? <Totals rows={rows} /> : <Skeleton className="h-4 w-48" />}
+        {query.data && current.length > 0 && tools?.(current, query.data.disciplines)}
         {head}
       </div>
       {query.isError ? (
@@ -187,7 +193,7 @@ export function RecurringList({ person, head }: { person: RecurringPerson; head?
                             </span>
                           ))}
                         </button>
-                        <OpenClientProfile clientId={s.clientId} name={s.clientName} tab="agreed" className="mt-2.5" />
+                        <OpenClientProfile clientId={s.clientId} name={s.clientName} tab="recurring" className="mt-2.5" />
                       </li>
                     ))}
                 </ul>
@@ -239,11 +245,22 @@ function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; di
   );
 }
 
-/** The Schedule tab's usual week: a column per weekday, no dates. */
-export function RecurringWeek({ person, head }: { person: RecurringPerson; head: ReactNode }) {
+/** One person's usual week: a column per weekday, no dates. */
+export function RecurringWeek({ person, head }: { person: RecurringPerson; head?: ReactNode }) {
   const fields: ChipField[] = ['time', 'clientId' in person ? 'staff' : 'client', 'service', 'room'];
   return (
-    <RecurringFrame person={person} head={head}>
+    <RecurringFrame
+      person={person}
+      head={head}
+      tools={(rows, disciplines) => (
+        <>
+          <ColourKey rows={rows} disciplines={disciplines} />
+          <div className="ml-auto flex">
+            <FullDayButton />
+          </div>
+        </>
+      )}
+    >
       {(rows, openId, open, disciplines) => {
         const sessions = rows.map(toCalendar);
         // Monday to Friday, and the weekend only when something is on it.
@@ -255,8 +272,7 @@ export function RecurringWeek({ person, head }: { person: RecurringPerson; head:
           day: new Date(2024, 0, d),
         }));
         return (
-          <div className="flex min-h-96 flex-1 flex-col gap-2">
-            <ColourKey rows={rows} disciplines={disciplines} />
+          <div className="flex min-h-90 flex-1 flex-col md:[contain:size]">
             <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
           </div>
         );
@@ -272,7 +288,7 @@ export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, col
   const people = new Map<string, MatrixRow & { minutes: number }>();
   for (const s of rows) {
     const [id, name] = by === 'staff' ? [s.staffId, s.staffName] : [s.clientId, s.clientName];
-    const row: MatrixRow & { minutes: number } = people.get(id) ?? { id, label: name, sessions: [], minutes: 0, action: by === 'staff' ? <OpenStaffProfile staffId={id} name={name} /> : <OpenClientProfile clientId={id} name={name} tab="agreed" /> };
+    const row: MatrixRow & { minutes: number } = people.get(id) ?? { id, label: name, sessions: [], minutes: 0, action: by === 'staff' ? <OpenStaffProfile staffId={id} name={name} /> : <OpenClientProfile clientId={id} name={name} tab="recurring" /> };
     row.sessions.push(toCalendar(s));
     row.minutes += s.minutes;
     people.set(id, row);
@@ -296,7 +312,8 @@ export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, col
 }
 
 /** The Calendar pages' "Recurring sessions": everyone's usual week, with a search. schedule.plan only. */
-export function ClinicRecurring({ by: start, head }: { by: RecurringBy; head: ReactNode }) {
+export function ClinicRecurring({ by: start, showing }: { by: RecurringBy; showing: ReactNode }) {
+  const phone = usePhone();
   const [by, setBy] = useState(start);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -316,24 +333,27 @@ export function ClinicRecurring({ by: start, head }: { by: RecurringBy; head: Re
   const openRow = rows.find((r) => r.id === openId) ?? null;
   const more = (query.data?.summary.count ?? 0) - all.length;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <CalendarHeader showing={showing}>
+        {query.data ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+            <Totals rows={rows} />
+            <ColourKey rows={rows} disciplines={query.data.disciplines} />
+          </div>
+        ) : (
+          <Skeleton className="h-4 w-48" />
+        )}
+      </CalendarHeader>
       <CalendarToolbar
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search recurring sessions"
         filter={<CalendarFilterButton filter={filter} fields={filterFields} shown={rows.length === 1 ? '1 recurring session' : `${rows.length} recurring sessions`} />}
-        showing={head}
+        tools={<CalendarAdvancedFilter filter={filter} fields={filterFields} noun="recurring sessions" count={(f) => cards.filter((c) => matchesCalendarFilter(c, f)).length} />}
+        showing={phone && showing}
         modes={<RecurringBySelect by={by} onChange={setBy} />}
       />
       <CalendarFilterChips filter={filter} fields={filterFields} />
-      {query.data ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-          <Totals rows={rows} />
-          <ColourKey rows={rows} disciplines={query.data.disciplines} />
-        </div>
-      ) : (
-        <Skeleton className="h-4 w-48" />
-      )}
       {more > 0 && <p className="text-xs text-muted-foreground">{more} more aren’t shown. Use Filter on Weekly recurring sessions to narrow the list.</p>}
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
@@ -358,10 +378,10 @@ export function ClinicRecurring({ by: start, head }: { by: RecurringBy; head: Re
             )
           }
         >
-          {narrowed ? 'Nothing matches the search or filters.' : 'Add them on Weekly recurring sessions, or on a client’s Agreed schedule.'}
+          {narrowed ? 'Nothing matches the search or filters.' : 'Add them on Weekly recurring sessions, or on the Recurring sessions tab of a client’s profile.'}
         </EmptyState>
       ) : (
-        <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
+        <div className="flex flex-1 gap-3 max-md:min-h-80 md:min-h-64 md:[contain:size]">
           <RecurringMatrix rows={rows} by={by} disciplines={query.data.disciplines} onOpen={setOpenId} selectedId={openRow?.id ?? null} colours={false} />
           {openRow && <StandingDetailsPane key={openRow.id} row={openRow} onClose={() => setOpenId(null)} onEdit={() => setEditing(openRow)} onRemove={() => setRemoving([openRow])} />}
         </div>

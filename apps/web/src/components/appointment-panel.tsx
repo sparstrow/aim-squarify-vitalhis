@@ -60,6 +60,7 @@ import { formatDuration, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
+import { useFillLocation } from '@/lib/usual-location';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
@@ -574,6 +575,15 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
   const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}|${form.date}`);
   const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
 
+  // Another client or service: the location is filled in again, until it's picked by hand. Back to the session's own: as it was.
+  const usual = services.data?.services.find((s) => s.id === form.serviceId)?.usualLocation;
+  const [fillPlace, setFillPlace] = useState(false);
+  const pickService = (clientId: string, serviceId: string | null) => {
+    const same = clientId === initial.clientId && serviceId === initial.serviceId;
+    setFillPlace(!same);
+    set({ clientId, serviceId, ...(same ? { location: initial.location, room: initial.room } : {}) });
+  };
+
   // A session of a recurring series asks which events the change reaches (a standing session's only with schedule.plan).
   const series = useSeries(a, 'appointments.edit');
   const scopeState = useScopeState(a.id);
@@ -609,6 +619,16 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
     if (start && end) onTimes?.({ start, end, staffId: form.staffId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start?.getTime(), end?.getTime(), form.staffId, onTimes]);
+  useFillLocation({
+    on: fillPlace && !!form.serviceId && !!services.data,
+    existing: true,
+    usual,
+    staffId: serviceStaffId,
+    start,
+    end,
+    location: form.location,
+    fill: (location) => set({ location, room: '' }),
+  });
   const times = pickerTimes([start], minutes);
   const pickerSlot = times && {
     ...times,
@@ -652,7 +672,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
         else save.mutate({ u: update });
       }}
     >
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
+      <div className="relative min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
         <SessionCard a={a} next={start && end && (form.date !== initial.date || form.startTime !== initial.startTime || form.durationMinutes !== initial.durationMinutes) ? { start, end } : null} therapist={form.staffId ? options.data?.therapists.find((s) => s.id === form.staffId)?.name : undefined} />
 
         {err && (
@@ -691,7 +711,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
               value={form.clientId}
               options={options.data!.clients}
               placeholder="Pick a client"
-              onChange={(clientId) => set({ clientId, serviceId: clientId === form.clientId ? form.serviceId : null })}
+              onChange={(clientId) => clientId !== form.clientId && pickService(clientId, null)}
             />
           )}
         </div>
@@ -708,7 +728,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
               narrow={servicesNarrow}
               placeholder="Pick a service"
               searchPlaceholder="Search services…"
-              onChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
+              onChange={(v) => pickService(form.clientId, v === NO_SERVICE ? null : v)}
             />
           )}
         </div>
@@ -857,7 +877,11 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
           end={end}
           projectId={form.clientId || null}
           service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null)}
-          onChange={set}
+          usual={usual}
+          onChange={(patch) => {
+            if (patch.location !== undefined) setFillPlace(false);
+            set(patch);
+          }}
           onBlocked={setRoomBlocked}
           suggestions={filterOptions}
         />

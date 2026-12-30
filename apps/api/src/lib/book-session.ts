@@ -1,4 +1,4 @@
-import type { ClosedDay } from '@vitalhis/shared';
+import { cancelledStatusNames, startsWithAny, type ClosedDay } from '@vitalhis/shared';
 import type { StatusUndo } from './status-billing.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
@@ -6,7 +6,10 @@ import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } f
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import type { AuditCtx } from './auto-sessions.ts';
 import { norm, roomOccupancy } from '../routes/locations.ts';
+import { loadNameRules } from './clinic-settings.ts';
+import { localSpan } from './clinic-time.ts';
 import { closedMessage } from './holidays.ts';
+import { isServicePaused, SERVICE_PAUSED_TEXT } from './service-hold.ts';
 import { saveCoverage } from './session-type.ts';
 
 /**
@@ -19,7 +22,7 @@ import { saveCoverage } from './session-type.ts';
 /** Matches no session: room checks for a session that doesn't exist yet. */
 const NO_SESSION = '00000000-0000-0000-0000-000000000000';
 
-export type BookSessionErrorCode = 'clinic_closed' | 'room_full' | 'unconfirmed' | 'plan_date_range' | 'locked' | 'clockify_failed';
+export type BookSessionErrorCode = 'clinic_closed' | 'service_paused' | 'room_full' | 'unconfirmed' | 'plan_date_range' | 'locked' | 'clockify_failed';
 
 export type BookSessionResult =
   | { status: 'created'; id: string; clockifyId: string; created: ApiEntry }
@@ -107,6 +110,11 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
   }
 
   if (closed) return { status: 'failed', code: 'clinic_closed', message: closedMessage(closed) };
+
+  // Nothing is booked during a pause; a cancelled session is only a record.
+  if (!startsWithAny(status, cancelledStatusNames(await loadNameRules(db))) && (await isServicePaused(db, workspaceId, project.id, task.name, localSpan(start, end, timeZone).date))) {
+    return { status: 'failed', code: 'service_paused', message: SERVICE_PAUSED_TEXT };
+  }
 
   // A known room must have space (an assistant, supervisor or dyad joins one already there).
   if (checkRoom && location && room) {

@@ -76,6 +76,8 @@ export const UNSOLVED_REASONS = [
   'grouping',
   /** The client has two therapists at once, and neither is an assistant or supervision. */
   'two_at_once',
+  /** It isn't where the client usually has the service: a person decides whether to move it or change the service's location. */
+  'other_location',
   /** It's as agreed in its recurring session: what is in its way has to move. */
   'recurring_first',
   /** The client is away, but said so too late to cancel it for them without asking. */
@@ -88,7 +90,14 @@ export const UNSOLVED_REASONS = [
   'past',
 ] as const;
 export type UnsolvedReason = (typeof UNSOLVED_REASONS)[number];
-export const unsolvedSchema = z.object({ sessionId: z.string().uuid().nullable(), ...about, place: draftPlaceSchema.nullable(), reason: z.enum(UNSOLVED_REASONS) });
+export const unsolvedSchema = z.object({
+  sessionId: z.string().uuid().nullable(),
+  ...about,
+  place: draftPlaceSchema.nullable(),
+  reason: z.enum(UNSOLVED_REASONS),
+  /** Their therapist is away: what the family could be asked instead, at the same time, and who is free for it. */
+  offers: z.array(z.object({ serviceName: z.string(), location: z.string().nullable(), staff: z.array(z.string()) })).optional(),
+});
 export type Unsolved = z.infer<typeof unsolvedSchema>;
 
 export const recommendOptionSchema = z.object({

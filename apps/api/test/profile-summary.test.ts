@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clientSummary,
   staffSummary,
+  staffToCheck,
   type AgreedSchedule,
   type Availability,
   type CaseloadRow,
@@ -35,7 +36,7 @@ describe('client summary', () => {
     id: `s${weekday}`, clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', staffId: 'alex', staffName: 'Alex Rivera', weekday, start: '09:00', minutes: 180, location: 'Main Clinic', room: null, startsOn: '2026-01-05', endsOn: null, checkedOn: '2026-12-28', warnings: [], ...x,
   });
   const agreed = {
-    goals: [{ id: 'g', clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
+    goals: [{ id: 'g', clientId: 'c', disciplineId: 'd-aba', serviceId: null, name: 'ABA', services: [{ id: 'aba', name: 'ABA Direct - Clinic' }], unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
     standing: [standing(3), standing(1)], timeOff: [], excludedStaffIds: [], serviceStaff: [], missing: { therapistServiceIds: [], locationStandingIds: [], roomStandingIds: [] }, staff: [{ id: 'omar', name: 'Omar Haddad' }],
   } as unknown as AgreedSchedule;
   const run = (x: Partial<ClientSummaryInput> = {}) => clientSummary({ client, agreed, warnings: { weeks: 4, sessions: [] }, notes: [], today: TODAY, timeZone: TZ, ...x });
@@ -44,7 +45,7 @@ describe('client summary', () => {
     expect(text(run())).toEqual({
       about: 'Ava Thompson (AT) is an active client since March 2025. They are 7 years old. They take ABA Direct - Clinic and OT - Clinic.',
       plan: 'ABA Direct - Clinic with Alex Rivera on Monday and Wednesday, 9 AM to 12 PM, at Main Clinic.',
-      week: '2 sessions, 6 h in all (1 cancelled). ABA Direct - Clinic has 6 of the 8 hours agreed, counting the cancelled one. The next one is today at 9 AM.',
+      week: '2 sessions, 6 h in all (1 cancelled). ABA has 6 of the 8 hours agreed, counting the cancelled one. The next one is today at 9 AM.',
       look: 'Nothing right now.',
     });
   });
@@ -96,13 +97,14 @@ describe('client summary', () => {
     expect(text(lines).ahead).toBe(
       'Away now, until Mon, Dec 28. Away Wed, Dec 30, 2 PM to the end of the day. Alex Rivera stops ABA Direct - Clinic with them after Thu, Dec 31. Marcus Bell starts ABA Direct - Clinic with them on Fri, Jan 1, 2027. Their last day is Fri, Feb 26, 2027.',
     );
+    expect(run().find((l) => l.key === 'plan')!.tab).toBe('recurring');
     expect(text(lines).about).toContain('They take OT - Clinic. ABA Direct - Clinic is paused until Mon, Jan 11, 2027.');
   });
 
   it('says what needs a look, and links it only when one tab has it', () => {
     const check = { ...agreed, standing: [standing(1, { warnings: [{ kind: 'client_excluded' }] }), standing(3, { warnings: [{ kind: 'no_hours' }] })] };
     const one = run({ agreed: check }).find((l) => l.key === 'look')!;
-    expect(one).toMatchObject({ text: '1 recurring session needs checking.', tab: 'agreed', look: true });
+    expect(one).toMatchObject({ text: '1 recurring session needs checking.', tab: 'recurring', look: true });
     const all = run({
       agreed: check,
       client: { ...client, missing: ['therapistLeft', 'gender', 'dyad'], therapistLeft: [{ serviceId: 'ot', serviceName: 'OT - Clinic', staffId: 'd', staffName: 'Dana Whitfield', lastDay: '2026-12-18' }] },
@@ -116,10 +118,13 @@ describe('client summary', () => {
   it('says which services have no therapist, and how many recurring sessions have no location or room', () => {
     const look = (missing: AgreedSchedule['missing'], x: Partial<ClientDetail> = {}) =>
       run({ agreed: { ...agreed, missing }, client: { ...client, missing: ['serviceTherapist', 'standingLocation', 'standingRoom'], ...x } }).find((l) => l.key === 'look')!;
-    expect(look({ therapistServiceIds: ['ot'], locationStandingIds: ['s1'], roomStandingIds: ['s1', 's3', 's4'] })).toMatchObject({
-      text: 'No therapist is picked for OT - Clinic. 1 recurring session has no location or room. 2 recurring sessions have no room.', tab: 'agreed', look: true,
+    expect(look({ therapistServiceIds: ['ot'], locationServiceIds: [], locationStandingIds: ['s1'], roomStandingIds: ['s1', 's3', 's4'] })).toMatchObject({
+      text: 'No therapist is picked for OT - Clinic. 1 recurring session has no location or room. 2 recurring sessions have no room.', tab: null, look: true,
     });
-    expect(look({ therapistServiceIds: ['aba', 'ot'], locationStandingIds: ['s1'], roomStandingIds: [] }, { missing: ['serviceTherapist', 'standingLocation', 'gender'] })).toMatchObject({
+    // One tab has it all: the line opens it.
+    expect(look({ therapistServiceIds: ['ot'], locationServiceIds: [], locationStandingIds: [], roomStandingIds: [] })).toMatchObject({ text: 'No therapist is picked for OT - Clinic.', tab: 'agreed' });
+    expect(look({ therapistServiceIds: [], locationServiceIds: [], locationStandingIds: ['s1'], roomStandingIds: [] })).toMatchObject({ text: '1 recurring session has no location.', tab: 'recurring' });
+    expect(look({ therapistServiceIds: ['aba', 'ot'], locationServiceIds: [], locationStandingIds: ['s1'], roomStandingIds: [] }, { missing: ['serviceTherapist', 'standingLocation', 'gender'] })).toMatchObject({
       text: 'No therapist is picked for ABA Direct - Clinic and OT - Clinic. 1 recurring session has no location. Not filled in yet: gender.', tab: null,
     });
   });
@@ -211,6 +216,20 @@ describe('staff summary', () => {
     expect(said.look).toBe('2 clients still need someone else before they leave. 3 sessions during their time off still need a decision. Not filled in yet: gender and weekly hours goal.');
     expect(said.mind).toBe('Never book with Hana Ito (HI). They prefer one location a day.');
     expect(lines.find((l) => l.key === 'look')!.look).toBe(true);
+  });
+
+  it('counts the same for the buttons beside the title', () => {
+    const input = {
+      member: { ...member, lastDay: '2027-01-29', services: [service('aba', 'ABA Direct - Clinic', { needsReview: true })] },
+      availability: { ...availability, requests: [{}] as Availability['requests'] },
+      timeOff: [off({ bookedSessions: 3 }), off({ id: 'd', status: 'declined', bookedSessions: 2 }), off({ id: 'o', startsOn: '2026-12-01', endsOn: '2026-12-02', bookedSessions: 1 })],
+      recurring: [{ id: 'r', weekday: 2, minutes: 90, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [{ kind: 'client_excluded' }] }] as unknown as StandingSession[],
+    };
+    const caseload = { rows: [row('c', 'Chloe Nguyen (CN)'), row('c', 'Chloe Nguyen (CN)', { serviceId: 'sup' }), row('k', 'Kai Bennett (KB)')] };
+    expect(staffToCheck({ ...input, caseload, today: TODAY })).toEqual({ orphans: 2, undecided: 3, recurring: 1, requests: 1, review: 1 });
+    expect(text(run({ ...input, caseload })).look).toBe('2 clients still need someone else before they leave. 1 recurring session needs checking. 3 sessions during their time off still need a decision. New working hours are waiting for approval. 1 service needs review.');
+    // What the reader can't see counts as nothing.
+    expect(staffToCheck({ member: input.member, availability: null, timeOff: null, recurring: null, caseload: null, today: TODAY })).toEqual({ orphans: 0, undecided: 0, recurring: 0, requests: 0, review: 1 });
   });
 
   it('keeps hours that differ by day to one sentence', () => {

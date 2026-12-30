@@ -83,6 +83,8 @@ export const AUDIT_ACTIONS = [
   'client.left',
   'client.service_held',
   'client.service_resumed',
+  'client.resume_previewed',
+  'client.resume_sessions_made',
   'client.service_ended',
   'client.service_plans_previewed',
   'client.resume_reminder',
@@ -145,6 +147,7 @@ export const AUDIT_ACTIONS = [
   'client.assistant_viewed',
   'client.service_locations_updated',
   'client.service_locations_viewed',
+  'client.service_locations_checked',
   'client.services_viewed',
   'staff.time_off_withdrawn',
   'staff.time_off_approved',
@@ -332,6 +335,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'client.left': 'Client set to stopped service after last day',
   'client.service_held': 'Client service paused',
   'client.service_resumed': 'Client service resumed',
+  'client.resume_previewed': 'Checked which sessions are missing after a pause',
+  'client.resume_sessions_made': 'Sessions made after a pause',
   'client.service_ended': 'Client service ended',
   'client.service_plans_previewed': 'Checked what is still planned for a service being paused or ended',
   'client.resume_reminder': 'Reminder raised: paused service due back',
@@ -428,6 +433,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'client.assistant_viewed': 'Viewed therapist assistant options',
   'client.service_locations_updated': 'Changed where a client has each service',
   'client.service_locations_viewed': 'Viewed where a client has each service',
+  'client.service_locations_checked': 'Checked which sessions a service’s new location affects',
   'client.services_viewed': 'Viewed which services a client takes (to pick one for a session)',
   'proposal.viewed': 'Viewed a schedule proposal',
   'proposal.created': 'Started a schedule proposal',
@@ -529,11 +535,25 @@ export type AuditListQuery = z.infer<typeof auditListQuerySchema>;
 /** Every column of the audit log filters and sorts. `when` is a clinic date, `record` is "type:id". */
 export const AUDIT_COLUMNS = ['when', 'user', 'event', 'result', 'record', 'ipAddress'] as const;
 export type AuditColumn = (typeof AUDIT_COLUMNS)[number];
-export type AuditFilterTree = FilterTree<AuditColumn>;
+export type AuditFilterTree = FilterTree<AuditFilterField>;
+
+/** What sort of thing an event is, for the tabs above the audit log. */
+export const AUDIT_KINDS = ['changes', 'views', 'access'] as const;
+export type AuditKind = (typeof AUDIT_KINDS)[number];
+export const AUDIT_KIND_LABELS: Record<AuditKind, string> = { changes: 'Changes', views: 'Views', access: 'Sign-ins & access' };
+
+const ACCESS_ACTION = /^(auth|access|user|invite|api_key|role)\./;
+/** Reading only: lists, previews, checks, searches, downloads and questions to the AI. */
+const VIEW_ACTION = /^ai_chat\.|(viewed|listed|previewed|checked|searched|exported)$/;
+export const auditKind = (action: AuditAction): AuditKind => (ACCESS_ACTION.test(action) ? 'access' : VIEW_ACTION.test(action) ? 'views' : 'changes');
+
+/** What the audit log filters on: every column, and the kind of event. */
+export const AUDIT_FILTER_FIELDS = [...AUDIT_COLUMNS, 'kind'] as const;
+export type AuditFilterField = (typeof AUDIT_FILTER_FIELDS)[number];
 
 /** Which events, in what order. A POST body, so emails in a filter never sit in a URL. */
 export const auditSearchSchema = z.object({
-  filter: filterTreeSchema(AUDIT_COLUMNS).optional(),
+  filter: filterTreeSchema(AUDIT_FILTER_FIELDS).optional(),
   /** Newest first when not given. */
   sort: z.object({ key: z.enum(AUDIT_COLUMNS), dir: z.enum(['asc', 'desc']) }).optional(),
 });

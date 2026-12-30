@@ -39,15 +39,24 @@ export function NotFound() {
   useTabTitle('Page not found');
   return (
     <div className="p-6">
-      <EmptyState icon={<SearchX />} title="Page not found" action={<Button asChild variant="outline" size="sm"><Link to="/">Go home</Link></Button>}>
+      <EmptyState icon={<SearchX />} title="Page not found" action={<Button asChild variant="outline" size="sm"><Link to="/">Go to the start</Link></Button>}>
         The link may be old, or the page may have moved.
       </EmptyState>
     </div>
   );
 }
 
-export function PageHeader({ title, tabTitle, description, actions, help }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry }) {
+export function PageHeader({ title, tabTitle, description, actions, help, back }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode }) {
   useTabTitle(tabTitle ?? title);
+  if (back)
+    return (
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
+        {back}
+        <h1 className="min-w-0 text-lg leading-tight font-semibold tracking-tight">{help ? <HelpTarget help={help}>{title}</HelpTarget> : title}</h1>
+        {description && <p className="min-w-0 text-xs text-muted-foreground">{description}</p>}
+        {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="space-y-1">

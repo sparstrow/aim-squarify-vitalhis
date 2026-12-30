@@ -103,6 +103,58 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 
+describe('the same therapy somewhere else that day', () => {
+  // A Tuesday with nothing else on it.
+  const D = '2027-05-04';
+  const svc: Record<string, string> = {};
+  const abaWays = async () => {
+    const res = await look(h.scheduler!, id.Pat!, D);
+    expect(res.statusCode).toBe(200);
+    return (res.json() as CoverResult).sessions[0]!;
+  };
+
+  beforeAll(async () => {
+    const d = (await t.db.query<{ id: string }>(`SELECT id FROM disciplines WHERE name = 'ABA' AND deleted_at IS NULL`)).rows[0]!.id;
+    for (const name of ['Therapy ABA - Clinic', 'Therapy ABA - In home', 'Therapy ABA - Online', 'Assessment - ABA', 'ABA Supervision'])
+      svc[name] = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, $2, 'client', $3) RETURNING id`, [WS, name, d])).rows[0]!.id;
+    client.home = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p-home', 'Client home') RETURNING id`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id) VALUES ($1, $2)`, [client.home, svc['Therapy ABA - In home']]);
+    await staff('Pat', [svc['Therapy ABA - In home']!]);
+    await staff('Quinn', Object.values(svc));
+    // Quinn goes to no homes.
+    await t.db.query(`DELETE FROM staff_services WHERE staff_id = $1 AND service_id = $2`, [id.Quinn, svc['Therapy ABA - In home']]);
+    await t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, tags, raw, source_hash)
+       VALUES ($1, 'home-1', 'p-home', 'u-Pat', 'Therapy ABA - In home', $2, $3, '{}', '{}', 'h')`,
+      [WS, `${D} 09:00 America/Toronto`, `${D} 10:00 America/Toronto`],
+    );
+  });
+
+  it('suggests the clinic for a session at home, with who is free, and never supervision, assessments or a place they don’t go', async () => {
+    const s = await abaWays();
+    expect(names(s, 'fits')).toEqual([]);
+    expect(s.otherWays.map((w) => [w.serviceName, w.setting, w.taken, w.location, w.candidates.map((c) => c.name)])).toEqual([['Therapy ABA - Clinic', 'clinic', false, null, ['Quinn']]]);
+    // Without See dollar values, no price.
+    expect(s.otherWays[0]!.price).toBeNull();
+  });
+
+  it('puts the services they take first, online too, and leaves out one on pause or with nobody free', async () => {
+    await t.db.query(`INSERT INTO client_services (client_id, service_id) VALUES ($1, $2)`, [client.home, svc['Therapy ABA - Online']]);
+    expect((await abaWays()).otherWays.map((w) => [w.serviceName, w.taken])).toEqual([['Therapy ABA - Online', true], ['Therapy ABA - Clinic', false]]);
+    await t.db.query(`INSERT INTO client_service_pauses (client_id, service_id, starts_on) VALUES ($1, $2, '2027-01-01')`, [client.home, svc['Therapy ABA - Online']]);
+    expect((await abaWays()).otherWays.map((w) => w.serviceName)).toEqual(['Therapy ABA - Clinic']);
+    // Back by then, or ended before.
+    await t.db.query(`UPDATE client_service_pauses SET resumed_on = $2 WHERE client_id = $1`, [client.home, D]);
+    expect((await abaWays()).otherWays).toHaveLength(2);
+    await t.db.query(`UPDATE client_services SET ended_on = '2027-05-03' WHERE client_id = $1 AND service_id = $2`, [client.home, svc['Therapy ABA - Online']]);
+    expect((await abaWays()).otherWays.map((w) => w.serviceName)).toEqual(['Therapy ABA - Clinic']);
+    await t.db.query(`INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on) VALUES ($1, 'sick', $2, $2)`, [id.Quinn, D]);
+    expect((await abaWays()).otherWays).toEqual([]);
+  });
+
+  afterAll(() => t.db.query(`UPDATE staff SET active = false WHERE id = ANY($1::uuid[])`, [[id.Pat, id.Quinn]]));
+});
+
 describe('sick-day cover', () => {
   it('needs Plan schedules', async () => {
     expect((await look(CSRF, id.Sam!)).statusCode).toBe(401);
@@ -129,6 +181,19 @@ describe('sick-day cover', () => {
     ]);
     expect(r.cancelled).toBe(1);
     expect(r.standingNotBooked).toBe(1);
+    // Booked and then deleted: nobody expects it that week.
+    await t.db.query(`INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash, deleted_in_source_at)
+      VALUES ($1, 'gone-entry', 'p-gone', 'u-Sam', 'ABA Direct - Clinic', $2, $3, '{}', 'h', now())`, [WS, at('11:00'), at('12:00')]);
+    await t.db.query(`INSERT INTO draft_sessions (client_id, service_id, staff_id, on_date, start_time, minutes, standing_session_id, clockify_entry_id)
+      SELECT client_id, service_id, staff_id, $2, start_time, minutes, id, 'gone-entry' FROM standing_sessions WHERE client_id = $1`, [client.gone, TUE]);
+    expect((await get('Sam')).standingNotBooked).toBe(0);
+    await t.db.query(`DELETE FROM draft_sessions WHERE clockify_entry_id = 'gone-entry'`);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE clockify_id = 'gone-entry'`);
+    // Nor a client who stopped: the recurring session is only a record.
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [client.gone]);
+    expect((await get('Sam')).standingNotBooked).toBe(0);
+    await t.db.query(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [client.gone]);
+    expect((await get('Sam')).standingNotBooked).toBe(1);
     expect(session(r, 'Client two').clientAway).toBe(true);
     expect(session(r, 'Client one').clientAway).toBe(false);
   });

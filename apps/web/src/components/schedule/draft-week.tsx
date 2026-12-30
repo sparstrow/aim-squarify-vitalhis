@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Repeat, Send, Sparkles, Trash2, Undo2, Users } from 'lucide-react';
@@ -41,6 +41,7 @@ import {
   dyadRefusedText, keepTherapistText, groupingText,
   isWarningNote,
   travelGapText,
+  usualLocationText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
@@ -54,6 +55,7 @@ import { Switch } from '@/components/ui/switch';
 import { Combobox, durationTo, endTimeOf, hhmmOf, SessionCard, type CalendarTimes } from '@/components/appointment-panel';
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
+import { useFillLocation, usualOf } from '@/lib/usual-location';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
 import { DurationField } from '@/components/duration-field';
@@ -133,6 +135,8 @@ export function draftWarningText(w: DraftWarning): string {
       return wrongSettingText(w.setting);
     case 'service_not_offered':
       return notOfferedText(w);
+    case 'other_location':
+      return usualLocationText(w.location);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
     case 'gender_rule':
@@ -327,7 +331,7 @@ export function DraftBar({
         next.linked && `${next.linked} already in Clockify`,
         next.clientAway && `${next.clientAway} during a client’s time off`,
         next.holiday && `${next.holiday} on a day the clinic is closed`,
-        next.away && `${next.away} left out: client away or service paused`,
+        next.away && `${next.away} left out: client away or stopped, or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
       ].filter(Boolean);
       toast.success([next.added ? `${count(next.added, 'recurring session', 'recurring sessions')} added` : 'No recurring sessions to add', ...leftOut].join(' · '));
@@ -635,7 +639,7 @@ function NewDraftDialog({ weekStart, person, onClose }: { weekStart: string; /**
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
       const off = next.clientAway ? ` · ${next.clientAway} during a client’s time off` : '';
       const holiday = next.holiday ? ` · ${next.holiday} on a day the clinic is closed` : '';
-      const away = next.away ? ` · ${next.away} left out: client away or service paused` : '';
+      const away = next.away ? ` · ${next.away} left out: client away or stopped, or service paused` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
       const oneOff = next.oneOff ? ` · ${count(next.oneOff, 'left out: only for that day', 'left out: only for that day')}` : '';
       const back = next.givenBack ? ` · ${count(next.givenBack, 'cover given back to its therapist', 'covers given back to their therapists')}` : '';
@@ -834,6 +838,8 @@ export function DraftSessionForm({
   const [minutes, setMinutes] = useState<number | null>(droppedAt?.minutes ?? source?.minutes ?? 60);
   const [location, setLocation] = useState(source?.location ?? '');
   const [room, setRoom] = useState(source?.room ?? '');
+  /** Filled in for a new one, and again for another service, until it's picked by hand. */
+  const [fillPlace, setFillPlace] = useState(!source);
   const [scope, setScope] = useState<DraftScope>('week');
   const ignoreBlocked = useCallback(() => {}, []);
   useEffect(() => {
@@ -886,6 +892,20 @@ export function DraftSessionForm({
     if (begin && end) onTimes?.({ start: begin, end, staffId: staffId && staffId !== source?.staffId ? staffId : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [begin?.getTime(), end?.getTime(), staffId, onTimes]);
+  const usual = usualOf(data, serviceId);
+  useFillLocation({
+    on: fillPlace && !!serviceId && !!data,
+    existing: !!s,
+    usual,
+    staffId: staffId || null,
+    start: begin,
+    end,
+    location,
+    fill: (next) => {
+      setLocation(next);
+      setRoom('');
+    },
+  });
   const newTime = !!source && (date !== source.date || start !== source.start || minutes !== source.minutes);
   // A copy still on top of its original: it would be the same session twice.
   const notMoved = copy && !!source && date === source.date && start === source.start && staffId === source.staffId;
@@ -937,7 +957,7 @@ export function DraftSessionForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
+      <div className={cn('relative min-h-0 flex-1 space-y-5 overflow-y-auto p-4', source && 'pt-0')}>
         {source && (
           <SessionCard
             // A copy leaves the original where it is: only its own time.
@@ -997,6 +1017,7 @@ export function DraftSessionForm({
               onChange={(id) => {
                 setClientId(id);
                 setServiceId('');
+                setFillPlace(true);
               }}
             />
           </div>
@@ -1022,7 +1043,13 @@ export function DraftSessionForm({
                 searchPlaceholder="Search services…"
                 onChange={(id) => {
                   setServiceId(id);
-                  const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
+                  const own = source?.serviceId === id;
+                  setFillPlace(!own);
+                  if (own) {
+                    setLocation(source.location ?? '');
+                    setRoom(source.room ?? '');
+                  }
+                  const agreed = data.goals.find((g) => g.services.some((x) => x.id === id) && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
                   if (!s && agreed) setMinutes(agreed);
                 }}
               />
@@ -1157,8 +1184,12 @@ export function DraftSessionForm({
               end={end}
               projectId={data.projectId}
               service={services.find((x) => x.id === serviceId)?.name ?? null}
+              usual={usual}
               onChange={(patch) => {
-                if (patch.location !== undefined) setLocation(patch.location);
+                if (patch.location !== undefined) {
+                  setLocation(patch.location);
+                  setFillPlace(false);
+                }
                 if (patch.room !== undefined) setRoom(patch.room);
               }}
               onBlocked={ignoreBlocked}

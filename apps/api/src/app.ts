@@ -19,6 +19,7 @@ import { clockifyConfigured, type Jobs } from './jobs/index.ts';
 import { appointmentEditRoutes } from './routes/appointment-edit.ts';
 import { sessionWarningRoutes } from './routes/session-warnings.ts';
 import { clientRoutes } from './routes/clients.ts';
+import { serviceResumeRoutes } from './routes/service-resume.ts';
 import { staffRoutes } from './routes/staff.ts';
 import { staffProfileRoutes } from './routes/staff-profile.ts';
 import { locationRoutes } from './routes/locations.ts';
@@ -174,6 +175,7 @@ export async function buildApp({
   await app.register(sessionWarningRoutes, { config, db });
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(clientRoutes, { config, db });
+  await app.register(serviceResumeRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(staffRoutes, { config, db });
   await app.register(staffProfileRoutes, { config, db });
   await app.register(caseloadRoutes, { config, db });

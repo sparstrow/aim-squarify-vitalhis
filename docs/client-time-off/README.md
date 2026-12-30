@@ -5,14 +5,14 @@ Plan: [scheduling-plan.md](../scheduling-plan.md) (the first step after the sche
 ## Overview
 Days, or part of one day, a client is away ("we're away the week of Mar 15", "no session Tuesday after 3"). The scheduling team records it once; families don't sign in.
 
-- **Where it's entered:** the client's **Agreed schedule** (the profile's **Availability** tab, beside Client availability, or the side sheet from the Client view), in a **Time off** section under the recurring sessions. Add, change or remove; upcoming and current entries only (past ones aren't listed).
+- **Where it's entered:** the **Time off** section on the profile's **Availability** tab, beside Client availability, or in the Agreed schedule side sheet from the Client view. Add, change or remove; upcoming and current entries only (past ones aren't listed).
 - **Fields:** first and last day; **Part of the day** (typed from / to, quarter hours, or **Until end of day**), only for a single day; a **reason** (*Vacation*, *Sick*, *School / activity*, *Other*); an optional short **note** for the team, never clinical details.
 - **What it does:**
   - **Recurring sessions still go on the schedule, as cancelled by the client:** in a draft they show struck through with a note (nothing to do), and publishing (by hand, or *Make sessions ahead*) saves them in Clockify with the **Status with enough notice** from the cancellation rules, not billed. The therapist and the room count as free. So the team sees what was missed instead of a gap.
     - **Short notice:** when the time off was entered, or last changed, less than the notice hours before the session, it goes on as a normal session with the warning. It may be a late cancellation, which costs the family money, so the app never decides that.
     - **Both away:** the client's cancellation counts; nobody has to cover it.
     - Setting **Keep sessions while a client is away** (`markClientAwaySessions`, on). Off, or when Clockify has no such status: left out, or a normal session with the warning.
-    - Sessions copied from last week without a recurring session are left out: "1 left out: client away or service paused". One added by hand is a normal session with the warning (a make-up).
+    - Sessions copied from last week without a recurring session are left out: "1 left out: client away or stopped, or service paused". One added by hand is a normal session with the warning (a make-up).
   - **Sessions already booked:** saving, changing or removing time off first lists them. Ones with enough notice are ticked to cancel for the client; late ones are listed apart with what they cost under the cancellation policy, and aren't ticked. Shorter or removed time off lists the ones to put back to normal. The list is checked again when saving.
   - **Checks** warn, never refuse (a make-up can still be booked): "Client away then (Vacation)" on draft sessions (red outline, to-check count), on recurring sessions (next date), in the booking list per session, and in the session edit form.
   - **Client view and the profile's Schedule tab** (day, week, month and agenda): the away days show **Away** in the client's cells or day headers (whole days hatched; part days "Away 1:00 PM – end of day"). A client with time off that week stays listed with "Only clients with sessions" on.

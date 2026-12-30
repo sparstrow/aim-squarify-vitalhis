@@ -68,7 +68,7 @@ describe('schedule proposals: recommend and adjust', () => {
     expect(res.statusCode).toBe(201);
     proposal = (res.json() as ClientProposalResponse).proposal!;
     expect(proposal).toMatchObject({ status: 'drafting', version: { number: 1, status: 'drafting', weekOf: WEEK }, sessions: [], hasAvailability: false });
-    expect(proposal.goals.map((g) => [g.serviceName, g.planned, g.met])).toEqual([
+    expect(proposal.goals.map((g) => [g.name, g.planned, g.met])).toEqual([
       ['OT - Clinic', 0, false],
       ['PT - Clinic', 0, false],
       ['Speech - Clinic', 0, false],
@@ -104,7 +104,7 @@ describe('schedule proposals: recommend and adjust', () => {
     expect(proposal.sessions.every((s) => !s.problems.length && !s.outsideAvailability && !s.clash.client && !s.clash.staff)).toBe(true);
     // Bob also fits the Monday and Wednesday slots.
     expect(proposal.sessions[0]!.otherFits).toBe(1);
-    expect(proposal.goals.map((g) => [g.serviceName, g.planned, g.met, g.note])).toEqual([
+    expect(proposal.goals.map((g) => [g.name, g.planned, g.met, g.note])).toEqual([
       ['OT - Clinic', 6, true, null],
       ['PT - Clinic', 0, false, 'No therapist who offers this service is free in the times they can come.'],
       ['Speech - Clinic', 1, true, null],
@@ -138,7 +138,7 @@ describe('schedule proposals: recommend and adjust', () => {
     let p = (res.json() as ClientProposalResponse).proposal!;
     const added = p.sessions.find((s) => s.weekday === 1 && s.start === '16:00')!;
     expect(added).toMatchObject({ staffId: null, setting: 'clinic', clash: { client: true, staff: false } });
-    expect(p.goals.find((g) => g.serviceName === 'Speech - Clinic')!.planned).toBe(2);
+    expect(p.goals.find((g) => g.name === 'Speech - Clinic')!.planned).toBe(2);
     expect(await lastAudit('proposal.session_changed')).toEqual({ change: 'added', sessionId: added.id });
     res = await req('DELETE', `/api/proposals/${proposal.id}/sessions/${added.id}`, h.scheduler!);
     p = (res.json() as ClientProposalResponse).proposal!;
@@ -161,7 +161,7 @@ describe('schedule proposals: recommend and adjust', () => {
       [1, 'Bob'],
       [3, 'Bob'],
     ]);
-    expect(p.goals.find((g) => g.serviceName === 'OT - Clinic')).toMatchObject({ planned: 4, met: false, note: 'Placed 2 of 3: no therapist is free for the rest in the times they can come.' });
+    expect(p.goals.find((g) => g.name === 'OT - Clinic')).toMatchObject({ planned: 4, met: false, note: 'Placed 2 of 3: no therapist is free for the rest in the times they can come.' });
     await t.db.query(`UPDATE staff SET last_day = NULL WHERE id = $1`, [id.Ann]);
   });
 });

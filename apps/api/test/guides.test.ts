@@ -7,7 +7,7 @@ const seen = (role: Role) => GUIDES.filter((g) => canUseGuide(g, DEFAULT_GRANTS[
 
 describe('Knowledge center guides', () => {
   it('gives a therapist only the guides for what they can use', () => {
-    expect(seen('staff').sort()).toEqual(['ask-vitalhis', 'filter-calendar', 'my-calendar', 'my-notifications', 'phone', 'send-new-hours', 'table-sort-filter', 'team-chat', 'time-off-requests', 'top-bar', 'totals-and-hidden-amounts']);
+    expect(seen('staff').sort()).toEqual(['ask-vitalhis', 'calendar-hours', 'filter-calendar', 'menu', 'my-calendar', 'my-notifications', 'phone', 'send-new-hours', 'table-sort-filter', 'team-chat', 'time-off-requests', 'top-bar', 'totals-and-hidden-amounts']);
   });
 
   it('gives the other roles the guides their access covers', () => {

@@ -60,7 +60,7 @@ export function CaseloadTab({ member, service, onService }: { member: StaffMembe
   if (!all.length) {
     return (
       <EmptyState icon={<Users />} title="No clients yet">
-        {member.name} has no recurring sessions, no client sessions in the last {CASELOAD_WEEKS} weeks, and isn’t on any client’s services. To add them to one, open the client’s Agreed schedule tab and click the pencil on a service.
+        {member.name} has no recurring sessions, no client sessions in the last {CASELOAD_WEEKS} weeks, and isn’t on any client’s services. To add them to one, open the client’s Goals and Services tab and click the pencil on a service.
       </EmptyState>
     );
   }

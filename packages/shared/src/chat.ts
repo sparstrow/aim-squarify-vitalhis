@@ -205,6 +205,8 @@ export type ChatLiveEvent =
   | { type: 'read'; chatId: string; userId: string; seq: number }
   | { type: 'typing'; chatId: string; userId: string }
   | { type: 'chat'; chatId: string };
+/** The name of the event sent to a tab whose live connection closes because the person has too many open. */
+export const CHAT_PAUSED_EVENT = 'paused';
 
 /** Phone alerts. `publicKey` is null when the server isn't set up to send them. */
 export const pushStatusSchema = z.object({ publicKey: z.string().nullable() });

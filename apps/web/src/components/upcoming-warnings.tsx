@@ -46,8 +46,8 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
   const ahead = q.data ? (q.data.weeks === 1 ? 'the next week' : `the next ${q.data.weeks} weeks`) : '';
 
   return (
-    <Card className={cn('gap-3', sessions.length > 0 && 'border-warning/40')}>
-      <CardHeader>
+    <Card className={cn('gap-2 overflow-hidden py-3', sessions.length > 0 && 'border-warning/40')}>
+      <CardHeader className="gap-1 px-4">
         <CardTitle className="flex items-center gap-2 text-sm">
           <AlertTriangle className={cn('size-4', sessions.length ? 'text-warning' : 'text-muted-foreground')} aria-hidden="true" />
           <HelpTarget help={APPOINTMENTS_HELP.upcomingWarnings}>Upcoming appointment warnings</HelpTarget>
@@ -58,12 +58,12 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
           )}
         </CardTitle>
         {sessions.length > 0 && (
-          <CardDescription>
+          <CardDescription className="text-xs">
             {sessions.length} of {q.data!.checked} {q.data!.checked === 1 ? 'appointment' : 'appointments'} in {ahead} {sessions.length === 1 ? 'needs' : 'need'} a look.
           </CardDescription>
         )}
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4">
         {q.isPending ? (
           <div className="space-y-2" role="status" aria-label="Checking upcoming appointments">
             <Skeleton className="h-14 w-full" />
@@ -78,17 +78,17 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
           </p>
         ) : (
           <>
-            <ul className="space-y-2">
+            <ul className="-mx-4 -mb-3 divide-y border-t">
               {shown.map((s) => {
                 const start = new Date(s.startAt);
                 const when = `${dayFmt.format(start)}, ${timeFmt.format(start)} – ${timeFmt.format(new Date(s.endAt))}`;
                 return (
-                  <li key={s.id} className={cn('flex items-start gap-2 rounded-md border bg-muted/30 transition-colors duration-(--dur-fast)', s.id === openId && 'border-primary bg-primary/5')}>
+                  <li key={s.id} className={cn('flex items-start gap-0.5 transition-colors duration-(--dur-fast)', s.id === openId && 'border-primary bg-primary/5')}>
                     <button
                       type="button"
                       onClick={() => onOpen(s.id)}
                       aria-current={s.id === openId || undefined}
-                      className="min-w-0 flex-1 rounded-md px-3 py-2 text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="min-w-0 flex-1 py-2 pr-1 pl-4 text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                     >
                       <span className="block text-sm font-medium tabular-nums">{when}</span>
                       <span className="block text-xs text-muted-foreground">
@@ -119,7 +119,7 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
               })}
             </ul>
             {sessions.length > FIRST_SHOWN && (
-              <Button variant="link" size="sm" className="mt-2 h-auto p-0" onClick={() => setAll(!all)}>
+              <Button variant="link" size="sm" className="mt-5 h-auto p-0" onClick={() => setAll(!all)}>
                 {all ? 'Show fewer' : `Show all ${sessions.length}`}
               </Button>
             )}

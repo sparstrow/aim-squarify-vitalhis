@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleCheck, CircleSlash, ReceiptText, Repeat, Undo2, UserPlus, X } from 'lucide-react';
@@ -9,10 +9,10 @@ import {
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
+  isOtherLocation,
+  locationToFill,
   isHolidayStatus,
   notOfferedText,
-  isOtherLocation,
-  usualLocationText,
   serviceKey,
   sessionSetting,
   type AppointmentCreate,
@@ -201,7 +201,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   /** Sessions of the series the user took out (e.g. a holiday), by start time. */
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
-  /** Location picked by hand; until then it follows the therapist's hours. */
+  /** Location picked by hand; until then, and again for another client or service, it's filled in. */
   const [placeTouched, setPlaceTouched] = useState(!!defaults.location);
   /** Therapist assistant pairing: ticked by default when the service needs one. */
   const [bookAssistant, setBookAssistant] = useState(true);
@@ -272,6 +272,12 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
     const match = services.data.services.find((x) => x.name === defaults.serviceName);
     if (match) setForm((f) => (f.serviceId ? f : { ...f, serviceId: match.id }));
   }, [defaults.serviceName, form.serviceId, services.data]);
+  // The only service they take is picked by itself.
+  useEffect(() => {
+    if (defaults.serviceName || form.serviceId || !services.data?.clientTakes) return;
+    const takes = services.data.services.filter((x) => services.data.clientTakes!.includes(x.id) && !isAssistantService(x.name, rules));
+    if (takes.length === 1) setForm((f) => (f.serviceId ? f : { ...f, serviceId: takes[0]!.id }));
+  }, [defaults.serviceName, form.serviceId, services.data, rules]);
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
   // Repeating: the first weeks are booked now (as far as the weekly job looks); the job makes the rest.
@@ -370,10 +376,13 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const asHoliday = holidayStatus && (form.repeat || isHolidayStatus(form.status, rules)) ? holidayStatus : null;
   const onHoliday = [...checks.entries()].filter(([, c]) => !!c.closed).map(([k]) => k);
   const closedStarts = new Set(asHoliday ? [] : onHoliday);
-  const sessions = checkedSessions.filter((s) => !closedStarts.has(s.start));
+  // The service is paused then: the server refuses it, so it's left out too.
+  const pausedStarts = new Set([...checks.entries()].filter(([k, c]) => c.serviceHold?.kind === 'service_held' && !(asHoliday && onHoliday.includes(k))).map(([k]) => k));
+  const sessions = checkedSessions.filter((s) => !closedStarts.has(s.start) && !pausedStarts.has(s.start));
   // The server never bills these.
   const neverBilled = !!asHoliday && sessions.length > 0 && sessions.every((s) => onHoliday.includes(s.start));
   const singleClosed = !form.repeat && !asHoliday && first ? (checks.get(key(first))?.closed ?? null) : null;
+  const singlePaused = !form.repeat && !!first && pausedStarts.has(key(first));
 
   const assistantCheck = useQuery({
     queryKey: ['staff-availability', 'check-many', assistantStaffId, location, form.clientId, setting, sessions],
@@ -391,7 +400,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.notOffered || c.outsideAvailability || c.onHold || c.travel)).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold?.kind === 'service_ended' || c.notOffered || c.outsideAvailability || c.onHold || c.travel)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.notOffered || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -410,17 +419,16 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
   const staffOptions = [...(options.data?.staff ?? [])].sort((a, b) => fit(a) - fit(b));
 
-  // Where this client has the service (locations per service), else where their hours put the
+  // Where this client has the service, else where their hours put the
   // therapist at the first session (else their primary location), until it's picked by hand.
   const workLocation = check.data?.results[0]?.workLocation ?? null;
-  const usualLocation = services.data?.services.find((x) => x.id === form.serviceId)?.usualLocation ?? null;
+  const usualLocation = services.data?.services.find((x) => x.id === form.serviceId)?.usualLocation;
   useEffect(() => {
-    if (placeTouched || bookingOutcome || (!usualLocation && (!form.staffId || !check.data))) return;
-    const next = usualLocation?.value ?? workLocation ?? '';
+    if (placeTouched || bookingOutcome || (usualLocation === undefined && form.staffId && !check.data)) return;
+    const next = locationToFill(usualLocation, workLocation) ?? '';
     if (next !== form.location) set({ location: next, room: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
-  const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
+  }, [usualLocation?.value, usualLocation === null, workLocation, placeTouched, form.staffId, check.data]);
 
   // One session: cover for whoever has the client's standing session then, else one-time, until it's picked by hand.
   const standsIn = check.data?.results[0]?.standingStaffId ?? null;
@@ -536,6 +544,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const locked = !!bookingOutcome || save.isPending;
   const today = toInputDate(new Date());
   const tomorrow = toInputDate(addDays(new Date(), 1));
+  const otherLocation = !bookingOutcome && !!usualLocation && isOtherLocation(form.location, usualLocation.value);
   const hasAnyNote = !!(bookingNote || wrongSetting || otherLocation || assistantBookingNote || assistantWrongSetting);
   // Don't book before we know whether this client needs an assistant.
   const assistantLoading = !!form.clientId && assistantOptions.isLoading;
@@ -650,6 +659,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                 onChange={(clientId) => {
                   if (clientId !== form.clientId) {
                     set({ clientId, serviceId: null });
+                    setPlaceTouched(false);
                     setAssistantStaffId('');
                     setAssistantTouched(false);
                     setBookAssistant(true);
@@ -677,7 +687,10 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                 narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}|${form.date}`)}
                 placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'}
                 searchPlaceholder="Search services…"
-                onChange={(serviceId) => set({ serviceId })}
+                onChange={(serviceId) => {
+                  if (serviceId !== form.serviceId) setPlaceTouched(false);
+                  set({ serviceId });
+                }}
                 disabled={!form.clientId || locked}
               />
             )}
@@ -1009,6 +1022,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
             end={firstEnd}
             projectId={form.clientId || null}
             service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
+            usual={bookingOutcome ? null : usualLocation}
             onChange={(patch) => {
               if (patch.location !== undefined) setPlaceTouched(true);
               set(patch);
@@ -1016,12 +1030,6 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
             onBlocked={setRoomBlocked}
             suggestions={filterOptions}
           />
-          {otherLocation && (
-            <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
-              <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-              {usualLocationText(otherLocation.name)}
-            </p>
-          )}
 
           {typesOn && (
             <div className="space-y-1.5">
@@ -1093,10 +1101,14 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                     ? holidayStatus
                       ? `Clinic closed then. Click Book as ${holidayStatus} above`
                       : `The clinic is closed then: ${singleClosed}.`
+                    : singlePaused
+                      ? 'This service is paused then. Resume it on the client’s profile first'
                     : minutes === null
                       ? 'Check the duration'
                     : !sessions.length
-                      ? closedStarts.size > 0
+                      ? pausedStarts.size > 0
+                        ? 'No date left to book: the service is paused'
+                      : closedStarts.size > 0
                         ? 'The clinic is closed on every date'
                         : 'No sessions to book'
                       : excluded
@@ -1132,7 +1144,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
               <Check aria-hidden="true" />
               {save.isPending
                 ? 'Booking…'
-                : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${totalWarnings || hasAnyNote ? ' anyway' : ''}`}
+                : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${sessions.length > 0 && (totalWarnings || hasAnyNote) ? ' anyway' : ''}`}
             </Button>
           </>
         )}
@@ -1263,7 +1275,8 @@ function SessionList(p: {
   };
   const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
-  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && (!!p.asHoliday || !p.checks.get(key(d))?.closed)).length;
+  const pausedAt = (c: AvailabilityCheckMany['results'][number] | undefined) => c?.serviceHold?.kind === 'service_held' && !(p.asHoliday && c.closed);
+  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && !pausedAt(p.checks.get(key(d))) && (!!p.asHoliday || !p.checks.get(key(d))?.closed)).length;
   return (
     <section aria-label="Sessions to book" className="space-y-1.5">
       {p.showAll && (
@@ -1288,6 +1301,9 @@ function SessionList(p: {
           const aWasRequested = p.assistantRequested.has(k);
           const holiday = !r && p.asHoliday ? (c?.closed ?? null) : null;
           const closed = !r && !holiday ? (c?.closed ?? null) : null;
+          const paused = !r && !closed && pausedAt(c) ? c!.serviceHold! : null;
+          // Can't be booked at all.
+          const refused = !!closed || !!paused;
           const end = new Date(d.getTime() + p.durationMinutes * 60_000);
           const note = r
             ? r.status === 'created'
@@ -1299,6 +1315,8 @@ function SessionList(p: {
               ? p.showAll
                 ? `Clinic closed: ${closed}`
                 : `The clinic is closed then: ${closed}.${p.holidayStatus ? ` It can only be booked with the status ${p.holidayStatus}, not billed.` : ''}`
+              : paused
+              ? `${serviceWarningText(paused)}: resume it first`
               : c?.conflict
               ? conflictText(c.conflict)
               : c && doubleBooked(c)
@@ -1338,7 +1356,7 @@ function SessionList(p: {
                     : null;
           const assistantNoHours = !r && !aWasRequested && !assistantNote && ac && !ac.hoursSet;
           const assistantFailedRow = (aWasRequested && !!p.assistantError) || ar?.status === 'failed';
-          const struckOut = off || (!!closed && p.showAll);
+          const struckOut = off || (refused && p.showAll);
           return (
             <li key={k} className={cn('flex items-center gap-2 px-3 py-2 text-sm', struckOut && 'text-muted-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
@@ -1348,7 +1366,7 @@ function SessionList(p: {
                   <AlertTriangle className="size-4 text-warning" />
                 ) : r ? (
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
-                ) : closed ? (
+                ) : refused ? (
                   <CircleSlash className="size-4 text-destructive" />
                 ) : holiday ? (
                   <CalendarX2 className="size-4 text-muted-foreground" />
@@ -1369,10 +1387,10 @@ function SessionList(p: {
                 )}
                 {note && !off && (
                   <span
-                    role={closed && !p.showAll ? 'alert' : undefined}
+                    role={refused && !p.showAll ? 'alert' : undefined}
                     className={cn(
                       'block text-xs',
-                      r?.status === 'skipped' || holiday ? 'text-muted-foreground' : !r && !closed && !c?.conflict ? 'text-warning' : 'text-destructive',
+                      r?.status === 'skipped' || holiday ? 'text-muted-foreground' : !r && !refused && !c?.conflict ? 'text-warning' : 'text-destructive',
                     )}
                   >
                     {hasAssistantOutcome && r ? `Therapist: ${note}` : note}
@@ -1403,7 +1421,7 @@ function SessionList(p: {
                   Book as {p.holidayStatus}
                 </Button>
               )}
-              {p.onToggle && !closed && (
+              {p.onToggle && !refused && (
                 <Button
                   type="button"
                   variant="ghost"

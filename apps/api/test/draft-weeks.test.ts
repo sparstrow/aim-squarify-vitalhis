@@ -133,6 +133,16 @@ describe('draft weeks', () => {
     const copy = await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: '2027-01-25', source: 'draft', copyFrom: '2027-01-18' });
     expect(copy.statusCode).toBe(201);
     expect((copy.json() as DraftWeek).sessions.map(brief)).toEqual([['Client One', 'OT - Clinic', 'Ann', '2027-01-27', '13:00', 120]]);
+    // A client who stopped isn't copied, from Clockify or from a draft.
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE name = 'Client One'`);
+    for (const [weekStart, body] of [['2027-01-18', { source: 'last_week' }], ['2027-02-01', { source: 'draft', copyFrom: '2027-01-25' }]] as const) {
+      if (weekStart === '2027-01-18') await req('DELETE', `/api/schedule/weeks/${weekStart}`, h.scheduler!);
+      const none = (await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart, ...body })).json() as DraftWeek;
+      expect(none).toMatchObject({ sessions: [], away: 1 });
+      await req('DELETE', `/api/schedule/weeks/${weekStart}`, h.scheduler!);
+    }
+    await t.db.query(`UPDATE clients SET care_status = 'active' WHERE name = 'Client One'`);
+    await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: '2027-01-18', source: 'last_week' });
     expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: '2027-02-01', source: 'draft', copyFrom: '2027-03-01' })).statusCode).toBe(404);
     expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: '2027-02-01', source: 'draft' })).statusCode).toBe(400);
   });

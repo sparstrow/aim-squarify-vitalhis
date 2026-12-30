@@ -4,6 +4,7 @@ import { invoicingSchema } from './invoices.ts';
 import { nameRulesSchema } from './name-rules.ts';
 import { statusBillingSchema } from './status-billing.ts';
 import { TRAVEL_GAP_MAX } from './travel.ts';
+import { supervisionHoursSchema } from './supervision.ts';
 import type { AvailabilityChecks } from './staff-profile.ts';
 import { WARNINGS_MAX_WEEKS } from './session-warnings.ts';
 
@@ -100,6 +101,8 @@ export const clinicSettingsSchema = z.object({
   statusBilling: statusBillingSchema,
   /** Client invoices: titles, due days, rounding, and what each service is called on an invoice. */
   invoicing: invoicingSchema,
+  /** Hours of supervision a month, by the weekly hours agreed. */
+  supervisionHours: supervisionHoursSchema,
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 
@@ -110,7 +113,7 @@ export const availabilityChecks = (s: Pick<ClinicSettings, 'checkHours' | 'check
   pendingTimeOff: s.checkPendingTimeOff,
 });
 
-/** Change one or more switches; left out = unchanged. nameRules, statusBilling and invoicing are replaced as a whole. */
+/** Change one or more switches; left out = unchanged. nameRules, statusBilling, invoicing and supervisionHours are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;
 

@@ -49,8 +49,8 @@ const uuids = (ids: readonly string[]) => {
 };
 
 /** Services they still take: not ended. */
-const takes = (today: string, extra = '') =>
-  `EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= ${day(today)})${extra})`;
+const takes = (today: string) =>
+  `EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= ${day(today)}))`;
 
 /**
  * Services whose kept therapist ("Only them") has left, inactive or past their last day, with nobody
@@ -72,6 +72,11 @@ const serviceTherapistFrom = (on: MissingOn) => `client_services cs
    WHERE cs.client_id = c.id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= ${day(on.today)}) AND cs.service_id <> ALL(${uuids(on.noTherapist)})
      AND NOT EXISTS (SELECT 1 FROM client_service_staff k JOIN staff st ON st.id = k.staff_id
                       WHERE k.client_id = cs.client_id AND k.service_id = cs.service_id AND ${currentSql('k', on.today)} AND (k.keep OR (${here('st', on.today)})))`;
+
+/** Services they take at the clinic with no answer to where; a location that was removed is no answer. */
+const serviceLocationFrom = (on: MissingOn) => `client_services cs
+   WHERE cs.client_id = c.id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= ${day(on.today)}) AND cs.service_id <> ALL(${uuids(on.noPlace)})
+     AND NOT cs.no_fixed_location AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.id = cs.location_id AND l.deleted_at IS NULL)`;
 
 /** Recurring sessions at the clinic with no location. */
 const standingLocationFrom = (on: MissingOn) =>
@@ -109,7 +114,7 @@ function missingOne(key: ClientMissing, on: MissingOn): string {
     case 'standingRoom':
       return `EXISTS (SELECT 1 FROM ${standingRoomFrom(on)})`;
     case 'serviceLocation':
-      return `(c.per_service_locations AND ${takes(today, ' AND cs.location_id IS NULL')})`;
+      return `EXISTS (SELECT 1 FROM ${serviceLocationFrom(on)})`;
     case 'availability':
       return `NOT ${hasAvailabilitySql(today)}`;
     case 'dyad':
@@ -135,16 +140,17 @@ export const anyMissingSql = (keys: readonly ClientMissing[], on: MissingOn) =>
 export const missingListSql = (keys: readonly ClientMissing[], on: MissingOn) =>
   `(CASE WHEN ${NEEDS_INFO} THEN array_remove(ARRAY[${keys.map((k) => `CASE WHEN ${missingOne(k, on)} THEN '${k}' END`).join(', ')}]::text[], NULL) ELSE '{}'::text[] END)`;
 
-/** Which services have no therapist, and which recurring sessions no location or room: the same rules, for one client. */
+/** Which services have no therapist or no location, and which recurring sessions no location or room: the same rules, for one client. */
 export async function loadAgreedMissing(q: DbClient, clientId: string, today: string): Promise<AgreedMissing> {
   const on = await loadMissingOn(q, today);
   const ids = (column: string, from: string) => `ARRAY(SELECT ${column} FROM ${from})`;
   const { rows } = await q.query<AgreedMissing>(
     `SELECT ${ids('cs.service_id', serviceTherapistFrom(on))} AS "therapistServiceIds",
+            ${ids('cs.service_id', serviceLocationFrom(on))} AS "locationServiceIds",
             ${ids('ss.id', standingLocationFrom(on))} AS "locationStandingIds",
             ${ids('ss.id', standingRoomFrom(on))} AS "roomStandingIds"
        FROM clients c WHERE c.id = $1 AND ${NEEDS_INFO}`,
     [clientId],
   );
-  return rows[0] ?? { therapistServiceIds: [], locationStandingIds: [], roomStandingIds: [] };
+  return rows[0] ?? { therapistServiceIds: [], locationServiceIds: [], locationStandingIds: [], roomStandingIds: [] };
 }

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { auditKind } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { CSRF, sessionCookie, setup, type TestCtx } from './helpers.ts';
 
@@ -175,6 +176,28 @@ describe('audit log', () => {
     expect(BigInt(oldest.id)).toBeLessThan(BigInt(ids.at(-1)!));
     const viewed = await lastAudit('audit.viewed');
     expect(JSON.stringify(viewed.metadata)).not.toContain(OWNER.email);
+  });
+
+  it('narrows to changes, views or sign-ins, together with other filters', async () => {
+    const token = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
+    const search = (kind: string, op = 'is') =>
+      t.app.inject({
+        method: 'POST',
+        url: '/api/audit-events/query',
+        headers: { ...CSRF, ...cookieHeader(token) },
+        payload: { filter: { match: 'all', items: [{ field: 'kind', op, values: [kind] }, { field: 'user', op: 'contains', values: [OWNER.email] }] } },
+      });
+    const actions = async (kind: string) => (await search(kind)).json().events.map((e: { action: string }) => e.action) as string[];
+    const access = await actions('access');
+    expect(access).toContain('auth.login.succeeded');
+    expect(access).not.toContain('audit.viewed');
+    const views = await actions('views');
+    expect(views).toContain('audit.viewed');
+    expect(views).not.toContain('auth.login.succeeded');
+    expect(await actions('changes')).not.toContain('audit.viewed');
+    expect((await search('nonsense')).statusCode).toBe(400);
+    expect((await search('views', 'contains')).statusCode).toBe(400);
+    expect((['appointment.updated', 'chat.message_sent', 'clients.exported', 'chats.listed', 'roles.exported', 'role.permissions_changed', 'access.denied'] as const).map(auditKind)).toEqual(['changes', 'changes', 'views', 'views', 'views', 'access', 'access']);
   });
 
   it('denies staff, and audits the denial', async () => {

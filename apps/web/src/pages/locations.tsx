@@ -18,14 +18,14 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { countFilterConditions, emptyFilterTree, roomsCapacity, type FilterTree, type Location, type LocationsResponse, type LocationUsage, type Room, type RoomsExport, type Unit, type UsageCounts } from '@vitalhis/shared';
+import { countFilterConditions, emptyFilterTree, evaluateFilterTree, roomsCapacity, type EvalFieldMap, type FilterTree, type Location, type LocationsResponse, type LocationUsage, type Room, type RoomsExport, type Unit, type UsageCounts } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { evaluateFilterTree, FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, type EvalFieldMap, type FilterFieldDef } from '@/components/data-table';
+import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { SectionTabs } from '@/components/section-tabs';
 import { HelpTarget } from '@/components/help/help-target';

@@ -156,6 +156,13 @@ describe('standing weekly sessions', () => {
     expect(theirs[0]!.warnings).toEqual([{ kind: 'therapist_clash', count: 1 }]);
     const mine = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json().standing as StandingSession[];
     expect(mine.find((s) => s.start === '09:00')!.warnings).toEqual([{ kind: 'therapist_clash', count: 1 }]);
+
+    // The other client stopped: theirs is only a record, so neither row has a clash.
+    const nine = async (of: string, start: string) => ((await req('GET', `/api/clients/${of}/agreed-schedule`, h.scheduler!)).json().standing as StandingSession[]).find((s) => s.start === start)!.warnings;
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [other]);
+    expect([await nine(client, '09:00'), await nine(other, '10:00')]).toEqual([[], []]);
+    await t.db.query(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [other]);
+    expect(await nine(client, '09:00')).toEqual([{ kind: 'therapist_clash', count: 1 }]);
   });
 
   it('warns about booking status and a last day inside the dates', async () => {
@@ -245,8 +252,8 @@ describe('standing sessions against the goal', () => {
     });
     const goal = { unit: 'hours' as const, amount: 6, sessionMinutes: 120 };
     const three = [s('a'), s('b'), s('c'), s('d', { serviceId: 'speech' }), s('e', { endsOn: '2026-12-31' })];
-    expect(goalProgress(goal, standingMinutesInWeek(three, 'ot', '2027-01-04', '2027-01-10')).status).toBe('met');
-    expect(goalProgress(goal, standingMinutesInWeek(three.slice(1), 'ot', '2027-01-04', '2027-01-10'))).toMatchObject({ status: 'short', booked: 4 });
+    expect(goalProgress(goal, standingMinutesInWeek(three, { services: [{ id: 'ot', name: 'OT' }] }, '2027-01-04', '2027-01-10')).status).toBe('met');
+    expect(goalProgress(goal, standingMinutesInWeek(three.slice(1), { services: [{ id: 'ot', name: 'OT' }] }, '2027-01-04', '2027-01-10'))).toMatchObject({ status: 'short', booked: 4 });
   });
 
   it('finds the next date on a weekday', () => {

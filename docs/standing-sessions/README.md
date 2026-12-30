@@ -2,7 +2,7 @@
 
 ## Overview
 
-`/standing-sessions` (sidebar, after Appointments) lists every client's weekly recurring sessions in one
+`/standing-sessions` (menu, under Sessions) lists every client's weekly recurring sessions in one
 table that works like the Appointments page. The sessions themselves are the ones on a client's Agreed
 schedule (see [scheduling-assistant](../scheduling-assistant/README.md)); this page adds no new kind of
 record.
@@ -17,7 +17,7 @@ address, the tables and the audit codes still say `standing`; only the words peo
 - **List or Calendar:** the same sessions as a usual week, a column per weekday and no dates, with a row per
   therapist or client. It follows the tab, search and filters, up to 500 at once. The choice is kept in the browser.
 - **In the calendars too:** *Booked sessions / Recurring sessions* on Calendar, Staff view, Client view and
-  the Schedule tab of a profile (`apps/web/src/components/schedule/person-recurring.tsx`).
+  My calendar (`apps/web/src/components/schedule/person-recurring.tsx`).
 - **Therapists** (`appointments.read_own`) see only their own, as a calendar or a list, to look at. The server
   picks them by the staff member their account is linked to, whatever the request asks for, and leaves out the
   warnings (they can say something about a client or an avoid list). `own.linkedStaff` is 0 when the account
@@ -48,13 +48,19 @@ pane, with Edit and Remove.
 - **Therapist profile, Recurring sessions tab:** *Calendar* or *List* (the choice is remembered in the
   browser; Calendar to begin with).
   - Calendar is a usual week: a column per weekday (the weekend only when used), no dates. A red outline is
-    something to check.
+    something to check. It opens on the hours that have sessions; **Full day** shows the rest (see
+    [calendar](../calendar/README.md#hours-shown)).
   - List is day by day, with time, client, service, location, room, From/Until and checks.
-- **Client profile, Schedule tab:** the *Booked sessions / Recurring sessions* dropdown shows the same
-  usual week. The therapist's Schedule tab only shows what is booked.
+- **Client profile, Recurring sessions tab:** the same *Calendar* or *List*, with **Add**. The list is the one
+  from the Agreed schedule panel: what to check written out, and **Show past**.
 
-Ended ones are left out. The total ("7 recurring sessions a week") counts those that have started; later
-ones are counted apart. A client's list stays on the Agreed schedule tab.
+The Schedule tab of a profile only shows what is booked.
+
+One of a client who has stopped service, or of a service that has ended, stays listed as a record: it's in nobody's way
+(no overlap or travel warning, on it or on the others) and its therapist counts as free.
+
+Ended ones are left out, except with Show past. The total ("7 recurring sessions a week") counts those that have started; later
+ones are counted apart.
 
 Nothing on this page writes to Clockify.
 
@@ -62,7 +68,7 @@ Nothing on this page writes to Clockify.
 
 Changing a recurring session only decides the weeks not made yet; the weekly job
 ([auto-sessions](../auto-sessions/README.md)) has already put the next weeks in Clockify. So after saving a
-single edit (the Agreed schedule panel and tab, and this page), or a bulk edit, with `appointments.edit` and
+single edit (the Agreed schedule panel, the client's Recurring sessions tab, and this page), or a bulk edit, with `appointments.edit` and
 `schedule.plan`, the app asks **"Also change the N sessions already made from <date>?"** with a list (date,
 time, therapist, status; all ticked) and **Change them** / **Leave them**. The list holds the made sessions
 from today (or the session's From date, if later) that differ from the recurring session's values now:
@@ -115,7 +121,7 @@ stop the rest.
 | `standing_sessions.made_applied` | Mode, requested / changed / unchanged / failed counts. Each session changed or deleted also writes its own `appointment.updated` / `appointment.deleted` with `scope: 'standing'`. |
 
 ## Notes
-- Editing a recurring session on this page or the Agreed schedule changes it in place, as before; it doesn't split at a date. Only a change made from a session's details with "This and following" splits it.
+- Editing a recurring session on this page or the client's profile changes it in place, as before; it doesn't split at a date. Only a change made from a session's details with "This and following" splits it.
 - Clockify can't move a session to another therapist, so a therapist change on the sessions already made creates each for the new therapist and deletes the old one (`old_not_deleted` if the delete fails); see [appointments](../appointments/README.md).
 - Tests: `apps/api/test/standing-scope-edit.test.ts`.
 

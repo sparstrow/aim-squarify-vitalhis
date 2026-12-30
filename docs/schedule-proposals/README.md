@@ -11,10 +11,10 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 | 11d | Accept: the schedule becomes recurring sessions | Built |
 
 ### 11a: when the client can come
-On the client profile (**Availability** tab, and the services on **Agreed schedule**):
+On the client profile (**Availability** tab, and the services on **Goals and Services**):
 
 - **Client availability**: weekly times the family offers: a weekday, typed from and to (quarter hours, or *Until end of day*), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term). The exact same time, place and dates can't be listed twice (409 `already_listed`).
-- **Preferred therapists**: set per service, in the service's pop-up (pencil, under **Services** at the top of the Agreed schedule tab), with an optional team note each. Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a service also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
+- **Preferred therapists**: set per service, in the service's pop-up (pencil, on the Goals and Services tab), with an optional team note each. Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a service also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
 - **Session shape** is the goal's session length, as before: the goal card reads "6 h a week · 2 h sessions (3 a week)", or adds "any length" when no length is set (no separate switch was added).
 
 Once a client has at least one time in effect on a date, any session that date not inside a time on that weekday is flagged **Outside when the client can come**:
@@ -47,14 +47,14 @@ Deviations from the plan, kept small on purpose: sessions are moved by editing t
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
 - **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
 - **Withdraw** ends a drafting or proposed proposal (holds released); a new one can then be started.
-- **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no recurring sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
+- **Schedule Proposals page** (menu, under Planning, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no recurring sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
 
 ### 11d: accept
 - **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the same number of weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the recurring sessions afterwards.
 - Accepting, in one transaction: a **recurring session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
 - Nothing goes to Clockify at acceptance: weekly drafts include the recurring sessions from the start week and publish them with the week.
 - The Proposal then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have recurring sessions).
-- Deviation: goals aren't changed by accepting. A proposal never edits goals (they're edited on the Agreed schedule tab), so there's nothing to copy back.
+- Deviation: goals aren't changed by accepting. A proposal never edits goals (they're edited on the Goals and Services tab), so there's nothing to copy back.
 
 Deviation: the plan's "notification before a hold ends" is the *Hold ends soon* badge on the page rather than a bell notification (the bell is owners/admins only and service reviews only).
 
@@ -112,7 +112,7 @@ The checks add:
 - `client.outside` (dates) and `candidate.preferred` to the Slot Finder result.
 
 ## Access & audit
-- Permission: `schedule.plan` on every route; the profile's Agreed schedule, Availability and Proposal tabs need it.
+- Permission: `schedule.plan` on every route; the profile's Goals and Services, Recurring sessions, Availability and Proposal tabs need it.
 - Audit (same transaction, ids only):
   - `client.availability_updated` `{change: created|updated|deleted, availabilityId}`;
   - `client.service_staff_updated` `{added, removed, changed, kept}`.

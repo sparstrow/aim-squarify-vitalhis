@@ -1,7 +1,7 @@
 # Settings
 
 ## Overview
-**Settings** sits at the foot of the sidebar. Clicking it opens a menu of **areas**; each area opens with its own **settings menu** beside the page (the prototype's layout: area → groups → pages). Only pages that exist are listed:
+**Settings** sits at the bottom of the menu. Clicking it opens a menu of **areas**; each area opens with its own **settings menu** beside the page (the prototype's layout: area → groups → pages). Only pages that exist are listed:
 
 | Area | Group | Page | URL | Permission |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@
 | Configuration | Integrations | Clockify names | `/settings/name-rules` | `users.manage` |
 | Configuration | Integrations | Ask VitalHIS | `/settings/ask-vitalhis` | `users.manage` |
 
-- The menu shows only pages the role can open; an area with none is dropped, and Settings leaves the sidebar if there are none. `/settings` opens the first allowed page.
+- The menu shows only pages the role can open; an area with none is dropped, and Settings leaves the menu if there are none. `/settings` opens the first allowed page.
 - The area name at the top of the settings menu switches area. **Search settings** matches page names and what's on them (e.g. "notice", "cancel") across both areas, showing each result's area and group; Esc clears it.
 - Below `md` the settings menu is one dropdown above the page.
 - The old addresses `/users`, `/roles` and `/audit-log` redirect to their `/settings/…` page. The command palette lists every settings page.
@@ -27,7 +27,7 @@
 - The server checks it on every request (`sessionOverSql` in `auth/sessions.ts`, also for chat's live connection), so a change covers sign-ins already open.
 - `GET /api/auth/session` returns it as `idleTimeoutSeconds` (null = off). Open tabs get the new value with their regular ping, and ask once more before signing anyone out (`lib/idle.ts`), so a tab with the old value doesn't end the sign-in for the others.
 - **Off** asks for confirmation and leaves a warning on the page. It means no time limit at all: `SESSION_MAX_HOURS` (12 hours after signing in) counts only while a time is set. Signing out, closing the browser or turning the account off still ends a sign-in. Setting a time again ends sign-ins older than `SESSION_MAX_HOURS` at once.
-- **Signing in again** brings every tab back to its page (`lib/return-to.ts`). A tab sent to the sign-in page keeps its address and history state in its own history entry, never in the URL or localStorage, because a client profile's client id is in there. Signing in or out on one tab tells the others through localStorage (only the time). Each tab remembers whose it was (`sessionStorage`, an account id), so if a different person signs in, the tabs start at Home.
+- **Signing in again** brings every tab back to its page (`lib/return-to.ts`). A tab sent to the sign-in page keeps its address and history state in its own history entry, never in the URL or localStorage, because a client profile's client id is in there. Signing in or out on one tab tells the others through localStorage (only the time). Each tab remembers whose it was (`sessionStorage`, an account id), so if a different person signs in, the tabs start on the calendar. After **Sign out** the page is not kept: signing in opens the calendar.
 - Automatic logoff is a HIPAA safeguard: off is meant for setting the app up, not for daily use.
 
 ### Scheduling rules
@@ -55,6 +55,8 @@ The switches change warnings only: the Slot Finder, sick-day cover and Recommend
 **Keep sessions while a client is away** (`markClientAwaySessions`, migration 0099, on): recurring sessions during a client's time off go on the schedule as cancelled by the client ([client-time-off](../client-time-off/README.md)).
 
 Under **Limits and reminders** (migration 0078): **Goal tolerance** (`goalToleranceMinutes`, 0–60, 5), **Proposal check weeks** (`proposalCheckWeeks`, 1–12, 4), **Paused service reminder** (`resumeReminderDays`, 1–60, 7), **Leaving soon** (`leavingSoonDays`, 1–180, 30) and **Hours end soon** (`hoursEndSoonDays`, 1–180, 21). **Regular without a recurring session** (`regularWeeks`, 0–4 of the last 4 weeks, 0 = off, migration 0088): see [caseload](../caseload/README.md).
+
+**ABA supervision hours** (`supervisionHours`, migration 0108): how many hours a month for each size of weekly goal. See [supervision](../supervision/README.md).
 
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
@@ -93,7 +95,7 @@ Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/s
 The server applies the switches itself, not just the UI: with Where they work off, every query that reads a therapist's settings for a check sees none (`workSettingsSql` in `apps/api/src/lib/clinic-settings.ts`).
 
 ## Access & audit
-- **The whole Settings area is for Owners and Admins only**: every page and every route behind it needs the `settings.access` permission ("Settings access") in addition to the page's own permission (`users.manage`, `audit.read`, `locations.edit`). Admin (no billing) never has it. The sidebar entry and all `/settings/*` pages are hidden or show the no-access state without it. `GET /api/settings` and holiday reads stay open to what they were, because other pages read them.
+- **The whole Settings area is for Owners and Admins only**: every page and every route behind it needs the `settings.access` permission ("Settings access") in addition to the page's own permission (`users.manage`, `audit.read`, `locations.edit`). Admin (no billing) never has it. The menu entry and all `/settings/*` pages are hidden or show the no-access state without it. `GET /api/settings` and holiday reads stay open to what they were, because other pages read them.
 - Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules and the cancellation policy only the key name (`{ changed: ['nameRules'] }`, `{ changed: ['statusBilling'] }`). Saving the same values writes nothing. Taking a group program account off adds the counts of its sessions at the same time (`sameTime`), counted again on save; looking at them first writes `settings.group_account_previewed` with the counts.
 
 ## Notes

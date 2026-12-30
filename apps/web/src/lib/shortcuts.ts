@@ -26,7 +26,6 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['?'], desc: 'Open this keyboard shortcuts reference' },
       { keys: ['Shift', 'D'], desc: 'Toggle light / dark theme' },
       { keys: ['Shift', 'H'], desc: 'Hide or show amounts', note: 'If you can see dollar values' },
-      { keys: ['⌘', 'B'], alt: ['Ctrl', 'B'], desc: 'Collapse or expand the sidebar' },
       { keys: ['Esc'], desc: 'Close the open dialog, sheet, menu, or panel' },
     ],
   },
@@ -38,6 +37,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['←'], alt: ['→'], desc: 'Previous or next day, week or month' },
       { keys: ['/'], desc: 'Focus the search box' },
       { keys: ['F'], desc: 'Open the Filter menu' },
+      { keys: ['Shift', 'F'], desc: 'Open the Advanced filter' },
+      { keys: ['V'], desc: 'Open the Views menu' },
       { keys: ['D'], desc: 'Day view', note: 'Client view opens the Schedule' },
       { keys: ['W'], desc: 'Week view' },
       { keys: ['M'], desc: 'Month view', note: 'Opens the Schedule' },
@@ -73,7 +74,6 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
 
 export const OPEN_SHORTCUTS_EVENT = 'vitalhis:open-shortcuts';
 export const OPEN_COMMAND_EVENT = 'vitalhis:open-command';
-export const TOGGLE_SIDEBAR_EVENT = 'vitalhis:toggle-sidebar';
 
 export function openShortcutsDialog() {
   window.dispatchEvent(new CustomEvent(OPEN_SHORTCUTS_EVENT));
@@ -81,10 +81,6 @@ export function openShortcutsDialog() {
 
 export function openCommandPalette() {
   window.dispatchEvent(new CustomEvent(OPEN_COMMAND_EVENT));
-}
-
-export function toggleSidebarEvent() {
-  window.dispatchEvent(new CustomEvent(TOGGLE_SIDEBAR_EVENT));
 }
 
 /** True when focus is inside a text-entry control where single-key shortcuts must not fire. */

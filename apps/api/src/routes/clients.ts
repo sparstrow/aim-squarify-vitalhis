@@ -432,7 +432,7 @@ function sortSql(sort: ClientSort | undefined, canPlan: boolean, on: MissingOn):
     case 'startDate':
       return `c.start_date ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'goal':
-      return `(SELECT string_agg(lower(sv.name), ', ' ORDER BY lower(sv.name)) FROM client_goals cg JOIN services sv ON sv.id = cg.service_id
+      return `(SELECT string_agg(lower(coalesce(d.name, sv.name)), ', ' ORDER BY lower(coalesce(d.name, sv.name))) FROM client_goals cg LEFT JOIN services sv ON sv.id = cg.service_id LEFT JOIN disciplines d ON d.id = cg.discipline_id
                 WHERE cg.client_id = c.id AND ${currentSql('cg', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'standing':
       return `(SELECT NULLIF(count(*), 0) FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
@@ -471,8 +471,8 @@ const clientColumns = (canPlan: boolean, on: MissingOn) => `
 const planColumns = (canPlan: boolean, today: string) =>
   canPlan
     ? `,
-  coalesce((SELECT json_agg(json_build_object('service', sv.name, 'unit', cg.unit, 'amount', cg.amount) ORDER BY lower(sv.name), cg.starts_on)
-     FROM client_goals cg JOIN services sv ON sv.id = cg.service_id WHERE cg.client_id = c.id AND ${currentSql('cg', today)}), '[]') AS goals,
+  coalesce((SELECT json_agg(json_build_object('name', coalesce(d.name, sv.name), 'unit', cg.unit, 'amount', cg.amount) ORDER BY lower(coalesce(d.name, sv.name)), cg.starts_on)
+     FROM client_goals cg LEFT JOIN services sv ON sv.id = cg.service_id LEFT JOIN disciplines d ON d.id = cg.discipline_id WHERE cg.client_id = c.id AND ${currentSql('cg', today)}), '[]') AS goals,
   (SELECT count(*)::int FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', today)}) AS standing_count,
   coalesce((SELECT json_agg(d.weekday ORDER BY d.weekday) FROM (SELECT DISTINCT ca.weekday FROM client_availability ca WHERE ca.client_id = c.id AND ${currentSql('ca', today)}) d), '[]') AS available_days`
     : '';
@@ -1172,12 +1172,12 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   const savePause = async (req: FastifyRequest) => {
     const { id, serviceId } = linkParams.parse(req.params);
     const pauseId = pauseParams.partial().parse(req.params).pauseId ?? null;
-    const { cleanup, ...dates } = servicePauseSaveSchema.parse(req.body);
+    const { cleanup, stoppedIds, ...dates } = servicePauseSaveSchema.parse(req.body);
     if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
     await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await pauseService(tx, req, config.timeZone, id, serviceId, pauseId, dates, { cleanup });
+      await pauseService(tx, req, config.timeZone, id, serviceId, pauseId, dates, { cleanup, stoppedIds });
     });
     return loadDetail(id, req);
   };

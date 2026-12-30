@@ -119,8 +119,13 @@ export const CLIENTS_HELP = {
   },
   servicesTaken: {
     title: 'Services',
-    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them. With schedule access each row also shows its location (when different locations per service is on), its therapists and whether it needs a therapist assistant. Click the pencil to change them.',
+    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them.',
     note: 'Internal services (admin and similar staff time) aren’t offered. Kept in VitalHIS only; Clockify isn’t changed.',
+  },
+  servicesAndGoals: {
+    title: 'Services and weekly goals',
+    body: 'What this client takes and how much of it was agreed with the family, in a block per discipline. On the left is the discipline’s weekly goal, and how much of it the recurring sessions below give. On the right are its services, each with its location (which fills in their sessions), its therapists and its share of the week. The pencil beside a name changes the goal or the service. The … menu on a service pauses, ends or removes it.',
+    note: 'Kept in VitalHIS only; Clockify isn’t changed.',
   },
   serviceSymbols: {
     title: 'Where a service came from',
@@ -129,8 +134,13 @@ export const CLIENTS_HELP = {
   },
   serviceHold: {
     title: 'Service on hold',
-    body: 'This one service is paused from that day, for example while the family is away or between programs. Sessions before it stay, and their other services carry on. New drafts leave it out until someone confirms the first day back with the family. A reminder is raised before the return date.',
+    body: 'This one service is paused from that day, for example while the family is away or between programs. Sessions before it stay, and their other services carry on. Until someone presses Resume, nothing can be booked for it from that day on and new drafts leave it out. A reminder is raised before the return date, if there is one.',
     note: 'Every pause is kept: open “earlier pauses” under the service to see when they stopped and came back. Needs the “Edit clients” permission to change.',
+  },
+  resumeSessions: {
+    title: 'Sessions to bring back',
+    body: 'The recurring sessions that are missing because of the pause, from the first day back to the last week that has a schedule. Tick the ones to have again. Ones with something to check, such as the therapist being busy now, start unticked.',
+    note: 'Cancelled sessions get their usual status back. The others are booked again, or added to the draft of a week that isn’t published yet.',
   },
   pauseFrom: {
     title: 'On hold from',

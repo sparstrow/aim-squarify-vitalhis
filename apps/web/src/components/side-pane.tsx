@@ -55,7 +55,8 @@ export function SidePane(props: {
           <X />
         </Button>
       </header>
-      <div className={props.fill ? 'flex min-h-0 flex-1 flex-col pt-4' : 'min-h-0 flex-1 overflow-y-auto p-4'}>{props.children}</div>
+      {/* Whatever scrolls in here is `relative`: a dropdown's hidden field would else hang out of it and make the whole page longer. */}
+      <div className={props.fill ? 'flex min-h-0 flex-1 flex-col pt-4' : 'relative min-h-0 flex-1 overflow-y-auto p-4'}>{props.children}</div>
       {props.footer && <footer className="flex items-center justify-end gap-2 border-t p-3">{props.footer}</footer>}
     </aside>
   );

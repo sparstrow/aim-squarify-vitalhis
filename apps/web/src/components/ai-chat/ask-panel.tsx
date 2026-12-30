@@ -4,7 +4,7 @@ import { AskConversation } from '@/components/ai-chat/ask-conversation';
 import { HelpTarget } from '@/components/help/help-target';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 
-/** Ask VitalHIS, opened from the sidebar on any page. Team chat shows the same conversation. */
+/** Ask VitalHIS, opened from the menu on any page. Team chat shows the same conversation. */
 export function AskPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

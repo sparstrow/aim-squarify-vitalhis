@@ -162,6 +162,57 @@ describe('who can take the session in the form', () => {
     expect((await pick()).of('Ann').group).toBe('fits');
   });
 
+  it('a recurring session booked and then deleted keeps nobody busy that week only', async () => {
+    const row = await standing('Lee', 'Ann');
+    const booked = await entry('Ann', 'Lee', `${TUE}T10:00:00`);
+    const made = await draft('Lee', 'Ann', row);
+    await run(`UPDATE draft_sessions SET clockify_entry_id = (SELECT clockify_id FROM clockify_time_entries WHERE id = $2) WHERE id = $1`, [made, booked]);
+    await run(`UPDATE schedule_weeks SET status = 'published'`);
+    expect((await pick()).of('Ann').sessions).toMatchObject([{ kind: 'booked' }]);
+    await run(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE id = $1`, [booked]);
+    expect((await pick()).of('Ann')).toMatchObject({ group: 'fits', sessions: [] });
+    // The weeks after are still theirs.
+    const r = await pick({ dates: [TUE, NEXT] });
+    expect(r.of('Ann').problems).toMatchObject([{ kind: 'booked', dates: [NEXT] }]);
+    // Something else booked for them then still counts.
+    await entry('Ann', 'Max', `${TUE}T10:00:00`);
+    expect((await pick()).of('Ann').sessions).toMatchObject([{ kind: 'booked', clientName: 'Max' }]);
+  });
+
+  it('a client who stopped keeps nobody busy, with a recurring session or a draft', async () => {
+    await standing('Lee', 'Ann');
+    await draft('Lee', 'Bea');
+    const groups = async (dates = [TUE]) => {
+      const r = await pick({ dates });
+      return [r.of('Ann').group, r.of('Bea').group];
+    };
+    expect(await groups()).toEqual(['almost', 'almost']);
+    try {
+      await run(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [id.Lee]);
+      expect(await groups()).toEqual(['fits', 'fits']);
+      // With a last day: busy up to it, free after.
+      await run(`UPDATE clients SET care_status = 'active', last_day = $2 WHERE id = $1`, [id.Lee, TUE]);
+      expect(await groups()).toEqual(['almost', 'almost']);
+      expect((await pick({ dates: [TUE, NEXT] })).of('Ann').problems).toMatchObject([{ kind: 'booked', dates: [TUE] }]);
+      // Only that service ended.
+      await run(`UPDATE clients SET last_day = NULL WHERE id = $1`, [id.Lee]);
+      await run(`UPDATE client_services SET ended_on = $2 WHERE client_id = $1`, [id.Lee, MON]);
+      expect((await pick()).of('Ann').group).toBe('fits');
+    } finally {
+      await run(`UPDATE clients SET care_status = 'active', last_day = NULL WHERE id = $1`, [id.Lee]);
+      await run(`UPDATE client_services SET ended_on = NULL WHERE client_id = $1`, [id.Lee]);
+    }
+    expect(await groups()).toEqual(['almost', 'almost']);
+  });
+
+  it.each(['Cancellation - More than 24hr Notice (Non-Billable)', 'Cancellation - Less than 24hr Notice (Billable)'])('a session with the status %s keeps nobody busy', async (status) => {
+    await standing('Lee', 'Ann');
+    const booked = await entry('Ann', 'Lee', `${TUE}T10:00:00`);
+    expect((await pick()).of('Ann').group).toBe('almost');
+    await run(`UPDATE clockify_time_entries SET session_status = $2 WHERE id = $1`, [booked, status]);
+    expect((await pick()).of('Ann')).toMatchObject({ group: 'fits', sessions: [] });
+  });
+
   it('puts a possible dyad before the ones who are only busy, and says who said no', async () => {
     await run(`UPDATE clients SET dyad = 'yes' WHERE id = ANY($1::uuid[])`, [[id.Kim, id.Max]]);
     await run(`UPDATE clients SET dyad = 'no_parents' WHERE id = $1`, [id.Lee]);

@@ -53,7 +53,7 @@ export const CLIENT_MISSING_WHY: Record<ClientMissing, string> = {
   standing: 'No sessions are made ahead for them.',
   standingLocation: 'At least one recurring session doesn’t say where it is, so its place can’t be checked.',
   standingRoom: 'At least one recurring session has no room, so a full room can’t be noticed.',
-  serviceLocation: 'They have different locations per service, and at least one isn’t picked.',
+  serviceLocation: 'At least one service has no location picked. It’s what fills in the location of their sessions.',
   availability: 'Sessions aren’t checked against the times the family can come.',
   dyad: 'They’re never suggested for a shared session.',
   sessionDays: 'Nothing checks whether their therapies should share a day.',

@@ -2,20 +2,25 @@ import type { ClinicSettings } from './clinic-settings.ts';
 import { z } from 'zod';
 import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
-import { agreedServiceLocationsSchema } from './service-locations.ts';
+import { agreedServiceLocationsSchema, otherLocationWarningSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
+import { clientSupervisionSchema } from './supervision.ts';
 import { travelGapSchema } from './travel.ts';
 
 /**
- * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
+ * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per discipline), as settled
  * with the family when they start. Stored here only, never in Clockify. PHI (ties a client to
  * services and amounts), so every read and write is audited and needs `schedule.plan`.
  *
  * A goal is an amount per week in hours or in sessions, plus (optionally) the agreed session length:
  * "6 h a week in 2 h sessions" or "2 sessions a week of 45 min". Goals have dates so a renewal can
- * change one without losing the old; one client's goals for a service never overlap in dates.
+ * change one without losing the old; one client's goals for a discipline never overlap in dates.
+ *
+ * The family agrees one amount for the discipline and has it at the clinic, at home or online as it suits:
+ * the split is whatever the recurring sessions are. A service with no discipline has a goal of its own.
+ * Supervision isn't part of it (supervision.ts).
  */
 
 export const GOAL_UNITS = ['hours', 'sessions'] as const;
@@ -29,8 +34,13 @@ const isoDate = z.iso.date();
 export const clientGoalSchema = z.object({
   id: z.string().uuid(),
   clientId: z.string().uuid(),
-  serviceId: z.string().uuid(),
-  serviceName: z.string(),
+  /** What it's for: a discipline, or one service that has none. Exactly one is set. */
+  disciplineId: z.string().uuid().nullable(),
+  serviceId: z.string().uuid().nullable(),
+  /** The discipline's or the service's name. */
+  name: z.string(),
+  /** The services whose sessions count: the discipline's own, without supervision, the assistant's, fees and one-offs such as assessments. */
+  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   unit: z.enum(GOAL_UNITS),
   /** Hours (in quarter hours) or sessions a week. */
   amount: z.number(),
@@ -45,7 +55,9 @@ export type ClientGoal = z.infer<typeof clientGoalSchema>;
 
 export const clientGoalInputSchema = z
   .object({
-    serviceId: z.string().uuid(),
+    /** One of the two: a service only when it has no discipline. */
+    disciplineId: z.string().uuid().nullable().default(null),
+    serviceId: z.string().uuid().nullable().default(null),
     unit: z.enum(GOAL_UNITS),
     amount: z.number().positive(),
     sessionMinutes: plannedMinutes.nullable(),
@@ -62,7 +74,8 @@ export const clientGoalInputSchema = z
     message: 'Hours go in quarter hours up to 80; sessions are whole numbers up to 40',
     path: ['amount'],
   })
-  .refine((g) => !g.endsOn || g.endsOn >= g.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] });
+  .refine((g) => !g.endsOn || g.endsOn >= g.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] })
+  .refine((g) => (g.disciplineId === null) !== (g.serviceId === null), { message: 'Pick a discipline, or a service that has none', path: ['disciplineId'] });
 export type ClientGoalInput = z.input<typeof clientGoalInputSchema>;
 
 // ─── Standing weekly sessions (step 3): how the agreement is normally booked ───
@@ -346,8 +359,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
   z.object({ kind: z.literal('needs_assistant') }),
-  /** Not where the client usually has this service (locations per service); `location` is its name. */
-  z.object({ kind: z.literal('other_location'), location: z.string() }),
+  otherLocationWarningSchema,
   clientAwayWarningSchema,
   serviceHeldWarningSchema,
   serviceEndedWarningSchema,
@@ -419,6 +431,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 export const agreedMissingSchema = z.object({
   /** Services they take with no therapist picked. */
   therapistServiceIds: z.array(z.string().uuid()),
+  /** Services they take with no answer to where they have it. */
+  locationServiceIds: z.array(z.string().uuid()),
   /** Recurring sessions with no location, and with no room. */
   locationStandingIds: z.array(z.string().uuid()),
   roomStandingIds: z.array(z.string().uuid()),
@@ -433,15 +447,19 @@ export const agreedScheduleSchema = z.object({
   clientStartDate: z.string().nullable(),
   /** Therapist assistant: which services need one, and who the family prefers. */
   assistant: agreedAssistantSchema,
-  /** Where the client has each service, when they differ. */
+  /** Where the client has each service. */
   serviceLocations: agreedServiceLocationsSchema,
   clientId: z.string().uuid(),
   /** The client's Clockify project (for the room picker's checks). */
   projectId: z.string(),
-  /** Services the client takes (client services only): the ones a goal or standing session can be for. */
-  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
-  /** Every goal, current and past, by service then start date (newest first). */
+  /** Services the client takes (client services only): the ones a standing session can be for, with their discipline (null = none). */
+  services: z.array(z.object({ id: z.string().uuid(), name: z.string(), discipline: z.string().nullable(), disciplineId: z.string().uuid().nullable() })),
+  /** The disciplines the clinic has services for, by name, with those services: a goal can be agreed before any is added. `goal`: can one be set (false when all it has is supervision)? */
+  disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string(), goal: z.boolean(), serviceIds: z.array(z.string().uuid()) })),
+  /** Every goal, current and past, by name then start date (newest first). */
   goals: z.array(clientGoalSchema),
+  /** Hours of supervision this month, for each discipline that has a goal now and a supervision service. */
+  supervision: z.array(clientSupervisionSchema),
   /** Every standing session, current and past, by weekday then start time. */
   standing: z.array(standingSessionSchema),
   /** Therapists a standing session can be with: active staff in the client's workspace, by name. */
@@ -495,7 +513,7 @@ export interface GoalProgress {
   lengthDiffers: boolean;
 }
 
-/** Progress of one goal from the week's sessions of that client and service (minutes each). */
+/** Progress of one goal from the week's sessions of that client that count towards it (minutes each). */
 export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[], tolerance: number = DEFAULT_GOAL_TOLERANCE): GoalProgress {
   const minutes = sessionMinutes.reduce((a, b) => a + b, 0);
   const sessions = sessionMinutes.length;
@@ -531,21 +549,25 @@ export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinu
 export const WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 /** "ABA 6 h" or "Speech 2 sessions", for tables. */
-export const goalShort = (g: { service: string; unit: GoalUnit; amount: number }) =>
-  `${g.service} ${g.unit === 'hours' ? `${+g.amount.toFixed(2)} h` : `${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`}`;
+export const goalShort = (g: { name: string; unit: GoalUnit; amount: number }) =>
+  `${g.name} ${g.unit === 'hours' ? `${+g.amount.toFixed(2)} h` : `${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`}`;
 
 /** Same service name: whitespace collapsed, case ignored (sessions carry the Clockify task name). */
 export const serviceKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
+/** Does a session of this service (by its name, as written on it) count towards the goal? */
+export const goalCounts = (goal: Pick<ClientGoal, 'services'>, serviceName: string | null | undefined) =>
+  !!serviceName && goal.services.some((s) => serviceKey(s.name) === serviceKey(serviceName));
+
 /**
- * The goal in effect for each client and service in a week (from..to inclusive, YYYY-MM-DD): if a goal
- * changes mid-week, the one that started last wins. Keyed `${clientId}:${serviceKey(serviceName)}`.
+ * The goal in effect for each client and discipline in a week (from..to inclusive, YYYY-MM-DD): if a goal
+ * changes mid-week, the one that started last wins. Keyed `${clientId}:${disciplineId or serviceId}`.
  */
 export function goalsInWeek(goals: readonly ClientGoal[], from: string, to: string): Map<string, ClientGoal> {
   const out = new Map<string, ClientGoal>();
   for (const g of goals) {
     if (g.startsOn > to || (g.endsOn !== null && g.endsOn < from)) continue;
-    const key = `${g.clientId}:${serviceKey(g.serviceName)}`;
+    const key = `${g.clientId}:${g.disciplineId ?? g.serviceId}`;
     const had = out.get(key);
     if (!had || g.startsOn > had.startsOn) out.set(key, g);
   }
@@ -553,16 +575,16 @@ export function goalsInWeek(goals: readonly ClientGoal[], from: string, to: stri
 }
 
 /**
- * The standing sessions that apply in the week from..to (YYYY-MM-DD, inclusive) for a service: those
+ * The standing sessions that apply in the week from..to (YYYY-MM-DD, inclusive) for a goal: those of its services
  * whose dates overlap the week. Their lengths, for `goalProgress`.
  */
 export function standingMinutesInWeek(
   standing: readonly Pick<StandingSession, 'serviceId' | 'minutes' | 'startsOn' | 'endsOn'>[],
-  serviceId: string,
+  goal: Pick<ClientGoal, 'services'>,
   from: string,
   to: string,
 ): number[] {
-  return standing.filter((s) => s.serviceId === serviceId && s.startsOn <= to && (s.endsOn === null || s.endsOn >= from)).map((s) => s.minutes);
+  return standing.filter((s) => goal.services.some((x) => x.id === s.serviceId) && s.startsOn <= to && (s.endsOn === null || s.endsOn >= from)).map((s) => s.minutes);
 }
 
 // ─── Step 5: weekly drafts ───
@@ -615,6 +637,7 @@ export const draftWarningSchema = z.union([
   clientExcludedWarningSchema,
   genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
+  otherLocationWarningSchema,
   z.object({ kind: z.literal('dyad') }),
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
@@ -641,7 +664,7 @@ export const draftWarningSchema = z.union([
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that keep a draft session from being published at all. Same rules as `publishWeek`. */
-const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left', 'client_on_hold'];
+const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left', 'client_on_hold', 'service_held'];
 export const draftNotPublished = (warnings: readonly DraftWarning[]) => warnings.some((w) => NOT_PUBLISHED.includes(w.kind) && !(w.kind === 'clinic_closed' && w.marked));
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
@@ -737,6 +760,7 @@ export const PUBLISH_ERRORS = {
   no_holiday_status: 'The clinic is closed then, and Clockify has no holiday choice in its Session Status field. Add it there (its name is in Settings, Name rules), then publish again.',
   client_left: 'The client has stopped service by then. Remove this session, or correct their last day or status.',
   client_on_hold: 'The client is on hold. Remove this session, or set their status back to Active and publish again.',
+  service_paused: 'This service is paused then. Resume it on the client’s profile, or remove this session.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
   unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',

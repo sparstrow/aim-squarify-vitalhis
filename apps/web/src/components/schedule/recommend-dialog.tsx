@@ -29,6 +29,7 @@ import { draftWarningText } from '@/components/schedule/draft-week';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { clockLabel } from '@/lib/format';
+import { someNames } from '@/lib/names';
 import { cn } from '@/lib/utils';
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -48,6 +49,7 @@ const REASON_TEXT: Record<UnsolvedReason, string> = {
   nobody_free: 'No therapist who fits is free in the times the client can come.',
   only_them: 'Only certain therapists may see this client, and none of them is free.',
   time_off_pending: 'The time off isn’t approved yet. Decide it first, on Time off.',
+  other_location: 'It isn’t where the client usually has this service. The place isn’t changed by itself: move the session, or change the service’s location on the client.',
   grouping: 'The time itself works, so it isn’t changed for siblings or therapy days alone. Review it and fix it by hand if needed.',
   two_at_once: 'The client has two therapists at once, and neither is an assistant or supervision. Check if that’s on purpose.',
   recurring_first: 'This is an agreed recurring session, so it stays. The other session has to move, and there’s no place for it.',
@@ -239,6 +241,11 @@ function UnsolvedList({ list }: { list: Unsolved[] }) {
             </p>
             <p className="text-xs text-destructive">{whyText(u)}</p>
             <p className="text-xs text-muted-foreground">{REASON_TEXT[u.reason]}</p>
+            {u.offers?.map((o) => (
+              <p key={o.serviceName} className="text-xs">
+                Ask the family about {[o.serviceName, o.location].filter(Boolean).join(' at ')} at that time: {someNames(o.staff)} {o.staff.length === 1 ? 'is' : 'are'} free.
+              </p>
+            ))}
           </li>
         ))}
       </ul>

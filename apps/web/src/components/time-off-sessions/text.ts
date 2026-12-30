@@ -1,4 +1,4 @@
-import type { InsteadOf, TimeOffSession } from '@vitalhis/shared';
+import type { CoverOtherWay, InsteadOf, TimeOffSession } from '@vitalhis/shared';
 import { formatTime } from '@/lib/format';
 
 /** How a session during its therapist's time off, and the one in its place, say so. */
@@ -32,6 +32,18 @@ export const OUTCOME_SHORT: Record<TimeOffSession['state'], string> = { undecide
 /** "For Ann, was Tue, 9:00 AM" on the session booked in its place. */
 export const insteadText = (i: InsteadOf, at: string) =>
   i.kind === 'move' ? `Moved from ${whenText(i.startAt, at)}` : `For ${i.staffName}${i.sameTime ? '' : `, was ${whenText(i.startAt, at)}`}`;
+
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, '')}`;
+/** What to know before a family has a session somewhere else that day: is it new to them, and is the price another one? */
+export function otherWayNote({ taken, price }: CoverOtherWay): string {
+  const cost =
+    !price ? 'The price may be different.'
+    : price.then === null ? 'They have no price for it yet.'
+    : price.now === null ? `It’s ${dollars(price.then)} an hour.`
+    : price.now === price.then ? `Same price: ${dollars(price.then)} an hour.`
+    : `The price is different: ${dollars(price.then)} an hour instead of ${dollars(price.now)}.`;
+  return taken ? cost : `They don’t take it yet. ${cost}`;
+}
 
 /** Text colour by outcome: amber still needs someone, green has someone, grey is settled without. */
 export const outcomeTone = (t: TimeOffSession) =>

@@ -459,7 +459,7 @@ describe('weekly goals and when a client can come', () => {
     expect((await schedule()).goals).toHaveLength(2);
 
     expect((await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 1.1 })).error).toBe('Check these fields: amount.');
-    expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already has a goal/);
+    expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already a goal/);
   });
 
   it('changes when a client can come, unless a session would no longer fit', async () => {
@@ -519,6 +519,26 @@ describe('services a client takes', () => {
     expect(await change('restart')).toMatchObject({ saved: true, services: [{ endedOn: null }] });
   });
 
+  it('books nothing on a paused day, and says what is missing after a resume', async () => {
+    await change('pause', { from: dayAt(30) });
+    const { rows } = await t.db.query<{ name: string }>(`SELECT name FROM services WHERE id = $1`, [service]);
+    expect(rows[0]!.name).toBe('Speech Therapy - Clinic');
+    const booked = await use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date: dayAt(31), start: '10:00', end: '11:00' }] });
+    expect(booked).toMatchObject({ saved: false, heldBack: true, next: expect.stringContaining('change_client_service') });
+    expect(booked.saveAnyway).toBeUndefined();
+    // Nothing was planned then, so nothing is missing.
+    expect(await change('resume', { date: dayAt(35) })).not.toHaveProperty('missingSessions');
+    // A cancelled one during the pause.
+    await t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, session_status, raw, source_hash)
+       SELECT c.workspace_id, 'paused-cancelled', c.clockify_project_id, st.clockify_user_id, 'Speech Therapy - Clinic', ($3 || 'T15:00:00Z')::timestamptz, ($3 || 'T16:00:00Z')::timestamptz, 'Cancellation - More than 24hr Notice (Non-Billable)', '{}', 'h'
+         FROM clients c, staff st WHERE c.id = $1 AND st.id = $2`,
+      [clientId, staffId, dayAt(36)],
+    );
+    expect(await change('resume', { date: dayAt(34) })).toMatchObject({ saved: true, missingSessions: [{ date: dayAt(36), staffId, how: 'cancelled', maybeAnotherReason: true }] });
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE clockify_id = 'paused-cancelled'`);
+  });
+
   it('pauses from a day ahead, keeps the pauses before, and takes off one that never happened', async () => {
     // The booked session is before the pause, so it stays and nothing is held back.
     expect(await change('pause', { from: dayAt(30) })).toMatchObject({ saved: true, services: [{ onHold: false, pauses: [{ from: dayAt(30), expectedBack: null, firstDayBack: null }] }] });
@@ -530,10 +550,32 @@ describe('services a client takes', () => {
     expect((await use('get_client', { clientId })).services).toMatchObject([{ serviceId: service, onHold: false, pauses: [{ from: dayAt(30), firstDayBack: dayAt(42) }] }]);
   });
 
+  it('sets where they have it, which fills in their sessions, and holds back while sessions are somewhere else', async () => {
+    await t.db.query(`UPDATE client_services SET location_id = NULL, no_fixed_location = false`);
+    const { locations } = (await use('list_locations', {})) as { locations: { location: string }[] };
+    const [here, there] = locations.map((l) => l.location);
+    expect((await change('location')).error).toMatch(/Send the location/);
+    expect((await change('location', { location: 'Nowhere' })).error).toMatch(/list_locations/);
+    const elsewhere = await change('location', { location: there });
+    expect(elsewhere).toMatchObject({ saved: false, heldBack: true, warnings: ['Booked sessions of this service somewhere else: 1'] });
+    expect(await change('location', { location: null })).toEqual({ saved: true, serviceId: service, location: null });
+    await use('change_session', { sessionId: await sessionId('e1'), location: here });
+    expect(await change('location', { location: here })).toEqual({ saved: true, serviceId: service, location: here });
+
+    // Left out: filled in. Another one: a warning first.
+    const row = { clientId, serviceId: service, staffId, weekday: 2, start: '08:00', minutes: 60, startsOn: dayAt(1) };
+    expect(await use('add_standing_session', row)).toMatchObject({ location: here });
+    const task = ((await use('get_booking_options', { clientId })).services as { serviceId: string; name: string; usualLocation?: string | null }[]).find((s) => s.name === 'Speech Therapy - Clinic')!;
+    expect(task.usualLocation).toBe(here);
+    const booking = { clientId, staffId, serviceId: task.serviceId, sessions: [{ date: dayAt(15), start: '10:00', end: '11:00' }] };
+    expect((await use('add_sessions', { ...booking, location: there })).warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^This client usually has this service at/)]));
+    await t.db.query(`UPDATE client_services SET location_id = NULL, no_fixed_location = false`);
+  });
+
   it('removes one added by mistake and adds it again', async () => {
     await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
     await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(0) });
-    expect(await change('remove')).toMatchObject({ saved: false, warnings: ['A weekly goal for this service is still running'] });
+    expect(await change('remove')).toMatchObject({ saved: false, warnings: ['A weekly goal is still running, and they take no other service that counts towards it'] });
     await t.db.query(`UPDATE client_goals SET deleted_at = now() WHERE deleted_at IS NULL`);
     expect(await change('remove')).toEqual({ saved: true, services: [] });
     expect((await change('resume')).error).toMatch(/doesn’t take/);
@@ -761,6 +803,10 @@ describe('looking at the rest', () => {
     expect((await use('view_notes')).notes).toEqual([]);
     const log = await use('view_audit_log', { person: DUET.email, from: dayAt(-1), to: dayAt(1) });
     expect(log.events[0]).toMatchObject({ who: DUET.email, result: 'success' });
+    const looked = await use('view_audit_log', { person: DUET.email, kind: 'views' });
+    expect(looked.events.map((e: { did: string }) => e.did)).toContain('Viewed audit log');
+    const signIns = await use('view_audit_log', { person: DUET.email, kind: 'access' });
+    expect(signIns.events.map((e: { did: string }) => e.did)).not.toContain('Viewed audit log');
   });
 
   describe('a draft week', () => {

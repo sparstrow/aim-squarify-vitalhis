@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Bell, BellRing, Eye, EyeOff, Keyboard, LogOut, Moon, PanelLeft, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
-import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
+import { Bell, BellRing, Eye, EyeOff, Keyboard, LogOut, Moon, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type AppPath, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
   CommandEmpty,
@@ -15,32 +15,11 @@ import {
 import { toggleAmountsHidden, useAmountsHidden } from '@/lib/amounts';
 import { useCan, useSession } from '@/lib/session';
 import { SETTINGS_AREAS, type SettingsPath } from '@/components/settings/nav';
-import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/lib/shortcuts';
+import { OPEN_COMMAND_EVENT, openShortcutsDialog } from '@/lib/shortcuts';
 import { useTheme } from '@/lib/theme';
 
-type NavPath =
-  | '/'
-  | '/calendar'
-  | '/appointments'
-  | '/standing-sessions'
-  | '/programs'
-  | '/slot-finder'
-  | '/cover'
-  | '/schedule-proposals'
-  | '/clients'
-  | '/services'
-  | '/invoices'
-  | '/amounts-check'
-  | '/staff'
-  | '/time-off'
-  | '/locations'
-  | '/notes'
-  | '/chat'
-  | '/procedures'
-  | '/knowledge';
-
 interface PageEntry {
-  to: NavPath | '/calendar/staff' | '/calendar/clients' | '/notifications' | '/notifications/settings' | SettingsPath;
+  to: AppPath | '/calendar/staff' | '/calendar/clients' | '/notifications' | '/notifications/settings' | SettingsPath;
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -57,7 +36,7 @@ const EXTRA_PAGES: PageEntry[] = [
 
 /**
  * Global Command Palette (`Ctrl/⌘+K`): jump to any permitted page, toggle theme,
- * open keyboard shortcuts, toggle sidebar, or sign out.
+ * open keyboard shortcuts, or sign out.
  */
 export function CommandPalette({ nav, onSignOut }: { nav: readonly PageEntry[]; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
@@ -144,11 +123,6 @@ export function CommandPalette({ nav, onSignOut }: { nav: readonly PageEntry[]; 
             <Keyboard aria-hidden="true" />
             <span>Keyboard shortcuts</span>
             <CommandShortcut>?</CommandShortcut>
-          </CommandItem>
-          <CommandItem onSelect={() => run(toggleSidebarEvent)}>
-            <PanelLeft aria-hidden="true" />
-            <span>Toggle sidebar</span>
-            <CommandShortcut>⌘B</CommandShortcut>
           </CommandItem>
           <CommandItem onSelect={() => run(onSignOut)}>
             <LogOut aria-hidden="true" />

@@ -15,6 +15,11 @@ export const SCHEDULE_HELP = {
     title: 'Recurring sessions',
     body: 'The weekly sessions this therapist is normally booked for. Calendar is their usual week, one column per weekday with no dates, where a red outline is something to check. List shows the same ones day by day, with what to check written out.',
   },
+  clientRecurring: {
+    title: 'Weekly recurring sessions',
+    body: 'The regular weekly sessions that deliver the goal: day, time, therapist, length and place. Calendar is their usual week, one column per weekday with no dates, where a red outline is something to check. List shows the same ones with what to check written out, and the past ones.',
+    note: 'Each one is checked on its next date against the therapist’s hours, location, last day, booking status and other recurring sessions. Problems are warnings; they never stop a save.',
+  },
   therapistByService: {
     title: 'Therapist',
     body: 'Once a service is picked, only the therapists who offer it are listed (their Services offered on the Staff page). To pick someone else, such as a cover therapist, press Show all therapists at the bottom of the list.',
@@ -26,7 +31,7 @@ export const SCHEDULE_HELP = {
   },
   weeklyGoals: {
     title: 'Weekly goals',
-    body: 'The amount of each service agreed with the family, in hours or sessions a week, and the session length (e.g. 6 h as 2 h × 3). The week views tick each goal against what is booked that week.',
+    body: 'The therapy agreed with the family for a discipline, in hours or sessions a week, and the session length (e.g. 6 h as 2 h × 3). They can split it between the clinic, home and online: all of those sessions count. Supervision and assessments don’t. The week views tick each goal against what is booked that week.',
     note: 'To change a goal from a date (a renewal), add a new goal from that date: the old one ends the day before.',
   },
   standingSessions: {
@@ -128,6 +133,15 @@ export const SCHEDULE_HELP = {
     title: 'Start, end and length',
     body: 'These move together. Type the length in hours and minutes and the end moves; change the start and the length stays; change the end and the length follows. Times go in steps of 5 minutes, up to 12 hours, and the session must end by midnight.',
   },
+  serviceWeek: {
+    title: 'Each week',
+    body: 'What the recurring sessions give of this service in the current week. Together, the services of a discipline make up its weekly goal: to change the split, change the recurring sessions.',
+  },
+  supervisionHours: {
+    title: 'Supervision this month',
+    body: 'The hours of supervision recorded in Clockify since the 1st, next to the hours a month the weekly goal calls for. Supervisors record it with a timer as it happens, so it isn’t booked and isn’t part of the weekly goal.',
+    note: 'How many hours each weekly goal calls for is in Settings, under Scheduling. This is only a count: nothing is flagged when it’s short.',
+  },
   sessionShape: {
     title: 'Session shape',
     body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',
@@ -151,8 +165,8 @@ export const SCHEDULE_HELP = {
     note: 'The note is for the team only. Never clinical details.',
   },
   serviceLocations: {
-    title: 'Different locations per service',
-    body: 'For a client who has some services at one clinic and some at another. Switch it on under Services, then pick a location for each service (or No fixed location, for in-home or online). The location is filled in when booking it and on recurring sessions, and picking another one gets a warning. Rates are not changed by it.',
+    title: 'Location of a service',
+    body: 'Where the client has this service. It’s filled in on every session once the client and service are picked, and picking another location there gets a warning. No fixed location is for in-home and online. Until one is picked, a new session follows the therapist’s hours. Rates are not changed by it.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',

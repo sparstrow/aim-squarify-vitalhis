@@ -69,6 +69,11 @@ describe('sessions outside new hours', () => {
       { kind: 'booked', date: W, start: '17:00', end: '18:00', client: 'Client One', service: 'OT - Clinic', location: 'Mississauga', problem: 'outside_hours' },
       expect.objectContaining({ kind: 'draft', date: addDays(W, 1), start: '17:00', client: 'Client One' }),
     ]);
+    // A client who stopped: their recurring session is only a record.
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [client]);
+    expect((await req('POST', `${url()}?preview=true`, h.admin!, input(week('09:00', '16:00')))).json()).toMatchObject({ booked: 1, standing: 0 });
+    await t.db.query(`UPDATE clients SET care_status = 'new' WHERE id = $1`, [client]);
+    await req('POST', `${url()}?preview=true`, h.admin!, input(week('09:00', '16:00')));
     expect((await availability()).schedules).toEqual([]);
     // Counts only, never names.
     expect(await lastAudit('staff.availability_previewed')).toEqual({ entity_id: ann, metadata: { booked: 1, drafts: 1, standing: 1, listed: 3 } });

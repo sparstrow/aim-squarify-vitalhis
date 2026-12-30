@@ -2,7 +2,7 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AppointmentDetail, CoverResult, CreateOptions, TimeOffDecisionInput } from '@vitalhis/shared';
+import type { AppointmentDetail, CoverOtherWay, CoverResult, CreateOptions, TimeOffDecisionInput } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,7 @@ import { fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { TIME_OFF_SESSIONS_HELP } from './help';
+import { otherWayNote } from './text';
 
 /** For the middle of a line; names in it keep their capitals. */
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -65,6 +66,8 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
   const decided = a.timeOff?.state === 'declined' || a.timeOff?.state === 'clinic_cancelled' || a.timeOff?.state === 'cancelled';
   const [action, setAction] = useState<Action>(canBook ? 'cover' : 'declined');
   const [staffId, setStaffId] = useState('');
+  /** The same therapy somewhere else that day; null = as it was. */
+  const [way, setWay] = useState<CoverOtherWay | null>(null);
   const [date, setDate] = useState(toInputDate(was));
   const [time, setTime] = useState(hhmmOf(was));
   const [place, setPlace] = useState({ location: a.location ?? '', room: a.room ?? '' });
@@ -87,10 +90,22 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
     enabled: canPlan && canBook && !!awayId && action === 'cover' && sameTime,
     staleTime: 60_000,
   });
+  const ways = (sameTime && cover.data?.sessions.find((s) => s.id === a.id)?.otherWays) || [];
+  const service = action === 'cover' && way ? way.serviceName : a.serviceName;
   const { options, groups } = useMemo(() => {
     const everyone: ComboOption[] = (staff.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && s.id !== awayId).map((s) => ({ id: s.id, name: s.name }));
     const session = sameTime ? cover.data?.sessions.find((s) => s.id === a.id) : undefined;
     if (!session) return { options: everyone, groups: undefined };
+    if (way) {
+      const free = new Set(way.candidates.map((c) => c.staffId));
+      return {
+        options: [] as ComboOption[],
+        groups: [
+          { heading: 'Free then', options: way.candidates.map((c) => ({ id: c.staffId, name: c.name, note: c.coveredBefore ? 'covered them before' : c.preferred ? 'preferred' : c.seesClient ? 'sees this client' : undefined })) },
+          { heading: 'Everyone else', options: everyone.filter((s) => !free.has(s.id)) },
+        ].filter((g) => g.options.length),
+      };
+    }
     // With those only the family's wish for their own therapist rules out: it says so beside the name.
     const found = [...session.candidates, ...session.others.filter((c) => c.group === 'almost')];
     const listed = new Set(found.map((c) => c.staffId));
@@ -104,12 +119,12 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
         { heading: 'Everyone else', options: everyone.filter((s) => !listed.has(s.id)) },
       ].filter((g) => g.options.length),
     };
-  }, [staff.data, cover.data, sameTime, a.id, a.workspaceId, awayId]);
+  }, [staff.data, cover.data, sameTime, way, a.id, a.workspaceId, awayId]);
 
   const save = useMutation({
     mutationFn: () => {
       const when = { start: start?.toISOString() ?? '', location: place.location.trim() || null, room: place.room.trim() || null };
-      const body: TimeOffDecisionInput = action === 'cover' ? { action, staffId, ...when } : action === 'move' ? { action, ...when } : { action };
+      const body: TimeOffDecisionInput = action === 'cover' ? { action, staffId, ...(way ? { serviceId: way.serviceId } : {}), ...when } : action === 'move' ? { action, ...when } : { action };
       return api<AppointmentDetail>(`/appointments/${a.id}/time-off`, { method: 'POST', body });
     },
     onSuccess: (saved) => {
@@ -134,7 +149,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
   ];
   const { location, room } = place;
   const times = pickerTimes([start], length / 60_000);
-  const pickerSlot = times && { ...times, projectId: a.projectId, serviceName: a.serviceName, location: location.trim() || null, entryId: a.id };
+  const pickerSlot = times && { ...times, projectId: a.projectId, serviceName: service, location: location.trim() || null, entryId: a.id };
   const onConflict = useCallback((c: boolean) => setConflict(c), []);
 
   return (
@@ -171,6 +186,26 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
         </fieldset>
         {booking && (
           <>
+            {action === 'cover' && (ways.length > 0 || way) && (
+              <div className="space-y-1.5">
+                <HelpTarget help={TIME_OFF_SESSIONS_HELP.otherWay}>
+                  <Label htmlFor={`${ids}-service`}>Service that day</Label>
+                </HelpTarget>
+                <Combobox
+                  id={`${ids}-service`}
+                  value={way?.serviceId ?? ''}
+                  options={[{ id: '', name: `${a.serviceName}, as usual` }, ...(way && !ways.some((w) => w.serviceId === way.serviceId) ? [way] : []).concat(ways).map((w) => ({ id: w.serviceId, name: w.serviceName, note: `${w.candidates.length} free` }))]}
+                  placeholder={`${a.serviceName}, as usual`}
+                  onChange={(v) => {
+                    const next = ways.find((w) => w.serviceId === v) ?? null;
+                    setWay(next);
+                    setStaffId('');
+                    setPlace(next ? { location: next.location ?? '', room: '' } : { location: a.location ?? '', room: a.room ?? '' });
+                  }}
+                />
+                {way && <p className="text-xs text-amber-800 dark:text-warning">Ask the family first. {otherWayNote(way)}</p>}
+              </div>
+            )}
             {action === 'cover' && (
               <div className="space-y-1.5">
                 <HelpTarget help={TIME_OFF_SESSIONS_HELP.whoCovers}>
@@ -184,7 +219,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
                   <TherapistPicker
                     slot={pickerSlot}
                     value={staffId}
-                    about={[a.clientName, a.serviceName]}
+                    about={[a.clientName, service]}
                     canPick={(id) => id !== awayId && !!staff.data?.staff.some((x) => x.id === id && x.workspaceId === a.workspaceId)}
                     watch
                     onPick={setStaffId}
@@ -214,7 +249,8 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
                 end={end}
                 location={location}
                 projectId={a.projectId}
-                service={a.serviceName}
+                service={service}
+                {...(action === 'cover' && way ? { setting: way.setting } : {})}
                 staffId={action === 'cover' ? staffId : awayId}
                 onConflict={onConflict}
                 onClosed={setClosed}
@@ -228,7 +264,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
               start={start}
               end={end}
               projectId={a.projectId}
-              service={a.serviceName}
+              service={service}
               onChange={(p) => setPlace((x) => ({ ...x, ...p }))}
               onBlocked={setRoomBlocked}
             />

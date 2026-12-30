@@ -33,7 +33,7 @@ export function useRememberTabUser(userId: string | undefined) {
     try {
       sessionStorage.setItem(TAB_USER_KEY, userId);
     } catch {
-      // Storage unavailable: comeBack can't tell, and starts at Home.
+      // Storage unavailable: comeBack can't tell, and starts at the first page.
     }
   }, [userId]);
 }
@@ -50,16 +50,20 @@ function isTabOf(userId: string): boolean {
 
 export type SignOutReason = 'idle' | 'expired' | 'signed-out';
 
-/** Forget everything loaded and show the sign-in page, remembering the page this tab is on. */
+/**
+ * Forget everything loaded and show the sign-in page. A tab that was signed out by itself remembers
+ * the page it is on; after Sign out, signing in starts at the first page (the calendar).
+ */
 export async function leaveForSignIn(router: AnyRouter, queryClient: QueryClient, reason: SignOutReason) {
   const { href, state, pathname } = router.latestLocation;
-  queryClient.clear();
-  // Several requests can find out at once that the sign-in ended: the first one already left.
+  // Several requests can find out at once that the sign-in ended: the first one already left. Clearing
+  // again would cancel the session check the sign-in page is waiting for, and it couldn't open.
   if (pathname === '/login') return;
-  await router.navigate({ to: '/login', search: { reason }, state: { returnTo: { href, state } }, replace: true });
+  queryClient.clear();
+  await router.navigate({ to: '/login', search: { reason }, state: reason === 'signed-out' ? {} : { returnTo: { href, state } }, replace: true });
 }
 
-/** After signing in: back to the page this tab was on, or Home (also when someone else was using it). */
+/** After signing in: back to the page this tab was on, or the app's first page (also when someone else was using it). */
 export function comeBack(router: AnyRouter, userId: string, redirect: string | undefined) {
   const { returnTo } = router.latestLocation.state;
   if (!isTabOf(userId)) router.history.replace('/');

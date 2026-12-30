@@ -3,6 +3,7 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Info, Search, UserCog, Users, type LucideIcon } from 'lucide-react';
 import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { useOwnSessionsOnly } from '@/lib/session';
+import { useTabTitle } from '@/lib/tab-title';
 import { usePhone } from '@/lib/use-media';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -11,13 +12,13 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { PageHeader } from '@/components/states';
 import { PhoneMore } from '@/components/phone-more';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { CALENDAR_HELP } from './help';
 import { AppointmentDetailsPane } from '@/components/appointment-panel';
 import { DisciplineLegend } from './session-chip';
+import { FullDayButton } from './full-day';
 import { RemoveSession, SessionEditContext, SessionEditPane, type SessionEdit } from './session-edit';
 import { WEEK_STARTS_ON } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -29,48 +30,54 @@ const SCREENS: { to: '/calendar' | '/calendar/staff' | '/calendar/clients'; labe
 ];
 
 /**
- * "Calendar" header with links between Schedule, Staff view and Client view. Someone who sees only
- * their own sessions gets "My calendar" without the links: the other two views compare people.
+ * A calendar page: everything above the grid is packed close, and into the page's own margin, so the
+ * grid gets the height.
  */
-export function CalendarHeader({ description, actions }: { description: string; actions?: ReactNode }) {
+export function CalendarPage({ children }: { children: ReactNode }) {
+  return <div className="flex min-h-0 flex-1 flex-col gap-2 md:-my-3">{children}</div>;
+}
+
+/**
+ * The top line of a calendar page: the links between Schedule, Staff view and Client view, with the
+ * `showing` choice, the totals and the Key beside them (`children`, a CalendarStatus). The name of the
+ * page is in the top bar already. A phone has no room for `showing` here: the toolbar has it. Someone who sees only their own sessions gets "My calendar" without the links: the other two
+ * views compare people.
+ */
+export function CalendarHeader({ showing, children }: { showing?: ReactNode; children?: ReactNode }) {
+  const phone = usePhone();
   const own = useOwnSessionsOnly();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const screen = SCREENS.find((s) => s.to === pathname);
-  const tabTitle = screen && screen.to !== '/calendar' ? screen.label : 'Calendar';
-  if (own) {
-    return (
-      <div className="max-md:[&>div>div>p]:hidden">
-        <PageHeader title="My calendar" help={CALENDAR_HELP.mine} description="Your sessions, from Clockify. Click one for details." actions={actions} />
-      </div>
-    );
-  }
+  useTabTitle(own ? 'My calendar' : screen && screen.to !== '/calendar' ? screen.label : 'Calendar');
   return (
-    <div className="space-y-3">
-      <div className="max-md:[&>div>div>p]:hidden">
-        <PageHeader
-          title="Calendar"
-          tabTitle={tabTitle}
-          help={CALENDAR_HELP.calendar}
-          description={description}
-          actions={actions}
-        />
-      </div>
-      <div className="flex max-w-full min-w-0 items-center gap-1">
-      <nav aria-label="Calendar screens" className="inline-flex max-w-full overflow-x-auto rounded-lg border bg-muted/50 p-0.5">
-        {SCREENS.map(({ to, label, icon: Icon }) => (
-          <Link
-            key={to}
-            to={to}
-            activeOptions={{ exact: true }}
-            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-sm pointer-coarse:h-9"
-          >
-            <Icon className="size-3.5" aria-hidden="true" />
-            {label}
-          </Link>
-        ))}
-      </nav>
-      <HelpTarget help={CALENDAR_HELP.screens} label="the calendar screens"><span className="sr-only">Calendar screens</span></HelpTarget>
-      </div>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      {own ? (
+        <h1 className="text-lg leading-8 font-semibold tracking-tight">
+          <HelpTarget help={CALENDAR_HELP.mine}>My calendar</HelpTarget>
+        </h1>
+      ) : (
+        <div className="flex max-w-full min-w-0 items-center gap-1">
+          <h1 className="sr-only">Calendar</h1>
+          <nav aria-label="Calendar screens" className="inline-flex max-w-full overflow-x-auto rounded-lg border bg-muted/50 p-0.5">
+            {SCREENS.map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                activeOptions={{ exact: true }}
+                className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-sm pointer-coarse:h-9"
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <HelpTarget help={CALENDAR_HELP.calendar} label="the calendar">
+            {null}
+          </HelpTarget>
+        </div>
+      )}
+      {!phone && showing && <div className="flex items-center gap-4">{showing}</div>}
+      {children && <div className="@container min-w-0 flex-1 basis-72">{children}</div>}
     </div>
   );
 }
@@ -131,10 +138,10 @@ function DateNav(props: CalendarNav) {
 
 /**
  * The toolbar of every calendar, always in this order: the dates, what narrows them (search, Filter,
- * `options`), then what is shown and how (`showing`, `modes`) and New session (`action`).
+ * `tools`, `options`), then what is shown and how (`showing`, `modes`) and New session (`action`).
  * One row where it fits, else the dates and the view on the first and the rest on the second; on a
  * tablet the dates, search and Filter come first. It goes by its own width (a container query), so a
- * profile or an open sidebar counts too. On a phone: dates; search and Filter, with `options` folded;
+ * profile or an open sidebar counts too. On a phone: dates; search and Filter, with the rest folded;
  * then the view and New session, in thumb reach.
  */
 export function CalendarToolbar(props: {
@@ -144,26 +151,30 @@ export function CalendarToolbar(props: {
   searchPlaceholder: string;
   searchRef?: RefObject<HTMLInputElement | null>;
   filter?: ReactNode;
+  /** Advanced filter and saved views. */
+  tools?: ReactNode;
   options?: ReactNode;
   showing?: ReactNode;
   modes?: ReactNode;
   action?: ReactNode;
 }) {
-  const { nav, options, showing, modes, action } = props;
+  const { nav, tools, options, showing, modes, action } = props;
   // A phone's last row has room for one of the two beside New session.
   const phone = usePhone();
   const foldShowing = phone && !!nav && !!modes;
   const folded = foldShowing ? showing : null;
-  // One row from the width its controls need: with `options` they take more.
+  // One row from the width its controls need, the search giving way: with `options` they take more.
   // Too narrow for the dates and the view together (a tablet): the search and Filter go beside the
   // dates, the search giving way, so ticking a filter never moves the row; the rest goes below.
-  const [narrowOrder, viewOrder] = options ? ['@[94rem]:order-2 @[94rem]:w-auto', '@[94rem]:order-3'] : ['@[84rem]:order-2 @[84rem]:w-auto', '@[84rem]:order-3'];
+  const [narrowOrder, viewOrder] = options
+    ? ['@[79rem]:order-2 @[79rem]:w-auto @[79rem]:min-w-min @[79rem]:flex-1 @[79rem]:flex-nowrap', '@[79rem]:order-3']
+    : ['@[76rem]:order-2 @[76rem]:w-auto @[76rem]:min-w-min @[76rem]:flex-1 @[76rem]:flex-nowrap', '@[76rem]:order-3'];
   return (
     <div className="@container">
       <div className="flex flex-wrap items-center gap-2">
         {nav && <DateNav {...nav} />}
         <div className={cn('flex min-w-0 flex-wrap items-center gap-2 max-md:contents md:@max-[60rem]:contents', nav ? cn('order-3 w-full', narrowOrder) : 'order-1')}>
-          <div className="relative max-md:order-2 max-md:min-w-0 max-md:flex-1 max-md:basis-24 md:w-56 md:@max-[60rem]:order-2 md:@max-[60rem]:min-w-0 md:@max-[60rem]:flex-1 md:@max-[60rem]:basis-24">
+          <div className="relative max-md:order-2 max-md:min-w-0 max-md:flex-1 max-md:basis-24 md:max-w-56 md:min-w-28 md:flex-1 md:@max-[60rem]:max-w-none md:@max-[60rem]:order-2 md:@max-[60rem]:min-w-0 md:@max-[60rem]:basis-24">
             <Label htmlFor="calendar-search" className="sr-only">
               {props.searchPlaceholder}
             </Label>
@@ -172,7 +183,8 @@ export function CalendarToolbar(props: {
               ref={props.searchRef}
               id="calendar-search"
               type="search"
-              placeholder={phone ? 'Search' : `${props.searchPlaceholder} (/)`}
+              placeholder={phone ? 'Search' : props.searchPlaceholder}
+              title={`${props.searchPlaceholder} (/)`}
               className="h-8 pl-8 text-xs"
               value={props.search}
               onChange={(e) => props.onSearchChange(e.target.value)}
@@ -183,9 +195,10 @@ export function CalendarToolbar(props: {
             />
           </div>
           {props.filter}
-          {(options || folded) && (
+          {(tools || options || folded) && (
             <PhoneMore label="Options" className="gap-x-4 max-md:order-5 md:@max-[60rem]:order-3 md:@max-[60rem]:flex md:@max-[60rem]:items-center md:@max-[60rem]:gap-x-3" buttonClassName="max-md:order-4">
               {folded}
+              {tools}
               {options}
             </PhoneMore>
           )}
@@ -239,17 +252,19 @@ export function ToolbarSwitch({ label, help, checked, onChange }: { label: strin
 export const KEY_LIST = 'flex-col items-start gap-y-2';
 
 /**
- * The line under the toolbar: the totals on the left, the colours and the Key on the right. `marks`
+ * The totals on the left, the colours and the Key on the right: beside the calendar's links, or under
+ * the toolbar on a profile. `marks`
  * (the outlines, symbols and shading) are explained in the Key; a phone has the colours there too.
  */
-export function CalendarStatus({ summary, disciplines, only, draft, marks }: { /** Undefined while loading. */ summary?: ReactNode; disciplines: CalendarResponse['disciplines']; only?: readonly CalendarSession[]; draft?: boolean; marks?: ReactNode }) {
+export function CalendarStatus({ summary, disciplines, only, draft, marks, hours }: { /** Undefined while loading. */ summary?: ReactNode; disciplines: CalendarResponse['disciplines']; only?: readonly CalendarSession[]; draft?: boolean; marks?: ReactNode; /** The view has hours down the side: offer Full day. */ hours?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-x-4 gap-y-1 max-md:items-center">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums md:min-h-6" aria-live="polite">
         {summary ?? <Skeleton className="h-3.5 w-44" />}
       </div>
       <div className="flex shrink-0 items-center gap-3">
-        <DisciplineLegend part="colours" disciplines={disciplines} only={only} className="max-md:hidden" />
+        <DisciplineLegend part="colours" disciplines={disciplines} only={only} className="max-md:hidden @max-[48rem]:hidden" />
+        {hours && <FullDayButton />}
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="ghost" size="sm" className="h-6 gap-1.5 px-2 text-xs font-normal text-muted-foreground max-md:h-8 max-md:border">
@@ -279,7 +294,7 @@ export function CalendarStatus({ summary, disciplines, only, draft, marks }: { /
  * Edit, a drag and Duplicate put their form there instead, so the calendar stays in reach (`edit`,
  * from useSessionEdit); Cancel brings back what was there.
  */
-export function CalendarWithPane({ openId, onClose, onOpen, edit, children }: { openId: string | null; onClose: () => void; onOpen: (id: string) => void; edit: SessionEdit; children: ReactNode }) {
+export function CalendarWithPane({ page, openId, onClose, onOpen, edit, children }: { /** On a calendar page, not a profile. */ page?: boolean; openId: string | null; onClose: () => void; onOpen: (id: string) => void; edit: SessionEdit; children: ReactNode }) {
   const gone = (id: string) => id === openId && onClose();
   const { removing, closeRemoving } = edit;
   const onRemoved = useCallback(
@@ -302,11 +317,13 @@ export function CalendarWithPane({ openId, onClose, onOpen, edit, children }: { 
     const hidden = card.getBoundingClientRect().right - (scroller.getBoundingClientRect().left + scroller.clientWidth);
     if (hidden > 0) scroller.scrollBy({ left: hidden + 8, behavior: 'smooth' });
   }, [editing]);
+  // The form needs height for its fields, but a calendar page must not get longer than the screen.
+  const height = page ? 'md:min-h-64' : editing ? 'md:min-h-[34rem]' : 'md:min-h-92';
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.
   return (
     <SessionEditContext.Provider value={edit}>
-      <div ref={box} className={cn('flex flex-1 gap-4 max-md:min-h-0 md:[contain:size]', editing ? 'md:min-h-[34rem]' : 'md:min-h-80')}>
+      <div ref={box} className={cn('flex flex-1 gap-4 max-md:min-h-0 md:[contain:size]', height)}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         {editing ? (
           // A therapist change replaces the session: its old details are gone, so the pane closes.

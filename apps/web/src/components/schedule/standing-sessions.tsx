@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useCallback, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -10,7 +10,6 @@ import {
   NEEDS_ASSISTANT_TEXT,
   isAssistantService,
   notOfferedText,
-  isOtherLocation,
   usualLocationText,
   WEEKDAYS,
   goalProgress,
@@ -44,6 +43,7 @@ import { Combobox, durationTo, endTimeOf } from '@/components/appointment-panel'
 import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
+import { useFillLocation, usualOf } from '@/lib/usual-location';
 import { progressText } from '@/components/schedule/goal-progress';
 import { DurationField } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
@@ -152,27 +152,28 @@ export function warningText(w: StandingWarning): string {
   }
 }
 
+/** Monday to Sunday of the current week. */
+export const thisWeek = () => weekOf(isoToday());
+
 /** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
-export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
+export function StandingTally({ goal, standing, short = false }: { goal: ClientGoal; standing: readonly StandingSession[]; /** Under a label of its own: only the numbers, amber when it isn't enough. */ short?: boolean }) {
   const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
-  const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
-  if (!minutes.length) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
+  const minutes = standingMinutesInWeek(standing, goal, from, to);
+  if (!minutes.length && !short) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
   const p = goalProgress(goal, minutes, tolerance);
+  const text = `${progressText(p, goal.unit)}${short && goal.unit === 'sessions' ? (p.target === 1 ? ' session' : ' sessions') : ''}${p.status === 'over' ? ' (over)' : ''}${p.lengthDiffers && goal.sessionMinutes ? ` · not all ${minutesText(goal.sessionMinutes)}` : ''}`;
   return (
     <p
       className={cn(
-        'flex items-center gap-1 text-xs',
-        p.status === 'met' ? 'text-emerald-700 dark:text-emerald-400' : p.status === 'over' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
+        'flex items-center gap-1',
+        short ? 'text-sm tabular-nums' : 'text-xs',
+        p.status === 'met' ? 'text-emerald-700 dark:text-emerald-400' : p.status === 'over' || short ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
       )}
     >
       {p.status === 'met' && <Check className="size-3.5" aria-hidden="true" />}
-      <HelpTarget help={SCHEDULE_HELP.tally}>
-        Recurring sessions give {progressText(p, goal.unit)}
-        {p.status === 'over' && ' (over)'}
-        {p.lengthDiffers && goal.sessionMinutes && ` · not all ${minutesText(goal.sessionMinutes)}`}
-      </HelpTarget>
+      {short ? text : <HelpTarget help={SCHEDULE_HELP.tally}>Recurring sessions give {text}</HelpTarget>}
     </p>
   );
 }
@@ -348,14 +349,11 @@ export function StandingForm({
   const [staffId, setStaffId] = useState(standing?.staffId ?? '');
   const [weekday, setWeekday] = useState(String(standing?.weekday ?? 1));
   const [start, setStart] = useState(standing?.start ?? '09:00');
-  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60);
-  /** Where the client has a service (locations per service). */
-  const usualFor = (id: string) => {
-    const { enabled, services: set, options } = schedule.serviceLocations;
-    if (!enabled || isAssistantService(services.find((s) => s.id === id)?.name, rules)) return null;
-    return options.find((o) => o.id === set.find((x) => x.serviceId === id)?.locationId) ?? null;
-  };
-  const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usualFor(serviceId)?.clockifyValue ?? ''));
+  const [minutes, setMinutes] = useState<number | null>(standing?.minutes ?? schedule.goals.find((g) => g.services.some((x) => x.id === serviceId))?.sessionMinutes ?? 60);
+  const usual = usualOf(schedule, serviceId);
+  const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usual?.value ?? ''));
+  /** Filled in for a new one, and again for another service, until it's picked by hand. */
+  const [fillPlace, setFillPlace] = useState(!standing);
   const [room, setRoom] = useState(standing?.room ?? '');
   const [startsOn, setStartsOn] = useState(standing?.startsOn ?? (schedule.clientStartDate && schedule.clientStartDate > isoToday() ? schedule.clientStartDate : isoToday()));
   const [endsOn, setEndsOn] = useState(standing?.endsOn ?? '');
@@ -385,6 +383,19 @@ export function StandingForm({
   const first =
     day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
   const firstEnd = first && minutes ? new Date(first.getTime() + minutes * 60_000) : null;
+  useFillLocation({
+    on: fillPlace && !!serviceId,
+    existing: !!standing,
+    usual,
+    staffId: staffId || null,
+    start: first,
+    end: firstEnd,
+    location,
+    fill: (next) => {
+      setLocation(next);
+      setRoom('');
+    },
+  });
   const ignoreBlocked = useCallback(() => {}, []);
   const moving =
     !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || minutes !== standing.minutes);
@@ -428,7 +439,7 @@ export function StandingForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
+      <div className={cn('relative min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
         {!inDialog && (
           <h3 className="flex items-center gap-2 text-sm font-medium">
             <Repeat className="size-4 text-primary" aria-hidden="true" />
@@ -447,13 +458,14 @@ export function StandingForm({
             searchPlaceholder="Search services…"
             onChange={(id) => {
               setServiceId(id);
-              const usual = usualFor(id);
-              if (usual && isOtherLocation(location, usual.clockifyValue)) {
-                setLocation(usual.clockifyValue);
-                setRoom('');
+              const own = standing?.serviceId === id;
+              setFillPlace(!own);
+              if (own) {
+                setLocation(standing.location ?? '');
+                setRoom(standing.room ?? '');
               }
               // A new one takes the agreed session length of that service's current goal.
-              const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
+              const agreed = schedule.goals.find((g) => g.services.some((x) => x.id === id) && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(agreed);
             }}
           />
@@ -568,18 +580,16 @@ export function StandingForm({
           end={firstEnd}
           projectId={schedule.projectId}
           service={services.find((s) => s.id === serviceId)?.name ?? null}
+          usual={usual}
           onChange={(patch) => {
-            if (patch.location !== undefined) setLocation(patch.location);
+            if (patch.location !== undefined) {
+              setLocation(patch.location);
+              setFillPlace(false);
+            }
             if (patch.room !== undefined) setRoom(patch.room);
           }}
           onBlocked={ignoreBlocked}
         />
-        {usualFor(serviceId) && isOtherLocation(location, usualFor(serviceId)!.clockifyValue) && (
-          <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
-            <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-            {usualLocationText(usualFor(serviceId)!.name)}
-          </p>
-        )}
         {first && (
           <p className="-mt-3 text-xs text-muted-foreground">
             Room space shown for the next one,{' '}

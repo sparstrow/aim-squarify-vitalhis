@@ -249,15 +249,15 @@ for (const [i, [c, name, relationship, email]] of PARENTS.entries())
 type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null];
 const STANDING: Standing[] = [
   ['AT', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3, 5], '09:00', 180, 'Main Clinic', 'Room 1'],
-  ['AT', 'ABA Supervision', 'Priya Shah', [3], '10:00', 60, 'Main Clinic', 'Room 1'],
   ['BC', 'ABA Direct - Clinic', 'Alex Rivera', [2, 4], '09:00', 180, 'Main Clinic', 'Room 1'],
   ['BC', 'Speech Therapy - Clinic', 'Jordan Lee', [1], '15:00', 60, 'West Clinic', 'Speech Room'],
   ['CN', 'ABA Direct - Clinic', 'Nina Costa', [1, 3], '13:00', 180, 'West Clinic', 'Room A'],
   ['DB', 'Occupational Therapy - Clinic', 'Sam Okafor', [2, 4], '16:00', 60, 'Main Clinic', 'Gym'],
   ['EF', 'ABA Direct - In home', 'Grace Kim', [1, 2, 4], '15:00', 120, null, null],
+  // One goal for all their ABA, split between home and the clinic.
+  ['EF', 'ABA Direct - Clinic', 'Tess Nolan', [5], '13:00', 120, 'Main Clinic', 'Room 1'],
   ['FW', 'Speech Therapy - Clinic', 'Jordan Lee', [2, 4], '10:00', 60, 'West Clinic', 'Speech Room'],
   ['HI', 'ABA Direct - Clinic', 'Leo Martin', [1, 2, 3, 4, 5], '13:00', 120, 'Main Clinic', 'Room 2'],
-  ['HI', 'ABA Supervision', 'Priya Shah', [2], '14:00', 60, 'Main Clinic', 'Room 2'],
   ['IM', 'ABA Direct - Online', 'Omar Haddad', [1, 3], '16:00', 60, null, null],
   ['JW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 3], '10:00', 60, 'Main Clinic', 'Gym'],
   ['JW', 'Speech Therapy - Clinic', 'Jordan Lee', [5], '11:00', 60, 'West Clinic', 'Speech Room'],
@@ -308,29 +308,30 @@ await q(
   [C('BC').id, staff['Alex Rivera']!.id, ownerId],
 );
 
-// Weekly goals (the agreed schedule).
+// Weekly goals (the agreed schedule), each for the service's discipline.
+const goalFor = (service: string) => disc[SERVICES.find(([name]) => name === service)![1]!];
 const GOALS: [string, string, 'hours' | 'sessions', number, number | null][] = [
-  ['AT', 'ABA Direct - Clinic', 'hours', 9, 180], ['AT', 'ABA Supervision', 'sessions', 1, 60],
+  ['AT', 'ABA Direct - Clinic', 'hours', 9, 180],
   ['BC', 'ABA Direct - Clinic', 'hours', 6, 180], ['BC', 'Speech Therapy - Clinic', 'sessions', 1, 60],
   ['CN', 'ABA Direct - Clinic', 'hours', 9, 180], ['DB', 'Occupational Therapy - Clinic', 'sessions', 2, 60],
-  ['EF', 'ABA Direct - In home', 'hours', 6, 120], ['FW', 'Speech Therapy - Clinic', 'sessions', 2, 60],
+  ['EF', 'ABA Direct - In home', 'hours', 8, 120], ['FW', 'Speech Therapy - Clinic', 'sessions', 2, 60],
   ['HI', 'ABA Direct - Clinic', 'hours', 10, 120], ['JW', 'Occupational Therapy - Clinic', 'sessions', 2, 60],
   ['KB', 'ABA Direct - Clinic', 'hours', 6, 180], ['MR', 'ABA Direct - Clinic', 'hours', 6, 120],
 ];
 for (const [c, s, unit, amount, mins] of GOALS)
-  await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`, [C(c).id, svc[s], unit, amount, mins, startsOn, ownerId]);
+  await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`, [C(c).id, goalFor(s), unit, amount, mins, startsOn, ownerId]);
 
 // The new client: what the family agreed and when they can come (step 11a). No sessions yet.
 await addClientService('MS', 'ABA Direct - Clinic');
 await addClientService('MS', 'Speech Therapy - Clinic');
-await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'hours', 6, 120, $3, $4, $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], lastMonday, ownerId]);
-await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, svc['Speech Therapy - Clinic'], lastMonday, ownerId]);
+await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'hours', 6, 120, $3, $4, $4) RETURNING id`, [C('MS').id, disc['ABA'], lastMonday, ownerId]);
+await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, disc['Speech'], lastMonday, ownerId]);
 for (const [wd, from, to] of [[1, '15:00', '19:00'], [2, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
   await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
 await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, note, created_by) VALUES ($1, $2, $3, 'Family met him at the intake', $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], staff['Leo Martin']!.id, ownerId]);
 // Another new client, waiting for a schedule (Schedule Proposals: Needs a schedule).
 await addClientService('LC', 'Occupational Therapy - Clinic');
-await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 2, 60, $3, $4, $4) RETURNING id`, [C('LC').id, svc['Occupational Therapy - Clinic'], lastMonday, ownerId]);
+await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 2, 60, $3, $4, $4) RETURNING id`, [C('LC').id, disc['OT'], lastMonday, ownerId]);
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;
@@ -391,6 +392,11 @@ for (const monday of [lastMonday, thisMonday]) {
       await entry(c, s, st, date, start, minutes, l, room, { type: 'Standing' });
     }
   for (let wd = 1; wd <= 5; wd++) await entry(null, 'Admin Hours', 'Front Desk', dayOf(monday, wd), '09:00', 480, 'Main Clinic', null);
+}
+// Supervision is recorded with a timer as it happens, never booked: some of it since the 1st, for the count on the profile.
+for (const [c, start, minutes] of [['AT', '08:00', 90], ['BC', '10:00', 60], ['EF', '11:00', 45], ['HI', '13:00', 120]] as const) {
+  await addClientService(c, 'ABA Supervision');
+  await entry(c, 'ABA Supervision', 'Priya Shah', `${today.slice(0, 8)}01`, start, minutes, 'Main Clinic', null);
 }
 // A one-off assessment this week (still to be confirmed), and older sessions for a client who has since stopped.
 await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym', { status: 'To Be Confirmed', type: 'One-time' });
@@ -593,6 +599,11 @@ const skillsId = await one(
   [demoGroupsId, svc['Group Program'], groupStart, staff['Sam Okafor']!.id, ownerId],
 );
 await addClientService('FW', 'Social Skills Group');
+// Where each client has each service: where their recurring sessions are. Daniel's isn't picked yet, so the app suggests one.
+await q(`UPDATE client_services cs SET location_id = x.location_id, no_fixed_location = x.location_id IS NULL
+           FROM (SELECT ss.client_id, ss.service_id, min(l.id::text)::uuid AS location_id
+                   FROM standing_sessions ss LEFT JOIN locations l ON l.clockify_value = ss.location GROUP BY 1, 2) x
+          WHERE cs.client_id = x.client_id AND cs.service_id = x.service_id AND cs.client_id <> $1 RETURNING cs.client_id AS id`, [C('DB').id]);
 for (const [c, billing] of [['DB', 'prepaid'], ['JW', 'prepaid'], ['FW', 'session']] as const) {
   await q(`INSERT INTO program_clients (program_id, client_id, billing, staff_id, service_id, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`, [
     skillsId, C(c).id, billing, billing === 'session' ? staff['Group Programs']!.id : null, billing === 'session' ? svc['Social Skills Group'] : null, ownerId,
