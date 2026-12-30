@@ -109,7 +109,7 @@ describe('schedule proposals: recommend and adjust', () => {
       ['PT - Clinic', 0, false, 'No therapist who offers this service is free in the times they can come.'],
       ['Speech - Clinic', 1, true, null],
     ]);
-    expect(await lastAudit('proposal.recommended')).toEqual({ version: 1, sessions: 4, goals: 3, goalsMet: 2 });
+    expect(await lastAudit('proposal.recommended')).toEqual({ version: 1, sessions: 4, goals: 3, goalsMet: 2, toSort: 0 });
   });
 
   it('changes a session and re-checks it', async () => {
@@ -283,6 +283,58 @@ describe('schedule proposals: propose, reply, versions', () => {
     const items = ((await req('GET', '/api/schedule-proposals', h.scheduler!)).json() as ProposalList).items;
     expect(items.find((i) => i.clientName === 'New Client')!.status).toBe('withdrawn');
     expect((await req('POST', `/api/clients/${client}/proposal`, h.scheduler!, {})).statusCode).toBe(201);
+  });
+});
+
+describe('schedule proposals: delete', () => {
+  const statusOf = async (name: string) => ((await req('GET', '/api/schedule-proposals', h.scheduler!)).json() as ProposalList).items.find((i) => i.clientName === name)?.status;
+  const get = async (clientId: string) => (await req('GET', `/api/clients/${clientId}/proposal`, h.scheduler!)).json() as ClientProposalResponse;
+  let id2: string;
+  let c2: string;
+  beforeAll(async () => {
+    c2 = (await t.db.query<{ id: string }>(`SELECT id FROM clients WHERE name = 'Other Client'`)).rows[0]!.id;
+    id2 = ((await req('POST', `/api/clients/${c2}/proposal`, h.scheduler!, {})).json() as ClientProposalResponse).proposal!.id;
+  });
+
+  it('deletes one the family never got: the client needs a schedule again', async () => {
+    expect((await get(c2)).proposal).toMatchObject({ id: id2, canDelete: true });
+    expect(await statusOf('Other Client')).toBe('drafting');
+    expect((await req('DELETE', `/api/proposals/${id2}`, h.staff!)).statusCode).toBe(403);
+    const res = await req('DELETE', `/api/proposals/${id2}`, h.scheduler!);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ proposal: null, last: null });
+    expect(await lastAudit('proposal.deleted')).toEqual({ version: 1, sessions: 0 });
+    expect(await statusOf('Other Client')).toBe('needs_schedule');
+    // Hidden, not erased.
+    expect((await t.db.query(`SELECT 1 FROM schedule_proposals WHERE id = $1 AND deleted_at IS NOT NULL`, [id2])).rowCount).toBe(1);
+    expect((await req('DELETE', `/api/proposals/${id2}`, h.scheduler!)).statusCode).toBe(404);
+  });
+
+  it('also one that was withdrawn without being offered', async () => {
+    const again = ((await req('POST', `/api/clients/${c2}/proposal`, h.scheduler!, {})).json() as ClientProposalResponse).proposal!.id;
+    await req('POST', `/api/proposals/${again}/withdraw`, h.scheduler!);
+    expect((await get(c2)).last).toMatchObject({ id: again, status: 'withdrawn', canDelete: true });
+    expect((await req('DELETE', `/api/proposals/${again}`, h.scheduler!)).statusCode).toBe(200);
+    expect(await statusOf('Other Client')).toBe('needs_schedule');
+  });
+
+  it('never one that was marked as proposed, also when it’s withdrawn or being changed', async () => {
+    const p = ((await req('POST', `/api/clients/${c2}/proposal`, h.scheduler!, { weekOf: WEEK })).json() as ClientProposalResponse).proposal!;
+    await req('POST', `/api/proposals/${p.id}/sessions`, h.scheduler!, { weekday: 1, start: '10:00', end: '11:00', serviceId: svc['OT - Clinic'], staffId: id.Ann });
+    const refused = async () => {
+      const res = await req('DELETE', `/api/proposals/${p.id}`, h.scheduler!);
+      expect([res.statusCode, res.json().error.code]).toEqual([409, 'already_proposed']);
+    };
+    expect(((await req('POST', `/api/proposals/${p.id}/propose`, h.scheduler!)).json() as ClientProposalResponse).proposal!.canDelete).toBe(false);
+    await refused();
+    await req('POST', `/api/proposals/${p.id}/reply`, h.scheduler!, { reply: 'changes_requested' });
+    // Version 2 is a draft, but the family got version 1.
+    expect(((await req('POST', `/api/proposals/${p.id}/versions`, h.scheduler!)).json() as ClientProposalResponse).proposal!).toMatchObject({ status: 'drafting', canDelete: false });
+    await refused();
+    await req('POST', `/api/proposals/${p.id}/withdraw`, h.scheduler!);
+    await refused();
+    expect((await get(c2)).last).toMatchObject({ status: 'withdrawn', canDelete: false });
+    expect(await statusOf('Other Client')).toBe('withdrawn');
   });
 });
 

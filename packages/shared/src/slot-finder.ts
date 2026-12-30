@@ -190,6 +190,13 @@ export const therapistPickQuerySchema = z
     location: z.string().trim().min(1).max(120).nullable().default(null),
     /** Left out: from the service's name. */
     setting: z.enum(WORK_SETTINGS).nullable().optional(),
+    /**
+     * It will repeat every week from the first day: says who could take it for good, telling the sessions
+     * they have every week from the one-offs, and looks for sessions booked after the days asked too.
+     */
+    weekly: z.boolean().optional(),
+    /** A weekly session's last day, when it has one: what comes after isn't in its way. */
+    until: z.iso.date().nullable().optional(),
     ...pickIgnore,
   })
   .strict()
@@ -213,14 +220,38 @@ export const pickSessionSchema = z.object({
   start: z.string(),
   end: z.string(),
   location: z.string().nullable(),
+  /** A recurring one's last day, when it has one (only for a weekly session). */
+  until: z.string().nullable().optional(),
 });
 export type PickSession = z.infer<typeof pickSessionSchema>;
+
+/**
+ * Could they take a session every week? free: nothing in the way. sort: yes, once a few single days are sorted
+ * out (a one-off session, a day off). busy: another session every week then. Anything else has no answer here.
+ */
+export const WEEKLY_FITS = ['free', 'sort', 'busy'] as const;
+export type WeeklyFit = (typeof WEEKLY_FITS)[number];
+
+/** What can be in the way on single days without stopping a weekly session for good. */
+const SINGLE_DAY: readonly SlotProblemKind[] = ['booked', 'time_off', 'over_max', 'travel_gap'];
+
+/** `days`: how many were checked. `sessions`: what they have then, weekly ones as `recurring`. */
+export function weeklyFit(problems: readonly Pick<SlotProblem, 'kind' | 'dates'>[], sessions: readonly { kind: string }[], days: number): WeeklyFit | null {
+  // With one week checked, being booked or away then says nothing about the other weeks.
+  const some = (p: Pick<SlotProblem, 'kind' | 'dates'>) => p.dates.length > 0 && (p.dates.length < days || (days === 1 && (p.kind === 'booked' || p.kind === 'time_off')));
+  const everyWeek = sessions.some((s) => s.kind === 'recurring') || problems.some((p) => p.kind === 'booked' && !some(p));
+  if (!problems.every((p) => p.kind === 'booked' || (SINGLE_DAY.includes(p.kind) && some(p)))) return null;
+  if (everyWeek) return 'busy';
+  return problems.length || sessions.length ? 'sort' : 'free';
+}
 
 export const therapistPickSchema = slotCandidateSchema.extend({
   /** What they have then, soonest first. */
   sessions: z.array(pickSessionSchema),
   /** Booked with a client then, and why the two can't be a dyad when somebody said no. */
   dyadRefused: z.array(z.enum(DYAD_REFUSALS)),
+  /** Only when asked for a weekly session. */
+  weekly: z.enum(WEEKLY_FITS).nullable().optional(),
 });
 export type TherapistPick = z.infer<typeof therapistPickSchema>;
 
@@ -231,6 +262,8 @@ export const therapistPickResultSchema = z.object({
   /** False: not picked yet, or not one of ours, so its checks were left out. */
   clientChecked: z.boolean(),
   serviceChecked: z.boolean(),
+  /** A weekly session: the last day looked at for sessions already booked. */
+  bookedUntil: z.string().optional(),
   /** Every active therapist, in the order to ask them. */
   candidates: z.array(therapistPickSchema),
 });

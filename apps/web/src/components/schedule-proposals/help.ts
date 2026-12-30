@@ -11,6 +11,11 @@ export const PROPOSAL_HELP = {
     title: 'Statuses',
     body: 'Needs a schedule: no proposal yet. Drafting: being built. Proposed: sent to the family, slots on hold. Changes requested: the family asked for changes; make a new version. Accepted, Declined, Withdrawn: done.',
   },
+  remove: {
+    title: 'Delete or Withdraw',
+    body: 'Delete is for a proposal you never marked as proposed, such as a test or a false start: it leaves the list. Once a version was marked as proposed, the button is Withdraw: the proposal ends and stays in the list as Withdrawn, because the family may have it.',
+    note: 'A client who still needs a schedule goes back to Needs a schedule after Delete. The audit log keeps who deleted it.',
+  },
   hold: {
     title: 'On hold',
     body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block.',
@@ -56,7 +61,7 @@ export const PROPOSAL_HELP = {
   },
   recommend: {
     title: 'Recommend schedule',
-    body: 'Builds a week from the client’s weekly goals and the times they can come, checking every slot like the Slot Finder. It keeps to one therapist per service where it can, tries preferred therapists first, and uses the same time on each day.',
+    body: 'Builds a week from the client’s weekly goals and the times they can come, checking every slot like the Slot Finder. It keeps to one therapist per service where it can, tries preferred therapists first, and uses the same time on each day. When nobody is free every week, it takes someone with one single day in the way, such as a one-off session or a day off, and lists it under Days to sort out.',
     note: 'It replaces the sessions shown. Adjust any session afterwards.',
   },
   goals: {
@@ -65,7 +70,12 @@ export const PROPOSAL_HELP = {
   },
   week: {
     title: 'The week',
-    body: 'Days across, hours down. Shaded blocks are the times the client can come; cards are the proposed sessions. A red card has something in the way: click it to see what and change it.',
+    body: 'Days across, hours down. Shaded blocks are the times the client can come; cards are the proposed sessions. A red card has something in the way: click it to see what and change it. A card that says Except and a day is fine every other week: see Days to sort out below.',
+  },
+  sortDays: {
+    title: 'Days to sort out',
+    body: 'Therapists who are free every week except a few single days: a one-off session, a day off, or a week over their hours. For a one-off session you see who could take it. If nobody can, move it, or start this client after that day.',
+    note: 'Give it to them changes that other session right away, for that day only. You can wait until the family says yes: this is shown again when you accept.',
   },
   otherFits: {
     title: 'Other fits',
@@ -74,5 +84,6 @@ export const PROPOSAL_HELP = {
   therapist: {
     title: 'Therapist',
     body: 'Who could take this slot, checked like the Slot Finder: Fits first (preferred therapists at the top), then Almost fits with what’s in the way. “Could be a dyad with …” means they’re booked with one client both of you allow a dyad with: your call.',
+    note: 'The button beside the list shows everyone: who is free every week, who only has single sessions to sort out and who could take those, and who has another client every week.',
   },
 } satisfies HelpMap;

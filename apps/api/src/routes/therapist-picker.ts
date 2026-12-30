@@ -5,11 +5,12 @@ import {
   pickRank,
   sessionCoverQuerySchema,
   therapistPickQuerySchema,
-  type PickSession,
+  weeklyFit,
   type SessionCoverQuery,
   type SessionCoverResult,
   type TherapistPick,
   type TherapistPickResult,
+  type WeeklyFit,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -21,6 +22,7 @@ import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { HttpError } from '../lib/errors.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { evaluateSlot, isoWeekday, toMin, type Booking, type SlotClient, type SlotEvaluation } from '../lib/slot-finder.ts';
+import { daysToSort, loadWeeklySources, toPickSession, weeklySessions, weeksAfter } from '../lib/weekly-picks.ts';
 import { serviceByName } from '../lib/standing-scope.ts';
 
 /**
@@ -36,19 +38,6 @@ const clock = (min: number) => {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 };
 
-const toSession = (b: Booking): PickSession => ({
-  kind: b.source.kind,
-  id: b.source.id,
-  date: b.source.date,
-  weekStart: b.source.weekStart,
-  clientId: b.clientId,
-  clientName: b.clientName,
-  serviceName: b.serviceName,
-  start: clock(b.from),
-  end: clock(b.to),
-  location: b.location,
-});
-
 /** The people of an evaluation, with the sessions they have then, in the order to ask them. */
 function picks(ev: SlotEvaluation): TherapistPick[] {
   return ev.candidates
@@ -59,7 +48,7 @@ function picks(ev: SlotEvaluation): TherapistPick[] {
         // A recurring one is in the way every week: once is enough.
         .filter((b) => !seen.has(b.source.id) && !!seen.add(b.source.id))
         .sort((a, b) => a.source.date.localeCompare(b.source.date) || a.from - b.from)
-        .map(toSession);
+        .map(toPickSession);
       return {
         ...c,
         ...(pair ? { dyadWith: { clientName: pair.clientName, start: pair.start, end: pair.end } } : {}),
@@ -71,6 +60,10 @@ function picks(ev: SlotEvaluation): TherapistPick[] {
     .sort((a, b) => pickRank(a.c) - pickRank(b.c) || a.i - b.i)
     .map(({ c }) => c);
 }
+
+/** After who is free: the family's preferred therapists, then the fewest days to sort out. */
+const WEEKLY_ORDER: readonly (WeeklyFit | null)[] = ['free', 'sort', 'busy', null];
+const toSort = (c: TherapistPick) => daysToSort(c.problems, c.sessions).length;
 
 export async function therapistPickerRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
@@ -106,6 +99,29 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
     return { entries, drafts };
   }
 
+  /**
+   * For a session that repeats: a booked or drafted session that comes from a recurring one of that
+   * therapist's, at its own time, is that recurring one (once, from the first day it's in the way).
+   * Sessions booked after the days checked are added. Then says who could take it every week.
+   */
+  async function weeklyPicks(candidates: TherapistPick[], clashes: Map<string, Booking[]>, later: Map<string, Booking[]> | null, days: number): Promise<TherapistPick[]> {
+    const all = new Map(candidates.map((c) => [c.staffId, [...(clashes.get(c.staffId) ?? []), ...(later?.get(c.staffId) ?? [])]]));
+    const sources = await loadWeeklySources(db, tz, [...all.values()].flat());
+    return candidates
+      .map((c) => {
+        const sessions = weeklySessions(all.get(c.staffId)!, sources);
+        return { ...c, sessions, weekly: weeklyFit(c.problems, sessions, days) };
+      })
+      .map((c, i) => ({ c, i }))
+      .sort(
+        (a, b) =>
+          WEEKLY_ORDER.indexOf(a.c.weekly) - WEEKLY_ORDER.indexOf(b.c.weekly) ||
+          (a.c.weekly === 'sort' ? Number(b.c.preferred) - Number(a.c.preferred) || toSort(a.c) - toSort(b.c) : 0) ||
+          a.i - b.i,
+      )
+      .map(({ c }) => c);
+  }
+
   /** Who can take it. */
   app.post('/api/therapist-picker', { preHandler: guard }, async (req): Promise<TherapistPickResult> => {
     const q = therapistPickQuerySchema.parse(req.body);
@@ -128,7 +144,10 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
 
     // A closed day is nobody's working day: it's said once, not against each therapist.
     const span = { startMin: toMin(q.start), endMin: toMin(q.end) };
-    const holidays = await loadClosedDays(db, asked[0]!, asked[asked.length - 1]!);
+    // A weekly one goes on after the days asked: the same weekday, as far ahead as a series can be booked or up to its last day.
+    const last = asked[asked.length - 1]!;
+    const after = q.weekly ? weeksAfter(asked, q.until) : [];
+    const holidays = await loadClosedDays(db, asked[0]!, after[after.length - 1] ?? last);
     const closed = asked.flatMap((date) => {
       const hit = closedAt(holidays, { date, ...span }, q.location);
       return hit ? [{ date, name: hit.name }] : [];
@@ -136,8 +155,7 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
     const open = asked.filter((d) => !closed.some((c) => c.date === d));
     const dates = open.length ? open : asked;
 
-    const ev = await evaluateSlot(db, config, {
-      dates,
+    const slot = {
       start: q.start,
       end: q.end,
       serviceId,
@@ -147,9 +165,15 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
       drafts: plans,
       followSwaps: true,
       noHolds: !plans,
-      ignore: await ignored(q, dates),
-    });
-    const candidates = picks(ev);
+      ignore: await ignored(q, [...dates, ...after]),
+    };
+    const ev = await evaluateSlot(db, config, { dates, ...slot });
+    let candidates = picks(ev);
+    if (q.weekly) {
+      const openAfter = after.filter((date) => !closedAt(holidays, { date, ...span }, q.location));
+      const later = openAfter.length ? (await evaluateSlot(db, config, { dates: openAfter, ...slot })).clashes : null;
+      candidates = await weeklyPicks(candidates, ev.clashes, later, dates.length);
+    }
     await writeAudit(db, {
       ...auditContext(req),
       action: 'slot_finder.therapists_viewed',
@@ -164,7 +188,7 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
         clients: new Set(candidates.flatMap((c) => c.sessions.flatMap((s) => s.clientId ?? []))).size,
       },
     });
-    return { dates, closed, clientChecked: !!client, serviceChecked: !!serviceId, candidates };
+    return { dates, closed, clientChecked: !!client, serviceChecked: !!serviceId, ...(q.weekly ? { bookedUntil: after[after.length - 1] ?? last } : {}), candidates };
   });
 
   /** Who could cover the session a therapist has then. */

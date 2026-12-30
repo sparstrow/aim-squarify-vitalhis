@@ -31,12 +31,14 @@ With no time set (or none in effect that date), nothing is flagged.
 A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **Start a proposal** makes version 1, *Drafting*, planned from next Monday.
 
 - **Recommend schedule** splits each weekly goal into sessions by its shape (session length; flexible hours goals use up to 2 h sessions, flexible session goals 1 h), and tries every half-hour slot inside the client's times whose setting matches the service.
-  - Each slot is checked with the Slot Finder over **4 weeks** (setting **Proposal check weeks**) from the planning week, so time off, a last day or bookings in those weeks rule a therapist out.
+  - Each slot is checked with the Slot Finder over **4 weeks** (setting **Proposal check weeks**) from the planning week, so time off, a last day or bookings in those weeks count. Sessions already booked or drafted are looked for up to 26 weeks ahead.
+  - **Free every week first.** Only for what's left once every goal has been tried with those therapists, it takes one who is free every week except **one single day** (a one-off session, a day off, a week over their hours or too little time to travel). Never one with two or more such days, or another client every week. Days in the past or when the clinic is closed don't count. This is the [therapist picker](../therapist-picker/README.md)'s weekly answer (`weeklyFit`, `apps/api/src/lib/weekly-picks.ts`).
   - It prefers, in order: therapists already on this client's schedule; one therapist covering the whole goal; the Slot Finder's order (preferred therapists, those who see the client, those under their hours goal, least booked); then the same start time on as many days as possible, spread across the week.
   - The client is never double-booked. Bigger goals are placed first. What it can't place is noted per goal.
 - **Goals** shows each goal met or short ("4 of 6 h"), with Recommend's reason.
 - **The week**: days across, hours down. The client's times are shaded and each session is a card. A card with anything in the way is red with a warning sign; "N other fits" counts other free therapists.
-- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot) or location, or to remove it. **Add session** adds one. Every change is re-checked.
+- **Days to sort out**: under the week (and in the session, and when accepting), each therapist who is free every week except single days, picked by Recommend or by hand: the day, what they have then, who could take it and **Give it to them** (the therapist picker's, saved at once for that day only). It's worked out again each time the proposal is read, so a day goes from the list once its session is moved or given away. Its card has an orange outline and says *Except* and the day; it isn't counted as needing a look. A therapist whose other weekly session only starts after the weeks checked gets a red line.
+- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out) or location, or to remove it. **Add session** adds one. Every change is re-checked.
 
 Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
 
@@ -46,11 +48,12 @@ Deviations from the plan, kept small on purpose: sessions are moved by editing t
 - **Summary to send**: days, times, services and therapists' first names, with Copy and Print. The app sends nothing.
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
 - **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
-- **Withdraw** ends a drafting or proposed proposal (holds released); a new one can then be started.
+- **Delete** is for a proposal no version of which was ever marked as proposed (a test, a false start), open or withdrawn. It's a soft delete (`deleted_at`): it's gone from the list and the profile, and a client who still needs a schedule is *Needs a schedule* again.
+- **Withdraw** takes its place once a version was marked as proposed: it ends the proposal (holds released) and keeps it in the list, because the family may have it. A new one can then be started.
 - **Schedule Proposals page** (menu, under Planning, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no recurring sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
 
 ### 11d: accept
-- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the same number of weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the recurring sessions afterwards.
+- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the same number of weeks from its first day on or after that date, and the dialog lists what no longer fits, and the single days to sort out with who could take them. You can still accept (it asks first) and fix the recurring sessions afterwards.
 - Accepting, in one transaction: a **recurring session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
 - Nothing goes to Clockify at acceptance: weekly drafts include the recurring sessions from the start week and publish them with the week.
 - The Proposal then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have recurring sessions).
@@ -99,11 +102,12 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | POST | `/api/proposals/:id/reply` | `{reply: changes_requested\|declined, note?, cantDo?: sessionId[]}`; 409 `not_proposed`. Declined returns `{proposal: null}` |
 | POST | `/api/proposals/:id/versions` | → 201; 409 `not_changes_requested` |
 | POST | `/api/proposals/:id/withdraw` | → `{proposal: null}` |
+| DELETE | `/api/proposals/:id` | Soft delete → `{proposal: null, last}`; 409 `already_proposed` once a version was marked as proposed |
 | POST | `/api/proposals/:id/accept-check` | `{startDate}` → `{proposal}` checked from that date; nothing saved. 400 `start_in_past`, 409 `not_proposed` |
 | POST | `/api/proposals/:id/accept` | `{startDate}` → `{standingSessions, startDate}`; 409 `missing_therapist`, `client_excluded`, `not_proposed` |
 | GET | `/api/schedule-proposals` | `{items: [{clientId, clientName, status (needs_schedule or a proposal status), proposalId, version, sessions, holdUntil, updatedAt}]}` |
 
-A proposed version can't change: 409 `not_drafting`. With no open proposal, `GET /api/clients/:id/proposal` also returns `last: {status, version, startDate, at}` for the latest one. The proposal carries `holdUntil`, `version.replyNote`, each session's `cantDo`, and `history` (earlier versions with their reply and sessions).
+A proposed version can't change: 409 `not_drafting`. With no open proposal, `GET /api/clients/:id/proposal` also returns `last: {id, canDelete, status, version, startDate, at}` for the latest one. The proposal carries `canDelete`, `holdUntil`, `version.replyNote`, each session's `cantDo`, `weekly` (`free`, `sort`, `busy` or null), `inTheWay` (the therapist's sessions then) and `sortDays`, and `history` (earlier versions with their reply and sessions).
 
 The checks add:
 
@@ -116,14 +120,15 @@ The checks add:
 - Audit (same transaction, ids only):
   - `client.availability_updated` `{change: created|updated|deleted, availabilityId}`;
   - `client.service_staff_updated` `{added, removed, changed, kept}`.
-  - `proposal.viewed` `{version, sessions}`;
+  - `proposal.viewed` `{version, sessions, clients?}` (`clients`: how many other clients it names, in the way);
   - `proposal.created` `{version}`;
-  - `proposal.recommended` `{version, sessions, goals, goalsMet}`;
+  - `proposal.recommended` `{version, sessions, goals, goalsMet, toSort}`;
   - `proposal.session_changed` `{change: added|updated|removed, sessionId}`;
   - `proposal.proposed` `{version, sessions, holdDays}`;
   - `proposal.reply_recorded` `{version, reply, sessionsMarked, note: boolean}` (never the note itself);
   - `proposal.version_created` `{version}`;
   - `proposal.withdrawn` `{version}`;
+  - `proposal.deleted` `{version, sessions}`;
   - `proposal.list_viewed` `{items}`;
   - `proposal.accepted` `{version, standingSessions, startDate}`, plus `client.standing_session_created` `{standingSessionId, serviceId, staffId, proposalId}` per session.
 - `settings.updated` records `proposalHoldDays` when changed.

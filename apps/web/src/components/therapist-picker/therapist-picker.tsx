@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Check, ChevronDown, ChevronRight, Loader2, Search, SearchX, UserRoundSearch, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,10 +13,12 @@ import {
   type PickSession,
   type SessionCoverQuery,
   type SessionCoverResult,
+  type SlotProblem,
   type SlotGroup,
   type TherapistPick,
   type TherapistPickQuery,
   type TherapistPickResult,
+  type WeeklyFit,
 } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +41,9 @@ import { PICKER_HELP } from './help';
 
 /** The session in a form, as far as it's filled in; null until it has a day and a time. */
 export type PickerSlot = TherapistPickQuery;
+
+/** The session is part of a weekly schedule the family hasn't agreed to yet: said before another one is changed for it. */
+const NotAgreed = createContext(false);
 
 /** The days and times to check. A session past midnight is checked up to midnight. */
 export function pickerTimes(starts: readonly (Date | null)[], minutes: number | null): Pick<PickerSlot, 'dates' | 'start' | 'end'> | null {
@@ -71,15 +76,18 @@ const pickQuery = (slot: PickerSlot | null, enabled: boolean) => ({
   staleTime: 30_000,
 });
 
+const weekdayName = (d: string) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(`${d}T00:00:00`));
 const time = (s: Pick<PickSession, 'start' | 'end'>) => `${formatHm(s.start)}–${formatHm(s.end)}`;
 /** What they have then, in words. */
 function sessionText(s: PickSession, days: number): string {
   const what = s.clientName ? `Has ${s.clientName}` : `Busy with ${s.serviceName ?? 'other work'}`;
-  const kind = s.kind === 'draft' ? ' (draft)' : s.kind === 'recurring' ? ' (every week)' : '';
+  const kind = s.kind === 'draft' ? ' (draft)' : s.kind === 'recurring' ? (s.until ? ` (every week until ${day(s.until)})` : ' (every week)') : '';
   return `${what}, ${days > 1 && s.kind !== 'recurring' ? `${day(s.date)}, ` : ''}${time(s)}${kind}`;
 }
 /** Sessions named before "and N more". */
 const SESSIONS_SHOWN = 3;
+/** For a weekly session: how many people's one-off sessions are looked up without asking (each is a check of its own). */
+const SORTED_AHEAD = 3;
 /** People listed for a cover before "Show all". */
 const COVERS_SHOWN = 6;
 
@@ -95,6 +103,7 @@ export function TherapistPicker({
   canPick,
   watch,
   disabled,
+  notAgreed = false,
   onPick,
   children,
 }: {
@@ -110,6 +119,8 @@ export function TherapistPicker({
   /** Check the therapist in the form too (something about the session changed, or it's new). */
   watch: boolean;
   disabled?: boolean;
+  /** A proposal's session: the family hasn't said yes yet. */
+  notAgreed?: boolean;
   onPick: (staffId: string) => void;
   children: ReactNode;
 }) {
@@ -141,7 +152,7 @@ export function TherapistPicker({
       </div>
       {picked && busyWith.length > 0 && (
         <p className={cn('text-xs', picked.dyadWith ? 'text-muted-foreground' : 'text-warning')} role="status">
-          {picked.name}: {sessionText(busyWith[0]!, check.data!.dates.length).replace(/^Has/, 'has')}
+          {picked.name}: {sessionText(busyWith[0]!, slot?.weekly ? 2 : check.data!.dates.length).replace(/^Has/, 'has')}
           {busyWith.length > 1 ? ` and ${busyWith.length - 1} more` : ''}.{picked.dyadWith ? ' Could be a dyad.' : ''}{' '}
           <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setOpen({ cover: value })}>
             See who could cover it
@@ -149,25 +160,45 @@ export function TherapistPicker({
         </p>
       )}
       {open && (
-        <PickerDialog
-          slot={slot}
-          value={value}
-          currentStaffId={currentStaffId ?? null}
-          about={about}
-          canPick={canPick}
-          cover={open.cover}
-          onPick={(id) => {
-            onPick(id);
-            setOpen(null);
-          }}
-          onClose={() => setOpen(null)}
-        />
+        <NotAgreed value={notAgreed}>
+          <PickerDialog
+            slot={slot}
+            value={value}
+            currentStaffId={currentStaffId ?? null}
+            about={about}
+            canPick={canPick}
+            cover={open.cover}
+            onPick={(id) => {
+              onPick(id);
+              setOpen(null);
+            }}
+            onClose={() => setOpen(null)}
+          />
+        </NotAgreed>
       )}
     </div>
   );
 }
 
-const GROUPS: { group: SlotGroup; title: string; help: (typeof PICKER_HELP)[keyof typeof PICKER_HELP]; none: string }[] = [
+interface PickGroup {
+  key: string;
+  title: string;
+  help: (typeof PICKER_HELP)[keyof typeof PICKER_HELP];
+  none: string;
+  has: (c: TherapistPick) => boolean;
+}
+const WEEKLY_GROUPS: PickGroup[] = [
+  ...(
+    [
+      ['free', 'Free every week', PICKER_HELP.weeklyFree],
+      ['sort', 'Free every week, once these are sorted out', PICKER_HELP.weeklySort],
+      ['busy', 'Has another session every week', PICKER_HELP.weeklyBusy],
+    ] as const
+  ).map(([fit, title, help]) => ({ key: fit, title, help, none: 'Nobody is free every week with nothing in the way. The people below are the closest.', has: (c: TherapistPick) => c.weekly === (fit satisfies WeeklyFit) })),
+  { key: 'almost', title: 'One thing in the way', help: PICKER_HELP.weeklyAlmost, none: 'No one.', has: (c) => !c.weekly && c.group === 'almost' },
+  { key: 'cant', title: 'Not a good match', help: PICKER_HELP.cant, none: 'No one.', has: (c) => !c.weekly && c.group === 'cant' },
+];
+const DAY_GROUPS: { group: SlotGroup; title: string; help: (typeof PICKER_HELP)[keyof typeof PICKER_HELP]; none: string }[] = [
   { group: 'fits', title: 'Available', help: PICKER_HELP.available, none: 'Nobody is free with nothing in the way. The people below are the closest.' },
   { group: 'almost', title: 'One thing in the way', help: PICKER_HELP.almost, none: 'No one.' },
   { group: 'cant', title: 'Not a good match', help: PICKER_HELP.cant, none: 'No one.' },
@@ -199,7 +230,10 @@ function PickerDialog({
   const r = who.data;
   const wanted = search.trim().toLowerCase();
   const shown = useMemo(() => (r?.candidates ?? []).filter((c) => !wanted || c.name.toLowerCase().includes(wanted)), [r, wanted]);
-  const when = slot && `${slot.dates.length > 1 ? `${slot.dates.length} days from ${day(slot.dates[0]!)}` : day(slot.dates[0]!)}, ${formatHm(slot.start)}–${formatHm(slot.end)}`;
+  const when = slot && `${slot.weekly ? `Every ${weekdayName(slot.dates[0]!)} from ${day(slot.dates[0]!)}` : slot.dates.length > 1 ? `${slot.dates.length} days from ${day(slot.dates[0]!)}` : day(slot.dates[0]!)}, ${formatHm(slot.start)}–${formatHm(slot.end)}`;
+  const weekly = !!slot?.weekly;
+  const groups: PickGroup[] = weekly ? WEEKLY_GROUPS : DAY_GROUPS.map(({ group, ...g }) => ({ ...g, key: group, has: (c: TherapistPick) => c.group === group }));
+  const sortFirst = (r?.candidates ?? []).filter((c) => c.weekly === 'sort').slice(0, SORTED_AHEAD).map((c) => c.staffId);
   const missing = r && [...(r.clientChecked ? [] : ['client']), ...(r.serviceChecked ? [] : ['service'])];
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -245,6 +279,11 @@ function PickerDialog({
                   </AlertDescription>
                 </Alert>
               )}
+              {weekly && r.bookedUntil && (
+                <p className="text-xs text-muted-foreground">
+                  Hours, time off and limits are checked for {r.dates.length === 1 ? 'the first week' : `the first ${r.dates.length} weeks`}, and sessions already booked until {day(r.bookedUntil)}.
+                </p>
+              )}
               {missing!.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   No {missing!.join(' or ')} to check yet, so {missing!.includes('service') ? 'who offers it' : ''}
@@ -261,18 +300,18 @@ function PickerDialog({
                   No therapist has that name.
                 </EmptyState>
               ) : (
-                GROUPS.map((g) => {
-                  const list = shown.filter((c) => c.group === g.group);
+                groups.map((g, at) => {
+                  const list = shown.filter(g.has);
                   // While searching, only the groups with someone in them.
-                  if (!list.length && (wanted || g.group !== 'fits')) return null;
+                  if (!list.length && (wanted || at > 0)) return null;
                   return (
-                    <section key={g.group} aria-label={g.title}>
+                    <section key={g.key} aria-label={g.title}>
                       <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
-                        {g.group === 'fits' && <Check className="size-4 text-success" aria-hidden="true" />}
+                        {at === 0 && <Check className="size-4 text-success" aria-hidden="true" />}
                         <HelpTarget help={g.help}>
                           {g.title} ({list.length})
                         </HelpTarget>
-                        {g.group === 'fits' && (
+                        {at === 0 && (
                           <span className="ml-auto text-xs font-normal text-muted-foreground">
                             <HelpTarget help={PICKER_HELP.hours}>Hours this week</HelpTarget>
                           </span>
@@ -287,13 +326,15 @@ function PickerDialog({
                               key={c.staffId}
                               c={c}
                               days={r.dates.length}
+                              weekly={weekly}
+                              toSort={sortFirst.includes(c.staffId) || (c.weekly === 'sort' && c.staffId === value) ? slot : undefined}
                               picked={c.staffId === value}
                               badge={c.staffId === currentStaffId ? 'Has this session now' : undefined}
                               action={
                                 c.staffId === value ? (
                                   <span className="text-xs text-muted-foreground">Picked</span>
                                 ) : canPick(c.staffId) && !c.problems.some((p) => p.kind === 'excluded' || p.kind === 'gender_rule') ? (
-                                  <Button type="button" size="sm" variant={g.group === 'fits' ? 'default' : 'outline'} aria-label={`Choose ${c.name}`} onClick={() => onPick(c.staffId)}>
+                                  <Button type="button" size="sm" variant={at === 0 ? 'default' : 'outline'} aria-label={`Choose ${c.name}`} onClick={() => onPick(c.staffId)}>
                                     Choose
                                   </Button>
                                 ) : (
@@ -322,7 +363,26 @@ function PickerDialog({
 }
 
 /** One therapist: who they are to this client, their hours, and what is in the way. */
-function Person({ c, days, picked, badge, action, children }: { c: TherapistPick; days: number; picked?: boolean; badge?: string; action: ReactNode; children?: ReactNode }) {
+function Person({
+  c,
+  days,
+  weekly,
+  toSort,
+  picked,
+  badge,
+  action,
+  children,
+}: {
+  c: TherapistPick;
+  days: number;
+  /** For a session that repeats every week. */
+  weekly?: boolean;
+  /** The session in the form: say who could take each session in the way. */
+  toSort?: PickerSlot;
+  picked?: boolean; badge?: string;
+  action: ReactNode;
+  children?: ReactNode;
+}) {
   const wantsMore = c.minWeekHours !== null && c.weekHours < c.minWeekHours;
   const others = c.problems.filter((p) => p.kind !== 'booked');
   const more = c.sessions.length - SESSIONS_SHOWN;
@@ -340,7 +400,7 @@ function Person({ c, days, picked, badge, action, children }: { c: TherapistPick
             {wantsMore && <Badge variant="secondary">Wants more hours</Badge>}
             {days > 1 && c.fitsDays > 0 && c.fitsDays < days && (
               <Badge variant="outline">
-                Free {c.fitsDays} of {days} days
+                Free {c.fitsDays} of {weekly ? `the first ${days} weeks` : `${days} days`}
               </Badge>
             )}
           </div>
@@ -350,8 +410,9 @@ function Person({ c, days, picked, badge, action, children }: { c: TherapistPick
               {c.minWeekHours !== null || c.maxWeekHours !== null ? ` (goal ${c.minWeekHours ?? 0}–${c.maxWeekHours ?? '∞'} h)` : ''}
             </span>
             {c.sessions.slice(0, SESSIONS_SHOWN).map((s) => (
-              <span key={s.id} className="text-warning">
-                {sessionText(s, days)}
+              <span key={s.id} className={cn('text-warning', toSort && 'basis-full')}>
+                {sessionText(s, weekly ? 2 : days)}
+                {toSort && s.clientId && <WhoCould s={s} slot={toSort} />}
               </span>
             ))}
             {more > 0 && <span className="text-warning">and {more} more</span>}
@@ -365,6 +426,7 @@ function Person({ c, days, picked, badge, action, children }: { c: TherapistPick
             {others.map((p) => (
               <span key={p.kind} className="text-warning">
                 {problemText(p, days)}
+                {c.weekly === 'sort' && p.kind === 'time_off' && <span className="text-muted-foreground"> (find cover for the new session then)</span>}
               </span>
             ))}
           </div>
@@ -376,6 +438,84 @@ function Person({ c, days, picked, badge, action, children }: { c: TherapistPick
   );
 }
 
+/** Short: whether somebody else could take a session that is in the way. */
+function WhoCould({ s, slot }: { s: PickSession; slot: PickerSlot }) {
+  const covers = useQuery(coverQuery(s, slot));
+  const r = covers.data;
+  if (covers.isError) return <span className="text-muted-foreground"> · couldn’t check who could take it</span>;
+  if (!r) return <span className="text-muted-foreground"> · checking who could take it…</span>;
+  const free = r.candidates.filter((c) => c.group === 'fits').map((c) => c.name);
+  return free.length ? (
+    <span className="text-foreground"> · {namesText(free)} could take it</span>
+  ) : (
+    <span className="text-muted-foreground"> · nobody is free to take it: move it, or start later</span>
+  );
+}
+const namesText = (names: string[]) => (names.length > 2 ? `${names[0]}, ${names[1]} or ${names.length - 2} more` : names.join(' or '));
+
+const monthDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const shortDay = (d: string) => monthDay.format(new Date(`${d}T00:00:00`));
+/** "Jan 11", "Jan 11 and Feb 1", "Jan 11 and 2 more days". Said after the weekday. */
+export const daysText = (days: readonly string[]) => (days.length > 2 ? `${shortDay(days[0]!)} and ${days.length - 1} more days` : days.map(shortDay).join(' and '));
+
+/**
+ * Outside the list: a therapist who is free every week except a few single days, what each is, who
+ * could take the session that day, and the button that gives it to them.
+ */
+export function DaysToSort({ name, days, sessions, problems, slot, notAgreed = false }: { name: string; days: readonly string[]; sessions: readonly PickSession[]; problems: readonly SlotProblem[]; slot: PickerSlot; notAgreed?: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const seesStaff = useCan('staff.read');
+  return (
+    <NotAgreed value={notAgreed}>
+      <div className="space-y-1.5 text-xs">
+        <p className="text-sm">
+          <span className="font-medium">{name}</span> is free every {weekdayName(slot.dates[0]!)} except {daysText(days)}.
+        </p>
+        <ul className="space-y-1.5">
+          {sessions.map((s) => (
+            <li key={s.id} className="space-y-1">
+              <p className="text-warning">
+                {sessionText(s, 2)}
+                {seesStaff && s.clientId && <WhoCould s={s} slot={slot} />}
+              </p>
+              {seesStaff && s.clientId && (
+                <>
+                  <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-xs text-primary" aria-expanded={open === s.id} onClick={() => setOpen((o) => (o === s.id ? null : s.id))}>
+                    {open === s.id ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                    Who could take {s.clientName}’s session?
+                  </Button>
+                  {open === s.id && <CoverList s={s} freeing={name} slot={slot} currentStaffId={null} />}
+                </>
+              )}
+            </li>
+          ))}
+          {problems
+            .filter((p) => p.kind !== 'booked')
+            .map((p) => (
+              <li key={p.kind} className="text-warning">
+                {problemText(p, Infinity)}
+                {p.kind === 'time_off' && <span className="text-muted-foreground"> · find cover for the new session then</span>}
+              </li>
+            ))}
+        </ul>
+      </div>
+    </NotAgreed>
+  );
+}
+
+/** What to do about a session in the way of one that will repeat every week. */
+function nextStep(s: PickSession, freeing: string, free: string[]): string {
+  if (s.kind === 'recurring' && s.until)
+    return `It ends on ${day(s.until)}: start the new weekly session after that${free.length ? `, or ${namesText(free)} could take it until then` : ''}.`;
+  if (s.kind === 'recurring')
+    return free.length
+      ? `${namesText(free)} could take it over every week. Then ${freeing} is free for good.`
+      : `Nobody else is free for it every week. Pick another therapist, or another day or time.`;
+  return free.length
+    ? `This one day only: ${namesText(free)} could take it.`
+    : `This one day only, and nobody else is free for it. Move it to another time, or start the new weekly session after ${day(s.date)}.`;
+}
+
 /** The sessions a busy therapist has then, and who could take each. */
 function Covers({ c, slot, currentStaffId, open, onToggle }: { c: TherapistPick; slot: PickerSlot; currentStaffId: string | null; open: boolean; onToggle: () => void }) {
   const sessions = c.sessions.filter((s) => s.clientId);
@@ -383,7 +523,7 @@ function Covers({ c, slot, currentStaffId, open, onToggle }: { c: TherapistPick;
     <div className="mt-1.5">
       <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 px-2 text-xs text-primary" aria-expanded={open} onClick={onToggle}>
         {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-        Who could cover {sessions.length === 1 ? `${sessions[0]!.clientName}’s session` : `their ${sessions.length} sessions`}?
+        {c.weekly ? 'What to do about' : 'Who could cover'} {sessions.length === 1 ? `${sessions[0]!.clientName}’s session` : `their ${sessions.length} sessions`}?
       </Button>
       {open && (
         <div className="mt-1 space-y-3">
@@ -396,22 +536,31 @@ function Covers({ c, slot, currentStaffId, open, onToggle }: { c: TherapistPick;
   );
 }
 
-function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freeing: string; slot: PickerSlot; currentStaffId: string | null }) {
-  const [all, setAll] = useState(false);
-  const ignore = { ...(slot.entryId ? { entryId: slot.entryId } : {}), ...(slot.draftId ? { draftId: slot.draftId } : {}), ...(slot.standingId ? { standingId: slot.standingId } : {}) };
-  // A recurring one is in the way on its own weekday only.
-  const weekday = (d: string) => new Date(`${d}T00:00:00`).getDay();
+const ignoreOf = (slot: PickerSlot) => ({ ...(slot.entryId ? { entryId: slot.entryId } : {}), ...(slot.draftId ? { draftId: slot.draftId } : {}), ...(slot.standingId ? { standingId: slot.standingId } : {}) });
+const weekdayOf = (d: string) => new Date(`${d}T00:00:00`).getDay();
+
+const coverQuery = (s: PickSession, slot: PickerSlot) => {
+  const ignore = ignoreOf(slot);
+  // A recurring one is in the way on its own weekday only. One that starts after the days checked: its first day.
+  const weeks = slot.dates.filter((d) => d >= s.date && (!s.until || d <= s.until) && weekdayOf(d) === weekdayOf(s.date));
   const body: SessionCoverQuery = {
     kind: s.kind,
     id: s.id,
-    dates: s.kind === 'recurring' ? slot.dates.filter((d) => d >= s.date && weekday(d) === weekday(s.date)) : [s.date],
+    dates: s.kind === 'recurring' && weeks.length ? weeks : [s.date],
     ...(Object.keys(ignore).length ? { ignore } : {}),
   };
-  const covers = useQuery({
+  return {
     queryKey: ['therapist-picker', 'cover', body],
     queryFn: () => api<SessionCoverResult>('/therapist-picker/cover', { method: 'POST', body }),
     staleTime: 30_000,
-  });
+  };
+};
+
+function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freeing: string; slot: PickerSlot; currentStaffId: string | null }) {
+  const [all, setAll] = useState(false);
+  const notAgreed = useContext(NotAgreed);
+  const ignore = ignoreOf(slot);
+  const covers = useQuery(coverQuery(s, slot));
   const plans = useCan('schedule.plan');
   const creates = useCan('appointments.create');
   const edits = useCan('appointments.edit');
@@ -420,7 +569,8 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
   const give = useGiveSession(s);
   const r = covers.data;
   const list = r?.candidates ?? [];
-  const free = list.filter((c) => c.group === 'fits').length;
+  const freePeople = list.filter((c) => c.group === 'fits').map((c) => c.name);
+  const free = freePeople.length;
   return (
     <div className="rounded-md border bg-muted/30">
       <div className="space-y-1 border-b px-3 py-2 text-xs">
@@ -433,6 +583,7 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
           <OpenClientProfile clientId={s.clientId} name={s.clientName ?? ''} tab={s.kind === 'recurring' ? 'recurring' : undefined} />
           {s.serviceName && <span className="text-muted-foreground">{s.serviceName}</span>}
         </p>
+        {slot.weekly && r && <p className="font-medium">{nextStep(s, freeing, freePeople)}</p>}
         {r?.notice && <p className="text-warning">This family wants to hear before a session is changed.</p>}
         {s.kind === 'recurring' && <p className="text-muted-foreground">It repeats every week: change its therapist on the client’s profile, under Recurring sessions.</p>}
       </div>
@@ -475,6 +626,7 @@ function CoverList({ s, freeing, slot, currentStaffId }: { s: PickSession; freei
                             `Give ${s.clientName}’s session (${day(s.date)}, ${time(s)}) to ${c.name}?`,
                             ...(warnings.length ? [`To check: ${warnings.join('. ')}.`] : []),
                             ...(r.notice ? ['This family wants to hear before a session is changed.'] : []),
+                            ...(notAgreed ? ['The family hasn’t agreed to this schedule yet. You can also do this once they say yes.'] : []),
                             ...(swap ? [`They also have the session you’re changing, until you give it to ${freeing} and save.`] : []),
                             s.kind === 'draft' ? 'This changes the draft now.' : 'This is saved to Clockify now.',
                           ];
@@ -530,8 +682,12 @@ function useGiveSession(s: PickSession) {
     onSuccess: (_, { name }) => toast.success(`${s.clientName}’s session is ${name}’s now`),
     onError: (e: Error) => toast.error(e.message),
     // Also after an error: what was shown may be out of date.
-    onSettled: () => {
-      for (const key of ['therapist-picker', 'calendar', 'draft-weeks', 'draft-week', 'standing-sessions', 'staff-availability']) void queryClient.invalidateQueries({ queryKey: [key] });
+    onSettled: (_, failed) => {
+      // Once given away it isn't in the way (a booked one has a new id): don't look it up again while it's still on screen.
+      const given = (key: readonly unknown[]) => !failed && key[1] === 'cover' && (key[2] as SessionCoverQuery).id === s.id;
+      void queryClient.invalidateQueries({ queryKey: ['therapist-picker'], predicate: (q) => !given(q.queryKey) });
+      void queryClient.invalidateQueries({ queryKey: ['therapist-picker'], predicate: (q) => given(q.queryKey), refetchType: 'none' });
+      for (const key of ['calendar', 'draft-weeks', 'draft-week', 'standing-sessions', 'staff-availability', 'proposal-slot', 'proposal', 'proposal-accept-check']) void queryClient.invalidateQueries({ queryKey: [key] });
       void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
     },
   });
