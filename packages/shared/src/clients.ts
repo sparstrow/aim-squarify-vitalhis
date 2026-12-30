@@ -107,6 +107,11 @@ export type ClientsOrderQuery = z.input<typeof clientsOrderQuerySchema>;
 export const clientsOrderResponseSchema = z.object({ ids: z.array(z.string().uuid()) });
 export type ClientsOrderResponse = z.infer<typeof clientsOrderResponseSchema>;
 
+/** Every client, by name, with only what the list on a client profile shows. */
+export interface ClientNamesResponse {
+  clients: { id: string; name: string; careStatus: CareStatus; archived: boolean }[];
+}
+
 export const serviceSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),

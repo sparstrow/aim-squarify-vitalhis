@@ -13,6 +13,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ClientSwitcher } from '@/components/client-switcher';
+import { CLIENTS_HELP } from '@/components/clients-help';
 import { ProfilePager } from '@/components/profile-pager';
 import { StaffSwitcher } from '@/components/staff-switcher';
 import { HelpTarget } from '@/components/help/help-target';
@@ -44,7 +46,7 @@ const THEME_OPTIONS: { value: ThemePref; label: string; icon: LucideIcon }[] = [
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 const SEARCH_HINT = IS_MAC ? '⌘ K' : 'Ctrl K';
 
-/** Static breadcrumbs for the current route. A staff profile's last one is swapped for the name and switcher. */
+/** Static breadcrumbs for the current route. A client or staff profile's last one is swapped for the name and switcher. */
 function breadcrumbsFor(pathname: string, nav: readonly { to: string; label: string }[]): Crumb[] {
   const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   const labelOf = (to: string, fallback: string) => nav.find((n) => n.to === to)?.label ?? fallback;
@@ -197,6 +199,8 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
   const { resolved, setTheme } = useTheme();
   const crumbs = breadcrumbsFor(pathname, nav);
   const staffId = /^\/staff\/([^/]+)\/?$/.exec(pathname)?.[1];
+  const onClient = /^\/clients\/profile\/?$/.test(pathname);
+  const onProfile = !!staffId || onClient;
   const themeLabel = resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
   return (
@@ -206,12 +210,17 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
           {crumbs.map((c, i) => {
             const last = i === crumbs.length - 1;
             return (
-              <li key={`${c.label}-${i}`} className={cn('flex items-center gap-1.5', last ? 'min-w-0' : 'shrink-0', staffId && i === 0 && 'max-xl:hidden', staffId && i === 1 && 'max-lg:hidden')}>
-                {i > 0 && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground', staffId && i === 1 && 'max-xl:hidden', staffId && i === 2 && 'max-lg:hidden')} aria-hidden="true" />}
+              <li key={`${c.label}-${i}`} className={cn('flex items-center gap-1.5', last ? 'min-w-0' : 'shrink-0', onProfile && i === 0 && 'max-xl:hidden', onProfile && i === 1 && 'max-lg:hidden')}>
+                {i > 0 && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground', onProfile && i === 1 && 'max-xl:hidden', onProfile && i === 2 && 'max-lg:hidden')} aria-hidden="true" />}
                 {last && staffId ? (
                   <>
                     <StaffSwitcher staffId={staffId} />
                     <HelpTarget help={STAFF_HELP.switcher} className="max-xl:hidden">{null}</HelpTarget>
+                  </>
+                ) : last && onClient ? (
+                  <>
+                    <ClientSwitcher />
+                    <HelpTarget help={CLIENTS_HELP.switcher} className="max-xl:hidden">{null}</HelpTarget>
                   </>
                 ) : last || !c.to ? (
                   <span aria-current={last ? 'page' : undefined} className="truncate font-medium text-foreground">
@@ -243,15 +252,15 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
           title={`Search pages (${SEARCH_HINT})`}
           className={cn(
             'size-9 shrink-0 justify-center px-0 text-muted-foreground',
-            // A staff profile needs the room for the name and Prev / Next, so the field waits for a wider window.
-            staffId
+            // A profile needs the room for the name and Prev / Next, so the field waits for a wider window.
+            onProfile
               ? 'max-2xl:border-transparent max-2xl:bg-transparent max-2xl:shadow-none max-2xl:dark:border-transparent max-2xl:dark:bg-transparent 2xl:w-52 2xl:justify-start 2xl:gap-2 2xl:px-2.5'
               : 'max-lg:border-transparent max-lg:bg-transparent max-lg:shadow-none max-lg:dark:border-transparent max-lg:dark:bg-transparent lg:w-52 lg:justify-start lg:gap-2 lg:px-2.5',
           )}
         >
           <Search className="size-4 shrink-0" aria-hidden="true" />
-          <span className={cn('hidden flex-1 truncate text-left text-sm font-normal', staffId ? '2xl:inline' : 'lg:inline')}>Search pages…</span>
-          <kbd className={cn('hidden shrink-0 rounded-sm border bg-muted px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-muted-foreground', staffId ? '2xl:inline-flex' : 'lg:inline-flex')}>
+          <span className={cn('hidden flex-1 truncate text-left text-sm font-normal', onProfile ? '2xl:inline' : 'lg:inline')}>Search pages…</span>
+          <kbd className={cn('hidden shrink-0 rounded-sm border bg-muted px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-muted-foreground', onProfile ? '2xl:inline-flex' : 'lg:inline-flex')}>
             {SEARCH_HINT}
           </kbd>
         </Button>

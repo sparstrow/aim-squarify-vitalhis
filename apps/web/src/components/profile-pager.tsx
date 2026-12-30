@@ -97,8 +97,8 @@ function PagerButtons({ ids, id, noun, compact, onGo }: { ids: string[] | undefi
   const previous = at > 0 ? ids?.[at - 1] : undefined;
   const next = at >= 0 ? ids?.[at + 1] : undefined;
   const size = compact ? 'icon' : 'sm';
-  // A staff profile's top bar also holds their name, so the words wait for a wider window.
-  const words = noun === 'client' ? 'hidden lg:inline' : 'hidden xl:inline';
+  // The top bar also holds the person's name, so the words wait for a wider window.
+  const words = 'hidden xl:inline';
   return (
     <div role="group" aria-label={`Previous and next ${noun}`} className="flex shrink-0 items-center gap-1.5">
       <Button type="button" variant="outline" size={size} disabled={!previous} onClick={() => previous && onGo(previous)} aria-label={`Previous ${noun}`} title={`Previous ${noun}`}>

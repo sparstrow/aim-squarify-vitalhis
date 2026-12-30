@@ -49,6 +49,7 @@ import {
   CLIENT_SET_VALUES,
   PLAN_ONLY_MISSING,
   type ClientListRow,
+  type ClientNamesResponse,
   goalShort,
   WEEKDAYS_SHORT,
   type ClientMissing,
@@ -749,6 +750,18 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     });
     const body: ClientsOrderResponse = { ids: rows.map((r) => r.id) };
     return body;
+  });
+
+  // The list behind the name on a client profile, to switch to another client. Names and statuses only.
+  app.get('/api/clients/names', { preHandler: requirePermission(db, 'clients.read') }, async (req): Promise<ClientNamesResponse> => {
+    const { rows } = await db.query<ClientNamesResponse['clients'][number]>(
+      `SELECT id, name, care_status AS "careStatus", archived FROM clients
+        WHERE deleted_at IS NULL AND workspace_id = ANY($1::text[])
+        ORDER BY lower(name), id`,
+      [config.clockify.workspaceIds],
+    );
+    await writeAudit(db, { ...auditContext(req), action: 'clients.viewed', outcome: 'success', entityType: 'clients', metadata: { view: 'names', count: rows.length } });
+    return { clients: rows };
   });
 
   app.post(
