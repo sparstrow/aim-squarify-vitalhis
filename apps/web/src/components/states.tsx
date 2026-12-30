@@ -46,9 +46,9 @@ export function NotFound() {
   );
 }
 
-export function PageHeader({ title, tabTitle, description, actions, help, back }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode }) {
+export function PageHeader({ title, tabTitle, description, actions, help, back, compact }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode; /** The title and description in one row, on pages that need the height. */ compact?: boolean }) {
   useTabTitle(tabTitle ?? title);
-  if (back)
+  if (back || compact)
     return (
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
         {back}

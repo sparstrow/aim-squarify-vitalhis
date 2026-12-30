@@ -28,6 +28,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { JumpBar } from '@/components/settings/parts';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
@@ -43,6 +44,7 @@ import { cn } from '@/lib/utils';
  */
 
 const rolesKey = ['roles'] as const;
+const JUMP = PERMISSION_GROUPS.map((g) => ({ id: `roles-${g.key}`, label: g.label }));
 type Grants = Partial<Record<Role, Permission[]>>;
 
 const sameSet = (a: readonly Permission[], b: readonly Permission[]) => a.length === b.length && a.every((p) => b.includes(p));
@@ -139,47 +141,43 @@ export function RolesPage() {
 
   if (!allowed) return <NoAccess />;
 
-  const actions =
-    dirty || canExport ? (
-      <div className="flex flex-wrap items-center gap-2">
-        {dirty && (
-          <>
-            <span className="text-sm text-muted-foreground" aria-live="polite">
-              {changed.length === 1 ? `${changed[0]!.label} changed` : `${changed.length} roles changed`}
-            </span>
-            <Button variant="outline" size="sm" onClick={() => setDraft({})} disabled={save.isPending}>
-              Discard
-            </Button>
-            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-              Save changes
-            </Button>
-          </>
-        )}
-        {canExport && (
-          <span className="inline-flex items-center gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 text-xs"
-              disabled={query.isPending || query.isError || !query.data}
-              onClick={() => setExportOpen(true)}
-            >
-              <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              <span>Export</span>
-            </Button>
-            <HelpTarget help={ADMIN_HELP.rolesExport} label="Export">
-              {null}
-            </HelpTarget>
-          </span>
-        )}
-      </div>
-    ) : undefined;
+  const saving = dirty && (
+    <div className="flex shrink-0 items-center gap-2">
+      <span className="text-sm text-muted-foreground max-lg:sr-only" aria-live="polite">
+        {changed.length === 1 ? `${changed[0]!.label} changed` : `${changed.length} roles changed`}
+      </span>
+      <Button variant="outline" size="sm" onClick={() => setDraft({})} disabled={save.isPending}>
+        Discard
+      </Button>
+      <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
+        {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+        Save changes
+      </Button>
+    </div>
+  );
+  const actions = canExport ? (
+    <span className="inline-flex items-center gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 gap-1.5 text-xs"
+        disabled={query.isPending || query.isError || !query.data}
+        onClick={() => setExportOpen(true)}
+      >
+        <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        <span>Export</span>
+      </Button>
+      <HelpTarget help={ADMIN_HELP.rolesExport} label="Export">
+        {null}
+      </HelpTarget>
+    </span>
+  ) : undefined;
 
   return (
     <>
       <PageHeader
+        compact
         help={ADMIN_HELP.roles}
         title="Roles & access"
         description="What each role can do. Give people a role on the Users page or their staff profile. Changes apply from everyone’s next click."
@@ -197,15 +195,17 @@ export function RolesPage() {
         </Card>
       ) : (
         <>
-          <Card className="gap-0 overflow-hidden py-0">
-            <Table className="text-sm">
+          <JumpBar sections={JUMP} end={saving} />
+          {/* From xl the page scrolls and the role names stay under the bar. Narrower, the table scrolls both ways in its own box, with the names on top. */}
+          <Card className="-mt-2 gap-0 rounded-lg py-0 shadow-none max-xl:overflow-hidden">
+            <Table className="text-sm" containerClassName="scroll-mt-12 max-xl:max-h-[calc(100svh-13rem)] max-xl:overflow-auto xl:overflow-visible">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="min-w-64 py-3 align-bottom max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card"><HelpTarget help={ADMIN_HELP.permissionColumn}>Permission</HelpTarget></TableHead>
+                  <TableHead className="sticky top-0 z-10 min-w-64 rounded-tl-lg bg-card py-2 align-bottom shadow-[inset_0_-1px_0_var(--border)] max-md:left-0 max-md:z-20 max-md:w-36 max-md:min-w-36 max-md:max-w-36 xl:top-11"><HelpTarget help={ADMIN_HELP.permissionColumn}>Permission</HelpTarget></TableHead>
                   {roles.map((r) => {
                     const cur = current(r);
                     return (
-                      <TableHead key={r.role} className="w-32 py-3 text-center align-bottom max-md:w-24 max-md:min-w-24 max-md:px-1">
+                      <TableHead key={r.role} className="sticky top-0 z-10 w-21 min-w-21 bg-card px-1 py-2 text-center align-bottom whitespace-normal shadow-[inset_0_-1px_0_var(--border)] last:rounded-tr-lg xl:top-11">
                         <span className="flex items-center justify-center gap-1 font-medium text-foreground">
                           {r.locked && <Lock className="size-3 text-muted-foreground" aria-hidden="true" />}
                           {r.label}
@@ -234,14 +234,14 @@ export function RolesPage() {
                 {PERMISSION_GROUPS.flatMap((g) => {
                   const perms = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === g.key);
                   return [
-                    <TableRow key={g.key} className="bg-muted/40 hover:bg-muted/40">
+                    <TableRow key={g.key} id={`roles-${g.key}`} tabIndex={-1} className="scroll-mt-30 bg-muted/40 outline-none hover:bg-muted/40">
                       <TableCell colSpan={roles.length + 1} className="py-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                         <span className="max-md:sticky max-md:left-2">{g.label}</span>
                       </TableCell>
                     </TableRow>,
                     ...perms.map((p) => (
                       <TableRow key={p}>
-                        <TableCell className="whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
+                        <TableCell className="py-1.5 whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
                           <span className="block font-medium">{nameOf(p)}</span>
                           <span className="block text-xs text-muted-foreground max-md:hidden">
                             {PERMISSION_INFO[p].hint}
@@ -267,7 +267,7 @@ export function RolesPage() {
                                 ? `Unticking also removes ${dependents.map(nameOf).join(', ').toLowerCase()}.`
                                 : undefined;
                           return (
-                            <TableCell key={r.role} className={cn('text-center max-md:px-1', on !== was && 'bg-primary/10')} title={reason}>
+                            <TableCell key={r.role} className={cn('px-1 py-1.5 text-center', on !== was && 'bg-primary/10')} title={reason}>
                               <Checkbox
                                 checked={on || ((!!blocked || r.locked) && covers(cur, p))}
                                 disabled={r.locked || !!blocked || selfLock || save.isPending}
@@ -348,7 +348,7 @@ function CrudSummary({ roles, grants }: { roles: RoleAccess[]; grants: Record<Ro
           {ACCESS_AREAS.flatMap((area) =>
             ACCESS_OPS.filter((op) => area.ops[op]).map((op, i) => (
               <TableRow key={`${area.key}:${op}`} className={cn(i === 0 && 'border-t-2')}>
-                <TableCell className="whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
+                <TableCell className="py-1.5 whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
                   {i === 0 && <span className="block font-medium">{area.label}</span>}
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <span

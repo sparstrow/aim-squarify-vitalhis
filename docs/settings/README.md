@@ -17,8 +17,10 @@
 | Configuration | Integrations | Ask VitalHIS | `/settings/ask-vitalhis` | `users.manage` |
 
 - The menu shows only pages the role can open; an area with none is dropped, and Settings leaves the menu if there are none. `/settings` opens the first allowed page.
-- The area name at the top of the settings menu switches area. **Search settings** matches page names and what's on them (e.g. "notice", "cancel") across both areas, showing each result's area and group; Esc clears it.
+- The two areas are side by side at the top of the settings menu; a click switches. **Search settings** matches page names and what's on them (e.g. "notice", "cancel") across both areas, showing each result's area and group; Esc clears it.
 - Below `md` the settings menu is one dropdown above the page.
+- **How a page is built** (`components/settings/parts.tsx`): `SettingsBody` is the page and decides the columns by its own width; `SettingsSection` + `SettingGrid` hold `SettingRow`s (also `SwitchSetting`, `NumberSetting`) two to a row; `SettingsColumns` puts `SettingsCard`s in two columns. A page with three or more sections gets a `JumpBar`, which stays in view, highlights the section being read, and becomes a list above eight sections (Roles & access). Buttons that must stay reachable (Save changes, Restore defaults) go in its `end`.
+- On Roles & access the role names stay on top while scrolling. Below `xl` the table scrolls in its own box, both ways.
 - The old addresses `/users`, `/roles` and `/audit-log` redirect to their `/settings/…` page. The command palette lists every settings page.
 - The map lives in one place: `apps/web/src/components/settings/nav.ts` (`SETTINGS_AREAS`). The layout is `settings-layout.tsx`; routes are children of `/settings` in `router.tsx`. A new settings page is a row in `SETTINGS_AREAS` plus a child route. Only add an area or group when a real page needs it.
 

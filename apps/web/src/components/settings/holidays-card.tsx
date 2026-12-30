@@ -58,7 +58,7 @@ export function HolidaysCard() {
 
   if (query.isError) {
     return (
-      <div className="max-w-2xl">
+      <div>
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       </div>
     );
@@ -67,7 +67,7 @@ export function HolidaysCard() {
   const data = query.data;
   if (!data) {
     return (
-      <Card className="max-w-2xl" aria-busy="true" aria-label="Loading holidays">
+      <Card className="gap-4 rounded-lg py-4 shadow-none" aria-busy="true" aria-label="Loading holidays">
         <CardHeader>
           <Skeleton className="h-5 w-32" />
           <Skeleton className="h-4 w-72 max-w-full" />
@@ -88,7 +88,7 @@ export function HolidaysCard() {
 
   return (
     <>
-      <Card className="max-w-2xl">
+      <Card className="gap-4 rounded-lg py-4 shadow-none">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1.5">
             <CardTitle>
@@ -103,7 +103,7 @@ export function HolidaysCard() {
             Add holiday
           </Button>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-4">
           {data.holidays.length === 0 ? (
             <EmptyState
               icon={<CalendarOff />}
@@ -243,9 +243,9 @@ function HolidayRow({
 }) {
   const hours = partDayBadge(h.start, h.end);
   return (
-    <li className="group/row space-y-2 px-3 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+    <li className="group/row space-y-2 px-3 py-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium break-words">{h.name}</span>
             <span className="text-sm text-muted-foreground tabular-nums">{formatHolidayDate(date)}</span>

@@ -156,6 +156,7 @@ export function UsersPage() {
   return (
     <>
       <PageHeader
+        compact
         help={USERS_HELP.users}
         title="Users"
         description="Everyone who can sign in, and their role. Connect therapists to their profile on the Staff page."

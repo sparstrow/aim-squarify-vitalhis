@@ -101,21 +101,21 @@ Where they live in the code:
 
 | Level | Page | What goes wrong | Fix |
 |---|---|---|---|
-| Serious | Scheduling rules | 4 to 6 screens long with no way to jump to a section | Compact rows and jump links |
-| Serious | Roles and access | 86 rows of checkboxes, and the role names scroll away | Keep the headings and Save in view |
+| Serious | Scheduling rules | 4 to 6 screens long with no way to jump to a section | Compact rows and jump links (built, on every long settings page) |
+| Serious | Roles and access | 86 rows of checkboxes, and the role names scroll away | Keep the headings and Save in view (built) |
 | Serious | Knowledge center | The list of 82 guides can’t be scrolled by itself, so later ones are out of reach beside a guide | Its own scroll |
 | Serious | Home | The first page after signing in says “Nothing here yet” | Removed: the app opens on the calendar |
-| Serious | Scheduled jobs | On a phone, the time reads “01:00 A” | Wider time box |
-| Medium | Audit log | IP address is cut off on a laptop | Tighter columns |
+| Serious | Scheduled jobs | On a phone, the time reads “01:00 A” | Wider time box (built) |
+| Medium | Audit log | IP address is cut off on a laptop | Tighter columns (built) |
 | Medium | Scheduling procedures | 9 screens long on a phone with no search | Search and jump links |
 
 ## Suggested order of work
 
 1. **Profile header and fitted calendars** (built). Fixes your screenshot on client and therapist profiles, and the main Calendar.
 2. **Lists that fit.** Appointments, Weekly recurring sessions, Clients, Staff, Invoices, with warning reasons in words.
-3. **The menu.** Grouped menu on computers, bottom bar on phones.
+3. **The menu** (built). Grouped menu on computers, bottom bar on phones.
 4. **Phone pages.** Compact rows and the day-by-day calendar.
-5. **Settings, programs and the rest.** Including the small cut-off texts above, which can also go in with step 1.
+5. **Settings** (built), **programs and the rest.** Including the small cut-off texts above, which can also go in with step 1.
 
 ## Rules for new pages
 - Something that can't fit must say so ("1 more below, 3 PM"); never let a page look empty when it isn't.

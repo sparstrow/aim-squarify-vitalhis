@@ -10,7 +10,6 @@ import {
   type StatusBilling,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -20,6 +19,16 @@ import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { SETTINGS_HELP } from './help';
 import { ListField, Row, TextField } from './name-rules-card';
+import { JumpBar, SettingsCard, SettingsColumns } from './parts';
+
+const SECTIONS = [
+  { id: 'cancel-policy', label: 'Cancellation policy' },
+  { id: 'cancel-statuses', label: 'What each status does' },
+  { id: 'cancel-charge', label: 'Late cancellation charge' },
+  { id: 'cancel-free', label: 'Free cancellations' },
+  { id: 'cancel-client', label: 'Client cancellations' },
+  { id: 'cancel-fees', label: 'Fee services' },
+] as const;
 
 const FREE_COVERS_LABELS: Record<(typeof FREE_COVERS)[number], string> = {
   day: 'The whole day',
@@ -53,15 +62,13 @@ export function CancellationsCards({
 }) {
   if (settings.isError) {
     return (
-      <div className="max-w-2xl">
-        <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
-      </div>
+      <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
     );
   }
   const rules = settings.data?.statusBilling;
   if (!rules) {
     return (
-      <div className="max-w-2xl space-y-6">
+      <div className="space-y-3">
         <Skeleton className="h-32 w-full" />
         <Skeleton className="h-48 w-full" />
         <Skeleton className="h-56 w-full" />
@@ -73,228 +80,191 @@ export function CancellationsCards({
   const isDefaultRules = JSON.stringify({ ...rules, enabled: false }) === JSON.stringify(DEFAULT_STATUS_BILLING);
 
   return (
-    <div className="space-y-6">
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.cancellations}>Cancellation policy</HelpTarget>
-          </CardTitle>
-          <CardDescription>
-            Automatically update billing and the service when a session’s status changes in VitalHIS. Changes made directly in Clockify never trigger it.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 space-y-0.5">
-              <HelpTarget help={SETTINGS_HELP.statusBillingEnabled}>
-                <Label htmlFor="setting-status-billing-enabled">Set billing from the session status</Label>
-              </HelpTarget>
-              <p className="text-sm text-muted-foreground">
-                When turned on, changing a status in the edit or bulk-edit form applies the rules below. Booking a new session never applies it.
-              </p>
-            </div>
-            <Switch
-              id="setting-status-billing-enabled"
-              checked={rules.enabled}
-              disabled={disabled}
-              onCheckedChange={(enabled) => onSave({ ...rules, enabled })}
-            />
-          </div>
-          {!rules.enabled && (
-            <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-              This policy is off right now. You can edit and save the rules below, and they won’t be applied until you turn this on.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.cancellationStatuses}>What each status does</HelpTarget>
-          </CardTitle>
-          <CardDescription>Matches the start of a Clockify Session Status name (capitals and punctuation don’t matter).</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <Row
-            id="cancel-not-billed"
-            label="Not billed: statuses starting with"
-            help={SETTINGS_HELP.notBilledStatuses}
-            description="Marked non-billable; the service stays unchanged. One per line."
-            wide
-          >
-            <ListField
-              lines
-              id="cancel-not-billed"
-              value={rules.notBilled}
-              disabled={disabled}
-              onSave={(notBilled) => onSave({ ...rules, notBilled })}
-            />
-          </Row>
-          <Row
-            id="cancel-late-fee"
-            label="Late cancellation: statuses starting with"
-            help={SETTINGS_HELP.lateFeeStatuses}
-            description="Free if the client has one left this month; otherwise billed with the cancellation fee. One per line."
-            wide
-          >
-            <ListField
-              lines
-              id="cancel-late-fee"
-              value={rules.lateFee}
-              disabled={disabled}
-              onSave={(lateFee) => onSave({ ...rules, lateFee })}
-            />
-          </Row>
-        </CardContent>
-      </Card>
-
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.freeCancellations}>Free cancellations</HelpTarget>
-          </CardTitle>
-          <CardDescription>Monthly allowance per client in the clinic’s time zone, and the status saved when a late cancellation is free.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <Row
-            id="cancel-free-per-month"
-            label="Free cancellations per month"
-            help={SETTINGS_HELP.freePerMonth}
-            description="How many free late cancellations a client gets each calendar month (0–31)."
-          >
-            <NumberField
-              id="cancel-free-per-month"
-              value={rules.freePerMonth}
-              min={0}
-              max={31}
-              disabled={disabled}
-              onSave={(freePerMonth) => onSave({ ...rules, freePerMonth })}
-            />
-          </Row>
-          <Row
-            id="cancel-free-covers"
-            label="One free cancellation covers"
-            help={SETTINGS_HELP.freeCovers}
-            helpCurrent={rules.freeCovers}
-            description="Whether one free cancellation covers all late cancellations that day or only one session."
-          >
-            <Select
-              value={rules.freeCovers}
-              disabled={disabled}
-              onValueChange={(v) => onSave({ ...rules, freeCovers: v as StatusBilling['freeCovers'] })}
-            >
-              <SelectTrigger id="cancel-free-covers" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FREE_COVERS.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {FREE_COVERS_LABELS[c]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Row>
-          <Row
+    <>
+      <JumpBar sections={SECTIONS} />
+      <SettingsColumns>
+        <>
+          <SettingsCard id="cancel-policy" title="Cancellation policy" help={SETTINGS_HELP.cancellations} description="Automatically update billing and the service when a session’s status changes in VitalHIS. Changes made directly in Clockify never trigger it.">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 space-y-0.5">
+                  <HelpTarget help={SETTINGS_HELP.statusBillingEnabled}>
+                    <Label htmlFor="setting-status-billing-enabled">Set billing from the session status</Label>
+                  </HelpTarget>
+                  <p className="text-xs text-muted-foreground">
+                    When turned on, changing a status in the edit or bulk-edit form applies the rules on this page. Booking a new session never applies it.
+                  </p>
+                </div>
+                <Switch
+                  id="setting-status-billing-enabled"
+                  checked={rules.enabled}
+                  disabled={disabled}
+                  onCheckedChange={(enabled) => onSave({ ...rules, enabled })}
+                />
+              </div>
+              {!rules.enabled && (
+                <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+                  This policy is off right now. You can edit and save the rules on this page, and they won’t be applied until you turn this on.
+                </p>
+              )}
+          </SettingsCard>
+          <SettingsCard id="cancel-statuses" title="What each status does" help={SETTINGS_HELP.cancellationStatuses} description="Matches the start of a Clockify Session Status name (capitals and punctuation don’t matter).">
+              <Row
+                id="cancel-not-billed"
+                label="Not billed: statuses starting with"
+                help={SETTINGS_HELP.notBilledStatuses}
+                description="Marked non-billable; the service stays unchanged. One per line."
+                wide
+              >
+                <ListField
+                  lines
+                  id="cancel-not-billed"
+                  value={rules.notBilled}
+                  disabled={disabled}
+                  onSave={(notBilled) => onSave({ ...rules, notBilled })}
+                />
+              </Row>
+              <Row
+                id="cancel-late-fee"
+                label="Late cancellation: statuses starting with"
+                help={SETTINGS_HELP.lateFeeStatuses}
+                description="Free if the client has one left this month; otherwise billed with the cancellation fee. One per line."
+                wide
+              >
+                <ListField
+                  lines
+                  id="cancel-late-fee"
+                  value={rules.lateFee}
+                  disabled={disabled}
+                  onSave={(lateFee) => onSave({ ...rules, lateFee })}
+                />
+              </Row>
+          </SettingsCard>
+          <SettingsCard id="cancel-charge" title="Late cancellation charge" help={SETTINGS_HELP.latePercent} description="Used in the amounts VitalHIS works out itself (Amounts check), also while the policy above is off. Clockify isn’t changed.">
+              <Row
+                id="cancel-late-percent"
+                label="Percentage of the normal price"
+                help={SETTINGS_HELP.latePercent}
+                description="What a client pays for a late cancellation that isn’t free (0–100)."
+              >
+                <NumberField
+                  id="cancel-late-percent"
+                  value={rules.latePercent}
+                  min={0}
+                  max={100}
+                  disabled={disabled}
+                  onSave={(latePercent) => onSave({ ...rules, latePercent })}
+                />
+              </Row>
+          </SettingsCard>
+        </>
+        <>
+          <SettingsCard id="cancel-free" title="Free cancellations" help={SETTINGS_HELP.freeCancellations} description="Monthly allowance per client in the clinic’s time zone, and the status saved when a late cancellation is free.">
+              <Row
+                id="cancel-free-per-month"
+                label="Free cancellations per month"
+                help={SETTINGS_HELP.freePerMonth}
+                description="How many free late cancellations a client gets each calendar month (0–31)."
+              >
+                <NumberField
+                  id="cancel-free-per-month"
+                  value={rules.freePerMonth}
+                  min={0}
+                  max={31}
+                  disabled={disabled}
+                  onSave={(freePerMonth) => onSave({ ...rules, freePerMonth })}
+                />
+              </Row>
+              <Row
+                id="cancel-free-covers"
+                label="One free cancellation covers"
+                help={SETTINGS_HELP.freeCovers}
+                helpCurrent={rules.freeCovers}
+                description="Whether one free cancellation covers all late cancellations that day or only one session."
+              >
+                <Select
+                  value={rules.freeCovers}
+                  disabled={disabled}
+                  onValueChange={(v) => onSave({ ...rules, freeCovers: v as StatusBilling['freeCovers'] })}
+                >
+                  <SelectTrigger id="cancel-free-covers" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FREE_COVERS.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {FREE_COVERS_LABELS[c]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Row>
+              <Row
+                wide
             id="cancel-free-status"
-            label="Free cancellation status"
-            help={SETTINGS_HELP.freeStatus}
-            description="Exact Clockify Session Status name saved when a late cancellation is free."
-          >
-            <TextField
-              id="cancel-free-status"
-              value={rules.freeStatus}
-              disabled={disabled}
-              maxLength={NAME_RULE_WORD_MAX}
-              onSave={(freeStatus) => onSave({ ...rules, freeStatus })}
-            />
-          </Row>
-        </CardContent>
-      </Card>
-
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.clientCancellations}>Client cancellations</HelpTarget>
-          </CardTitle>
-          <CardDescription>Used when a service is paused or ended and its booked sessions are cancelled for the client.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <Row
-            id="cancel-notice-hours"
-            label="Notice needed (hours)"
-            help={SETTINGS_HELP.noticeHours}
-            description="A cancellation made this many hours or more before the session has enough notice (1–168)."
-          >
-            <NumberField
-              id="cancel-notice-hours"
-              value={rules.noticeHours}
-              min={1}
-              max={168}
-              disabled={disabled}
-              onSave={(noticeHours) => onSave({ ...rules, noticeHours })}
-            />
-          </Row>
-          <Row
+                label="Free cancellation status"
+                help={SETTINGS_HELP.freeStatus}
+                description="Exact Clockify Session Status name saved when a late cancellation is free."
+              >
+                <TextField
+                  id="cancel-free-status"
+                  value={rules.freeStatus}
+                  disabled={disabled}
+                  maxLength={NAME_RULE_WORD_MAX}
+                  onSave={(freeStatus) => onSave({ ...rules, freeStatus })}
+                />
+              </Row>
+          </SettingsCard>
+          <SettingsCard id="cancel-client" title="Client cancellations" help={SETTINGS_HELP.clientCancellations} description="Used when a service is paused or ended and its booked sessions are cancelled for the client.">
+              <Row
+                id="cancel-notice-hours"
+                label="Notice needed (hours)"
+                help={SETTINGS_HELP.noticeHours}
+                description="A cancellation made this many hours or more before the session has enough notice (1–168)."
+              >
+                <NumberField
+                  id="cancel-notice-hours"
+                  value={rules.noticeHours}
+                  min={1}
+                  max={168}
+                  disabled={disabled}
+                  onSave={(noticeHours) => onSave({ ...rules, noticeHours })}
+                />
+              </Row>
+              <Row
+                wide
             id="cancel-client-status"
-            label="Status with enough notice"
-            help={SETTINGS_HELP.clientCancelStatus}
-            description="Exact Clockify Session Status name saved when the client gives enough notice."
-          >
-            <TextField
-              id="cancel-client-status"
-              value={rules.clientCancelStatus}
-              disabled={disabled}
-              maxLength={NAME_RULE_WORD_MAX}
-              onSave={(clientCancelStatus) => onSave({ ...rules, clientCancelStatus })}
-            />
-          </Row>
-          <Row
+                label="Status with enough notice"
+                help={SETTINGS_HELP.clientCancelStatus}
+                description="Exact Clockify Session Status name saved when the client gives enough notice."
+              >
+                <TextField
+                  id="cancel-client-status"
+                  value={rules.clientCancelStatus}
+                  disabled={disabled}
+                  maxLength={NAME_RULE_WORD_MAX}
+                  onSave={(clientCancelStatus) => onSave({ ...rules, clientCancelStatus })}
+                />
+              </Row>
+              <Row
+                wide
             id="cancel-client-late-status"
-            label="Status with short notice"
-            help={SETTINGS_HELP.clientLateStatus}
-            description="Exact Clockify Session Status name saved when they don’t. The late-cancellation rules above then decide free or fee."
-          >
-            <TextField
-              id="cancel-client-late-status"
-              value={rules.clientLateStatus}
-              disabled={disabled}
-              maxLength={NAME_RULE_WORD_MAX}
-              onSave={(clientLateStatus) => onSave({ ...rules, clientLateStatus })}
-            />
-          </Row>
-        </CardContent>
-      </Card>
-
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>
-            <HelpTarget help={SETTINGS_HELP.latePercent}>Late cancellation charge</HelpTarget>
-          </CardTitle>
-          <CardDescription>Used in the amounts VitalHIS works out itself (Amounts check), also while the policy above is off. Clockify isn’t changed.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Row
-            id="cancel-late-percent"
-            label="Percentage of the normal price"
-            help={SETTINGS_HELP.latePercent}
-            description="What a client pays for a late cancellation that isn’t free (0–100)."
-          >
-            <NumberField
-              id="cancel-late-percent"
-              value={rules.latePercent}
-              min={0}
-              max={100}
-              disabled={disabled}
-              onSave={(latePercent) => onSave({ ...rules, latePercent })}
-            />
-          </Row>
-        </CardContent>
-      </Card>
-
+                label="Status with short notice"
+                help={SETTINGS_HELP.clientLateStatus}
+                description="Exact Clockify Session Status name saved when they don’t. The late cancellation rules then decide free or fee."
+              >
+                <TextField
+                  id="cancel-client-late-status"
+                  value={rules.clientLateStatus}
+                  disabled={disabled}
+                  maxLength={NAME_RULE_WORD_MAX}
+                  onSave={(clientLateStatus) => onSave({ ...rules, clientLateStatus })}
+                />
+              </Row>
+          </SettingsCard>
+        </>
+      </SettingsColumns>
       <FeeRulesCard rules={rules} disabled={disabled} isDefaultRules={isDefaultRules} onSave={onSave} />
-    </div>
+    </>
   );
 }
 
@@ -452,16 +422,7 @@ function FeeRulesCard({
   };
 
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle>
-          <HelpTarget help={SETTINGS_HELP.cancellationFees}>Cancellation fee services</HelpTarget>
-        </CardTitle>
-        <CardDescription>
-          Which cancellation fee service replaces each service when a late cancellation is billed. Matches the start of the service name (longest match wins).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <SettingsCard id="cancel-fees" title="Cancellation fee services" help={SETTINGS_HELP.cancellationFees} description="Which cancellation fee service replaces each service when a late cancellation is billed. Matches the start of the service name (longest match wins).">
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No cancellation fee services set yet.</p>
         ) : (
@@ -557,7 +518,6 @@ function FeeRulesCard({
             Restore default rules
           </Button>
         </div>
-      </CardContent>
-    </Card>
+    </SettingsCard>
   );
 }
