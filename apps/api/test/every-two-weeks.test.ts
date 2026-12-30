@@ -16,6 +16,7 @@ import {
   type OffWeeks,
   type SlotFinderResult,
   type StandingSession,
+  type TherapistPickResult,
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
@@ -209,6 +210,19 @@ describe('recurring sessions', () => {
     expect(await problems(W[4]!)).toContain('booked');
     expect(await problems(W[5]!)).not.toContain('booked');
     expect(await problems(W[6]!)).toContain('booked');
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = NULL WHERE client_id = $1`, [ids.OPP]);
+  });
+
+  it('are free for another client in the weeks between, in the therapist picker', async () => {
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE client_id = $1`, [ids.OPP]);
+    const pick = async (from: number, everyWeeks: 1 | 2) => {
+      const dates = [0, 1].map((i) => addDaysIso(W[from]!, 1 + 7 * everyWeeks * i));
+      const res = await send('POST', '/api/therapist-picker', { dates, start: '10:00', end: '11:00', clientId: ids.SAME, serviceId: ot, weekly: true, everyWeeks });
+      return (res.json() as TherapistPickResult).candidates.find((c) => c.staffId === ann)!.sessions.map((s) => s.kind);
+    };
+    expect(await pick(4, 2)).toContain('recurring');
+    expect(await pick(5, 2)).toEqual([]);
+    expect(await pick(5, 1)).toContain('recurring');
     await t.db.query(`UPDATE standing_sessions SET deleted_at = NULL WHERE client_id = $1`, [ids.OPP]);
   });
 
