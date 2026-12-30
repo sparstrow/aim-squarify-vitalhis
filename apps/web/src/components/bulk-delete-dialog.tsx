@@ -202,7 +202,7 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
               {formatDate(a.startAt)} · {formatTimeRange(a.startAt, a.endAt)}
               <span className="font-normal text-muted-foreground"> · {formatDuration(a.durationSeconds)}</span>
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="text-xs break-words text-muted-foreground">
               {a.clientName ?? 'No client'}
               {a.serviceName && ` · ${a.serviceName}`}
               {a.staffName && ` · ${a.staffName}`}
