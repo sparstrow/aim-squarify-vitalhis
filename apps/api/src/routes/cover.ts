@@ -20,6 +20,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
+import { clientLeftSql, stoppedSql } from '../lib/client-left.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { loadGrouping } from '../lib/client-grouping.ts';
@@ -112,7 +113,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         ORDER BY e.start_at, e.id`,
       [therapist.workspace_id, therapist.clockify_user_id, date, tz],
     );
-    // And what a draft has for them that day, not yet published.
+    // And what a draft has for them that day, not yet published (never published for a client who has left).
     const { rows: drafts } = await db.query<Found>(
       `SELECT d.id, 'draft' AS source, left(d.start_time::text, 5) AS start,
               to_char(($2::date + d.start_time) + make_interval(mins => d.minutes), 'HH24:MI') AS "end",
@@ -122,7 +123,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
          JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published'
          JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
          JOIN services sv ON sv.id = d.service_id
-        WHERE d.staff_id = $1 AND d.on_date = $2::date AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL
+        WHERE d.staff_id = $1 AND d.on_date = $2::date AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL AND NOT ${clientLeftSql('c', 'd.on_date')}
         ORDER BY d.start_time, d.id`,
       [therapist.id, date],
     );
@@ -360,14 +361,14 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       });
     }
 
-    // Standing sessions that weekday with nothing booked, drafted, cancelled or deleted: not listed above, so say so.
+    // Standing sessions that weekday with nothing booked, drafted, cancelled or deleted, for a client who still comes: not listed above, so say so.
     const {
       rows: [standing],
     } = await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM standing_sessions r
+      `SELECT count(*)::int AS n FROM standing_sessions r JOIN clients c ON c.id = r.client_id
         WHERE r.deleted_at IS NULL AND r.staff_id = $1 AND r.weekday = $2 AND r.starts_on <= $3::date AND (r.ends_on IS NULL OR r.ends_on >= $3::date)
           AND r.client_id <> ALL($4::uuid[])
-          AND NOT ${deletedThatWeekSql('r', '$3::date')}
+          AND NOT ${deletedThatWeekSql('r', '$3::date')} AND NOT ${stoppedSql('c', 'r.service_id', '$3::date')}
           -- A client away then isn't expected to be booked.
           AND NOT EXISTS (
             SELECT 1 FROM client_time_off o

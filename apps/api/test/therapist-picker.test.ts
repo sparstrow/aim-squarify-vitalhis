@@ -179,6 +179,32 @@ describe('who can take the session in the form', () => {
     expect((await pick()).of('Ann').sessions).toMatchObject([{ kind: 'booked', clientName: 'Max' }]);
   });
 
+  it('a client who stopped keeps nobody busy, with a recurring session or a draft', async () => {
+    await standing('Lee', 'Ann');
+    await draft('Lee', 'Bea');
+    const groups = async (dates = [TUE]) => {
+      const r = await pick({ dates });
+      return [r.of('Ann').group, r.of('Bea').group];
+    };
+    expect(await groups()).toEqual(['almost', 'almost']);
+    try {
+      await run(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [id.Lee]);
+      expect(await groups()).toEqual(['fits', 'fits']);
+      // With a last day: busy up to it, free after.
+      await run(`UPDATE clients SET care_status = 'active', last_day = $2 WHERE id = $1`, [id.Lee, TUE]);
+      expect(await groups()).toEqual(['almost', 'almost']);
+      expect((await pick({ dates: [TUE, NEXT] })).of('Ann').problems).toMatchObject([{ kind: 'booked', dates: [TUE] }]);
+      // Only that service ended.
+      await run(`UPDATE clients SET last_day = NULL WHERE id = $1`, [id.Lee]);
+      await run(`UPDATE client_services SET ended_on = $2 WHERE client_id = $1`, [id.Lee, MON]);
+      expect((await pick()).of('Ann').group).toBe('fits');
+    } finally {
+      await run(`UPDATE clients SET care_status = 'active', last_day = NULL WHERE id = $1`, [id.Lee]);
+      await run(`UPDATE client_services SET ended_on = NULL WHERE client_id = $1`, [id.Lee]);
+    }
+    expect(await groups()).toEqual(['almost', 'almost']);
+  });
+
   it.each(['Cancellation - More than 24hr Notice (Non-Billable)', 'Cancellation - Less than 24hr Notice (Billable)'])('a session with the status %s keeps nobody busy', async (status) => {
     await standing('Lee', 'Ann');
     const booked = await entry('Ann', 'Lee', `${TUE}T10:00:00`);

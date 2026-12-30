@@ -56,6 +56,9 @@ pane, with Edit and Remove.
 
 The Schedule tab of a profile only shows what is booked.
 
+One of a client who has stopped service, or of a service that has ended, stays listed as a record: it's in nobody's way
+(no overlap or travel warning, on it or on the others) and its therapist counts as free.
+
 Ended ones are left out, except with Show past. The total ("7 recurring sessions a week") counts those that have started; later
 ones are counted apart.
 

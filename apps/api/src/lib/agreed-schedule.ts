@@ -32,6 +32,7 @@ import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicInstant, clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
+import { stoppedSql } from './client-left.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { keptInsteadBetween, loadClientFlags } from './client-flags.ts';
 import { standingGrouping } from './client-grouping.ts';
@@ -185,6 +186,8 @@ interface StandingRow {
   one_location: boolean;
   excluded: boolean;
   gender_rule: boolean;
+  /** The client or this service has stopped. */
+  stopped: boolean;
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
   therapist_others: { client: string; dyad: DyadSetting | null; service: string; dyadAllowed: boolean; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
@@ -196,7 +199,8 @@ interface StandingRow {
  * These clients' standing sessions (by weekday, time and service), each checked on its next date
  * from today (clinic time): the therapist's hours and location, first and last day, booking status,
  * other standing sessions at the same time, the client's time off, times and usual location, and a
- * missing therapist assistant. Warnings only.
+ * missing therapist assistant. One of a client or service that has stopped is only a record: it's in
+ * nobody's way. Warnings only.
  */
 export async function loadStanding(q: DbClient, config: Config, clients: readonly AgreedClient[]): Promise<StandingSession[]> {
   if (!clients.length) return [];
@@ -211,8 +215,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             st.booking_status, st.one_location_per_day AS one_location, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
             ${genderBlockedSql('ss.staff_id', 'ss.client_id')} AS gender_rule,
-            (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
-            (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
+            ${stoppedSql('c', 'ss.service_id', 'greatest($2::date, ss.starts_on)')} AS stopped,
+            c.dyad, to_char(c.start_date, 'YYYY-MM-DD') AS client_start,
             (SELECT coalesce(json_agg(json_build_object(
                       'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name, 'dyadAllowed', osv.dyad_allowed,
                       'start', (extract(epoch FROM o.start_time) / 60)::int, 'minutes', o.minutes, 'location', o.location,
@@ -224,7 +228,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
-                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS therapist_others,
+                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date
+                AND NOT ${stoppedSql('oc', 'o.service_id', 'greatest($2::date, o.starts_on, ss.starts_on)')}
+                AND NOT ${stoppedSql('c', 'ss.service_id', 'greatest($2::date, o.starts_on, ss.starts_on)')}) AS therapist_others,
             ARRAY(SELECT osv.name FROM standing_sessions o
               JOIN services osv ON osv.id = o.service_id
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
@@ -235,6 +241,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
        FROM standing_sessions ss
        JOIN services sv ON sv.id = ss.service_id
        JOIN staff st ON st.id = ss.staff_id
+       JOIN clients c ON c.id = ss.client_id
       WHERE ss.client_id = ANY($1::uuid[]) AND ss.deleted_at IS NULL
       ORDER BY ss.weekday, ss.start_time, lower(sv.name)`,
     [clientIds, today],
@@ -279,11 +286,13 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
         await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
-          `SELECT id, staff_id, weekday, (extract(epoch FROM start_time) / 60)::int AS start, minutes, location,
-                  to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
-             FROM standing_sessions
-            WHERE deleted_at IS NULL AND location IS NOT NULL AND location <> '' AND staff_id = ANY($1::uuid[])`,
-          [[...new Set(rows.map((r) => r.staff_id))]],
+          `SELECT o.id, o.staff_id, o.weekday, (extract(epoch FROM o.start_time) / 60)::int AS start, o.minutes, o.location,
+                  to_char(o.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(o.ends_on, 'YYYY-MM-DD') AS ends_on
+             FROM standing_sessions o
+             JOIN clients c ON c.id = o.client_id
+            WHERE o.deleted_at IS NULL AND o.location IS NOT NULL AND o.location <> '' AND o.staff_id = ANY($1::uuid[])
+              AND NOT ${stoppedSql('c', 'o.service_id', 'greatest($2::date, o.starts_on)')}`,
+          [[...new Set(rows.map((r) => r.staff_id))], today],
         )
       ).rows
     : [];
@@ -359,7 +368,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const travel = travelGapConflict(
         span,
         r.location,
-        placed.filter((o) => o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
+        placed.filter((o) => !r.stopped && o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
         travelGap,
         r.one_location ? {} : null,
       );

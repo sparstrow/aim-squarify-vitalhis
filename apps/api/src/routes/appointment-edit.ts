@@ -52,6 +52,7 @@ import type { Jobs } from '../jobs/index.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { bookSession } from '../lib/book-session.ts';
+import { isServicePaused, SERVICE_PAUSED_TEXT } from '../lib/service-hold.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
@@ -500,6 +501,16 @@ export async function appointmentEditRoutes(
       if (closed) {
         await writeAudit(db, audit('failure', { reason: 'clinic_closed', changed }));
         throw new HttpError(409, 'clinic_closed', closedMessage(closed));
+      }
+    }
+
+    // Moving onto a day the service is paused, or to a service that is. One already there can still be changed.
+    if (project && !startsWithAny(t.status, cancelledStatusNames(rules))) {
+      const date = localSpan(new Date(t.start), new Date(t.end), config.timeZone).date;
+      const moved = changed.includes('client') || changed.includes('service') || date !== localSpan(row.start_at, row.end_at ?? row.start_at, config.timeZone).date;
+      if (moved && (await isServicePaused(db, ws, project.id, task?.name, date))) {
+        await writeAudit(db, audit('failure', { reason: 'service_paused', changed }));
+        throw new HttpError(409, 'service_paused', SERVICE_PAUSED_TEXT);
       }
     }
 

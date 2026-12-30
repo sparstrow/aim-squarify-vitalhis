@@ -134,8 +134,13 @@ export const CLIENTS_HELP = {
   },
   serviceHold: {
     title: 'Service on hold',
-    body: 'This one service is paused from that day, for example while the family is away or between programs. Sessions before it stay, and their other services carry on. New drafts leave it out until someone confirms the first day back with the family. A reminder is raised before the return date.',
+    body: 'This one service is paused from that day, for example while the family is away or between programs. Sessions before it stay, and their other services carry on. Until someone presses Resume, nothing can be booked for it from that day on and new drafts leave it out. A reminder is raised before the return date, if there is one.',
     note: 'Every pause is kept: open “earlier pauses” under the service to see when they stopped and came back. Needs the “Edit clients” permission to change.',
+  },
+  resumeSessions: {
+    title: 'Sessions to bring back',
+    body: 'The recurring sessions that are missing because of the pause, from the first day back to the last week that has a schedule. Tick the ones to have again. Ones with something to check, such as the therapist being busy now, start unticked.',
+    note: 'Cancelled sessions get their usual status back. The others are booked again, or added to the draft of a week that isn’t published yet.',
   },
   pauseFrom: {
     title: 'On hold from',

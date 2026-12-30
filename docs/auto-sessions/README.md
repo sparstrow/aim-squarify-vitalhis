@@ -12,9 +12,9 @@ How far ahead is the clinic setting **Weeks of sessions ahead** (Settings, Sched
 5. **Weekly groups:** programs that repeat every week get their coming dates in the same run, and are booked once somebody has booked the group by hand ([programs](../programs/README.md)). Their sessions count in published, linked and failed; `groupDates` is the number of dates added.
 
 What is left out of the sessions it makes:
-- services that are paused or ended;
+- services that are paused or ended (resuming one offers the sessions it's missing in the weeks already made, see [service-hold](../service-hold/README.md));
 - a session already in Clockify at the same time (for example from a weekly series);
-- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with recurring sessions follows the same client rules. A session drafted before the client's last day was entered, or before they were put on hold, stays a draft: publishing refuses it (`client_left`, `client_on_hold`) and it counts as failed.
+- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with recurring sessions follows the same client rules, and a copy of last week or of another draft leaves out clients who have stopped too. A session drafted before the client's last day was entered, or before they were put on hold, stays a draft: publishing refuses it (`client_left`, `client_on_hold`) and it counts as failed.
 
 A session whose therapist is on **approved time off** is still made, but with the status "Therapist time off" and not billed, so someone decides who covers it ([sessions during time off](../therapist-time-off/README.md)). Setting **Mark sessions during time off**, on by default.
 

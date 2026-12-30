@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useCallback, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';

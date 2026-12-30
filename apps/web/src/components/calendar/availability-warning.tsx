@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, CircleSlash, Megaphone, TriangleAlert, Users } from 'lucide-react';
@@ -178,12 +178,12 @@ export function AvailabilityWarning({
         </Alert>
       )}
       {serviceHold && (
-        <Alert role="status" className="border-warning/40">
+        <Alert role="status" variant={serviceHold.kind === 'service_held' ? 'destructive' : 'default'} className="border-warning/40">
           <TriangleAlert aria-hidden="true" className="text-warning" />
           <AlertTitle>{serviceWarningText(serviceHold)}</AlertTitle>
           <AlertDescription>
             {serviceHold.kind === 'service_held'
-              ? 'This client’s service is paused. You can still save, for example once the family has confirmed they’re back.'
+              ? 'A session already booked then can stay, or have its status changed, but none can be booked or moved to a paused day. Press Resume on the client’s profile first.'
               : 'This client’s service has ended. You can still save, for example for a make-up.'}
           </AlertDescription>
         </Alert>
