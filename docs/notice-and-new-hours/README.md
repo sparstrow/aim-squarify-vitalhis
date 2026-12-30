@@ -10,7 +10,7 @@ Plan: [scheduling-plan.md](../scheduling-plan.md), step 9. Guides: Knowledge cen
 - **Approving** (Time off page → **New hours**, or the profile's Availability tab → *Waiting for approval*) replaces the person's approved hours from the first day to the last (if any): schedules before it end the day before, schedules inside it are removed, one that spans it is split around it. Declined hours are kept for the therapist to see and never count.
   - Badges: short notice, "N booked sessions outside the new hours" (sessions from the start, or today, that fall outside the new hours), and the lock it would break.
 - **Locked until** (profile → Availability → Edit dates): therapists can't send new hours starting before that date (the six-month rule). The scheduling team can still edit the schedule. A lock icon shows on the schedule chip.
-- The sidebar count on Time off includes waiting new hours.
+- The menu count on Team and Time off includes waiting new hours.
 
 States: My hours and New hours have loading, error and empty states; an unlinked account gets "Your account isn't linked"; Send stays off while the form is invalid or the date too early; Send new hours is off while a request waits.
 

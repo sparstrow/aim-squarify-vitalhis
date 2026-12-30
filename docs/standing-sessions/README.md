@@ -2,7 +2,7 @@
 
 ## Overview
 
-`/standing-sessions` (sidebar, after Appointments) lists every client's weekly recurring sessions in one
+`/standing-sessions` (menu, under Sessions) lists every client's weekly recurring sessions in one
 table that works like the Appointments page. The sessions themselves are the ones on a client's Agreed
 schedule (see [scheduling-assistant](../scheduling-assistant/README.md)); this page adds no new kind of
 record.

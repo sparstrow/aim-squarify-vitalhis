@@ -2,7 +2,7 @@
 
 ## Overview
 
-`/programs` (sidebar) manages camps and multi-day programs (for example, a week-long Holiday
+`/programs` (menu, under Sessions) manages camps and multi-day programs (for example, a week-long Holiday
 Camp), and **groups that repeat every week** (a school skills group every Monday), which are the same
 thing with a weekly pattern: see [Weekly groups](#weekly-groups). A program has:
 

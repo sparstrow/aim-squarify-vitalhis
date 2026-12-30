@@ -95,7 +95,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'No answer yet',
             therapist: [
-              'Leave it waiting. It counts in the number beside **Time off** in the sidebar.',
+              'Leave it waiting. It counts in the number on **Team** in the menu.',
             ],
           },
         ],
@@ -114,7 +114,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           ],
           schedule: [
             'Keep the listed sessions ticked so they’re marked.',
-            'Open **Sick-day cover** in the sidebar and pick the therapist and the day.',
+            'Open **Sick-day cover** under **Planning** in the menu and pick the therapist and the day.',
           ],
         },
         question: 'Who can take each session?',
@@ -1052,7 +1052,7 @@ export const PROCEDURE_RULES: { title: string; text: string }[] = [
 
 /** Suggested, not enforced by the app. */
 export const PROCEDURE_WEEKLY_CHECK: { title: string; text: string }[] = [
-  { title: 'Time off', text: 'Clear the number in the sidebar: requests and new hours waiting for an answer.' },
+  { title: 'Time off', text: 'Clear the number on **Team** in the menu: requests and new hours waiting for an answer.' },
   { title: 'Calendar', text: 'Look for amber dashed tiles. Each is a session whose therapist is away and nobody has decided yet.' },
   { title: 'Appointments', text: 'Pick the dates, such as **Next 12 weeks**, turn on **Has warnings** and work down the list, soonest first.' },
   { title: 'Weekly recurring sessions', text: 'Open **To check**. Fixing these here stops the same problem coming back every week.' },

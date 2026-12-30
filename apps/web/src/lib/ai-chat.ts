@@ -41,7 +41,7 @@ const EMPTY: AskState = { messages: [], about: null, records: [], pending: false
 const conversationKey = ['ai-conversation'] as const;
 
 /**
- * The conversation with the AI, one for the sidebar panel and Team chat. It lives in the query cache: in
+ * The conversation with the AI, one for the side panel and Team chat. It lives in the query cache: in
  * memory only, and gone on reload and sign-out.
  */
 export function useAsk() {

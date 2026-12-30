@@ -3,7 +3,7 @@
 ## Overview
 Each browser tab is named after what is on screen: `Clients · VitalHIS`, `Calendar · VitalHIS`, or on a profile the person's name (`Jane Doe · VitalHIS`). Leaving the screen puts it back to `VitalHIS`.
 
-- Pages with a `PageHeader` use its title (`tabTitle` overrides it: Home's greeting shows as `Home`).
+- Pages with a `PageHeader` use its title (`tabTitle` overrides it).
 - Client and staff profiles use the person's name, and `Client profile` / `Staff profile` until it loads.
 - Sign in, account setup and "Page not found" are named too.
 
