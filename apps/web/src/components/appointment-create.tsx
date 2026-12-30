@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleCheck, CircleSlash, ReceiptText, Repeat, Undo2, UserPlus, X } from 'lucide-react';
@@ -376,10 +376,13 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const asHoliday = holidayStatus && (form.repeat || isHolidayStatus(form.status, rules)) ? holidayStatus : null;
   const onHoliday = [...checks.entries()].filter(([, c]) => !!c.closed).map(([k]) => k);
   const closedStarts = new Set(asHoliday ? [] : onHoliday);
-  const sessions = checkedSessions.filter((s) => !closedStarts.has(s.start));
+  // The service is paused then: the server refuses it, so it's left out too.
+  const pausedStarts = new Set([...checks.entries()].filter(([k, c]) => c.serviceHold?.kind === 'service_held' && !(asHoliday && onHoliday.includes(k))).map(([k]) => k));
+  const sessions = checkedSessions.filter((s) => !closedStarts.has(s.start) && !pausedStarts.has(s.start));
   // The server never bills these.
   const neverBilled = !!asHoliday && sessions.length > 0 && sessions.every((s) => onHoliday.includes(s.start));
   const singleClosed = !form.repeat && !asHoliday && first ? (checks.get(key(first))?.closed ?? null) : null;
+  const singlePaused = !form.repeat && !!first && pausedStarts.has(key(first));
 
   const assistantCheck = useQuery({
     queryKey: ['staff-availability', 'check-many', assistantStaffId, location, form.clientId, setting, sessions],
@@ -397,7 +400,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.notOffered || c.outsideAvailability || c.onHold || c.travel)).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold?.kind === 'service_ended' || c.notOffered || c.outsideAvailability || c.onHold || c.travel)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.notOffered || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -1098,10 +1101,14 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                     ? holidayStatus
                       ? `Clinic closed then. Click Book as ${holidayStatus} above`
                       : `The clinic is closed then: ${singleClosed}.`
+                    : singlePaused
+                      ? 'This service is paused then. Resume it on the client’s profile first'
                     : minutes === null
                       ? 'Check the duration'
                     : !sessions.length
-                      ? closedStarts.size > 0
+                      ? pausedStarts.size > 0
+                        ? 'No date left to book: the service is paused'
+                      : closedStarts.size > 0
                         ? 'The clinic is closed on every date'
                         : 'No sessions to book'
                       : excluded
@@ -1137,7 +1144,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
               <Check aria-hidden="true" />
               {save.isPending
                 ? 'Booking…'
-                : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${totalWarnings || hasAnyNote ? ' anyway' : ''}`}
+                : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${sessions.length > 0 && (totalWarnings || hasAnyNote) ? ' anyway' : ''}`}
             </Button>
           </>
         )}
@@ -1268,7 +1275,8 @@ function SessionList(p: {
   };
   const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
-  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && (!!p.asHoliday || !p.checks.get(key(d))?.closed)).length;
+  const pausedAt = (c: AvailabilityCheckMany['results'][number] | undefined) => c?.serviceHold?.kind === 'service_held' && !(p.asHoliday && c.closed);
+  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && !pausedAt(p.checks.get(key(d))) && (!!p.asHoliday || !p.checks.get(key(d))?.closed)).length;
   return (
     <section aria-label="Sessions to book" className="space-y-1.5">
       {p.showAll && (
@@ -1293,6 +1301,9 @@ function SessionList(p: {
           const aWasRequested = p.assistantRequested.has(k);
           const holiday = !r && p.asHoliday ? (c?.closed ?? null) : null;
           const closed = !r && !holiday ? (c?.closed ?? null) : null;
+          const paused = !r && !closed && pausedAt(c) ? c!.serviceHold! : null;
+          // Can't be booked at all.
+          const refused = !!closed || !!paused;
           const end = new Date(d.getTime() + p.durationMinutes * 60_000);
           const note = r
             ? r.status === 'created'
@@ -1304,6 +1315,8 @@ function SessionList(p: {
               ? p.showAll
                 ? `Clinic closed: ${closed}`
                 : `The clinic is closed then: ${closed}.${p.holidayStatus ? ` It can only be booked with the status ${p.holidayStatus}, not billed.` : ''}`
+              : paused
+              ? `${serviceWarningText(paused)}: resume it first`
               : c?.conflict
               ? conflictText(c.conflict)
               : c && doubleBooked(c)
@@ -1343,7 +1356,7 @@ function SessionList(p: {
                     : null;
           const assistantNoHours = !r && !aWasRequested && !assistantNote && ac && !ac.hoursSet;
           const assistantFailedRow = (aWasRequested && !!p.assistantError) || ar?.status === 'failed';
-          const struckOut = off || (!!closed && p.showAll);
+          const struckOut = off || (refused && p.showAll);
           return (
             <li key={k} className={cn('flex items-center gap-2 px-3 py-2 text-sm', struckOut && 'text-muted-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
@@ -1353,7 +1366,7 @@ function SessionList(p: {
                   <AlertTriangle className="size-4 text-warning" />
                 ) : r ? (
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
-                ) : closed ? (
+                ) : refused ? (
                   <CircleSlash className="size-4 text-destructive" />
                 ) : holiday ? (
                   <CalendarX2 className="size-4 text-muted-foreground" />
@@ -1374,10 +1387,10 @@ function SessionList(p: {
                 )}
                 {note && !off && (
                   <span
-                    role={closed && !p.showAll ? 'alert' : undefined}
+                    role={refused && !p.showAll ? 'alert' : undefined}
                     className={cn(
                       'block text-xs',
-                      r?.status === 'skipped' || holiday ? 'text-muted-foreground' : !r && !closed && !c?.conflict ? 'text-warning' : 'text-destructive',
+                      r?.status === 'skipped' || holiday ? 'text-muted-foreground' : !r && !refused && !c?.conflict ? 'text-warning' : 'text-destructive',
                     )}
                   >
                     {hasAssistantOutcome && r ? `Therapist: ${note}` : note}
@@ -1408,7 +1421,7 @@ function SessionList(p: {
                   Book as {p.holidayStatus}
                 </Button>
               )}
-              {p.onToggle && !closed && (
+              {p.onToggle && !refused && (
                 <Button
                   type="button"
                   variant="ghost"

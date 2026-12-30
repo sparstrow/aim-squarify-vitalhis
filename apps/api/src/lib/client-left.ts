@@ -10,6 +10,10 @@ import type { DbClient } from '../db/pool.ts';
 /** SQL: has the client (alias `c`) left by `date`? A last day decides when there is one, whatever the status is by now. */
 export const clientLeftSql = (c: string, date: string) => `coalesce(${date} > ${c}.last_day, ${c}.care_status = 'discharged')`;
 
+/** SQL: has the client (alias `c`) left by `date`, or has this service of theirs ended by then? Their recurring session stays as a record, but nobody comes. */
+export const stoppedSql = (c: string, service: string, date: string) =>
+  `(${clientLeftSql(c, date)} OR EXISTS (SELECT 1 FROM client_services s_ WHERE s_.client_id = ${c}.id AND s_.service_id = ${service} AND s_.deleted_at IS NULL AND ${date} > s_.ended_on))`;
+
 /** SQL: is the client (alias `c`) on hold? It has no dates, so it holds for every session not published yet. */
 export const clientOnHoldSql = (c: string) => `(${c}.care_status = 'on_hold')`;
 

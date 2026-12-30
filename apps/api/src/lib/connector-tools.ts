@@ -80,6 +80,7 @@ import {
   pauseOn,
   pausesAhead,
   pausesForReader,
+  type ResumePreview,
   type ServicesResponse,
   type ServicesPreview,
   type StaffListResponse,
@@ -292,7 +293,7 @@ function timeReasons(r: Pick<AvailabilityCheck, 'conflict' | 'booked' | 'dyad' |
     r.booked > 0 && r.dyad !== 'ok' && 'The therapist already has a session then',
     r.clientAway && 'The client is away then',
     r.outsideAvailability && 'The client can’t come at that time',
-    r.serviceHold?.kind === 'service_held' && 'This service is on hold for the client',
+    r.serviceHold?.kind === 'service_held' && 'This service is on hold for the client: nothing can be booked until it’s resumed',
     r.serviceHold?.kind === 'service_ended' && 'This service has ended for the client',
     r.notOffered && notOfferedText(r.notOffered),
     r.onHold && 'The therapist’s time is held for another client’s proposed schedule',
@@ -808,6 +809,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       if (!asHoliday && check.results.some((r) => r.closed)) {
         const { holidayStatus } = await loadNameRules(ctx.db);
         return { ...heldBack(warnings), next: 'Nothing was booked. Tell the person about these warnings.', whenClosed: `A session at a time the clinic is closed can only be booked as a holiday, not billed. If the person wants that, call add_sessions again with status "${holidayStatus}".` };
+      }
+      // Refused by the server: the pause has to be resumed first.
+      if (check.results.some((r) => r.serviceHold?.kind === 'service_held')) {
+        return { ...heldBack(warnings), next: 'Nothing was booked. Tell the person about these warnings. A paused service can’t be booked: once the family confirms their first day back, resume it with change_client_service.' };
       }
       const ask = askFirst('add_sessions', a, warnings);
       if (ask) return ask;
@@ -1398,7 +1403,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_client_service',
     title: 'Change the services a client takes',
     description:
-      'One service at a time. add: they start taking it. pause: from a day (today if left out; sessions before it stay) until a day, or with no return date until someone resumes it. For a service with an open pause it changes that pause’s dates. resume: the first day back of the pause that’s open or ahead; the day the pause starts takes a pause off that never happened. Earlier pauses stay as history (get_client). end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. location: where they have it, which fills in the location of their sessions (send location, or null for in-home and online: no fixed location); do it after add. Show the person the change and get their yes first. If sessions are still planned that a pause, end, removal or new location affects, nothing is saved.',
+      'One service at a time. add: they start taking it. pause: from a day (today if left out; sessions before it stay) until a day, or with no return date until someone resumes it. For a service with an open pause it changes that pause’s dates. resume: the first day back of the pause that’s open or ahead; the day the pause starts takes a pause off that never happened. Earlier pauses stay as history (get_client). Nothing can be booked on a paused day. After a resume, missingSessions lists what the pause took off the schedule, up to the last week made: tell the person, and only if they want them back, use add_sessions for how=book again and change_session (the usual status) for how=cancelled. end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. location: where they have it, which fills in the location of their sessions (send location, or null for in-home and online: no fixed location); do it after add. Show the person the change and get their yes first. If sessions are still planned that a pause, end, removal or new location affects, nothing is saved.',
     needs: ['clients.read', 'clients.edit', 'schedule.plan'],
     readOnly: false,
     input: z.object({
@@ -1424,6 +1429,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         ].filter((x): x is string => !!x);
       };
       const today = clinicToday(ctx.config.timeZone);
+      let missing: ResumePreview | null = null;
 
       if (action === 'location') {
         if (!mine) throw new ToolError('This client doesn’t take this service.');
@@ -1475,12 +1481,34 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         }
         if (warnings.length) return heldBack(warnings);
         if (action === 'pause') await (open ? call(ctx, 'PUT', `${one}/pauses/${open.id}`, dates) : call(ctx, 'POST', `${one}/pauses`, dates));
-        else if (action === 'resume') await call(ctx, 'POST', `${one}/pauses/${pause!.id}/resume`, { on: date ?? today });
+        else if (action === 'resume') {
+          const on = { on: date ?? today };
+          missing = await call<ResumePreview>(ctx, 'POST', `${one}/pauses/${pause!.id}/resume-preview`, on);
+          await call(ctx, 'POST', `${one}/pauses/${pause!.id}/resume`, on);
+        }
         else if (action === 'remove') await call(ctx, 'PUT', url, { serviceIds: ids.filter((x) => x !== serviceId) });
         else await call(ctx, 'PUT', `${one}/end`, { endedOn: action === 'end' ? date : null });
       }
       const after = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
-      return { saved: true, services: after.services.map((s) => serviceForReader(s, today)) };
+      return {
+        saved: true,
+        services: after.services.map((s) => serviceForReader(s, today)),
+        ...(missing?.sessions.length
+          ? {
+              missingSessions: missing.sessions.map((s) => ({
+                ...when(ctx.config, s.startAt, s.endAt),
+                staffId: s.staffId,
+                therapist: s.staffName,
+                location: s.location,
+                how: s.how === 'restore' ? 'cancelled' : 'book again',
+                ...(s.entryId ? { sessionId: s.entryId } : {}),
+                ...(s.toDraft ? { weekNotPublishedYet: true } : {}),
+                ...(s.because === 'unsure' ? { maybeAnotherReason: true } : {}),
+                ...(s.warnings.length ? { toCheck: s.warnings.map((w) => w.kind) } : {}),
+              })),
+            }
+          : {}),
+      };
     },
   }),
   tool({

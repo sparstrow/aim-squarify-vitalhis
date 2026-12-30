@@ -189,6 +189,11 @@ describe('sick-day cover', () => {
     expect((await get('Sam')).standingNotBooked).toBe(0);
     await t.db.query(`DELETE FROM draft_sessions WHERE clockify_entry_id = 'gone-entry'`);
     await t.db.query(`DELETE FROM clockify_time_entries WHERE clockify_id = 'gone-entry'`);
+    // Nor a client who stopped: the recurring session is only a record.
+    await t.db.query(`UPDATE clients SET care_status = 'discharged' WHERE id = $1`, [client.gone]);
+    expect((await get('Sam')).standingNotBooked).toBe(0);
+    await t.db.query(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [client.gone]);
+    expect((await get('Sam')).standingNotBooked).toBe(1);
     expect(session(r, 'Client two').clientAway).toBe(true);
     expect(session(r, 'Client one').clientAway).toBe(false);
   });

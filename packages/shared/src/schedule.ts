@@ -664,7 +664,7 @@ export const draftWarningSchema = z.union([
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that keep a draft session from being published at all. Same rules as `publishWeek`. */
-const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left', 'client_on_hold'];
+const NOT_PUBLISHED: readonly DraftWarning['kind'][] = ['clinic_closed', 'client_excluded', 'gender_rule', 'client_left', 'client_on_hold', 'service_held'];
 export const draftNotPublished = (warnings: readonly DraftWarning[]) => warnings.some((w) => NOT_PUBLISHED.includes(w.kind) && !(w.kind === 'clinic_closed' && w.marked));
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
@@ -760,6 +760,7 @@ export const PUBLISH_ERRORS = {
   no_holiday_status: 'The clinic is closed then, and Clockify has no holiday choice in its Session Status field. Add it there (its name is in Settings, Name rules), then publish again.',
   client_left: 'The client has stopped service by then. Remove this session, or correct their last day or status.',
   client_on_hold: 'The client is on hold. Remove this session, or set their status back to Active and publish again.',
+  service_paused: 'This service is paused then. Resume it on the client’s profile, or remove this session.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
   unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',

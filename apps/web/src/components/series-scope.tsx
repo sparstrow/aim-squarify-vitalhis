@@ -34,6 +34,7 @@ const REASONS: Record<string, string> = {
   changed_in_clockify: 'changed in Clockify since the last sync',
   clockify_failed: 'Clockify didn’t accept it',
   clinic_closed: 'the clinic is closed that day',
+  service_paused: 'the service is paused that day',
   room_full: 'the room is full',
   not_found: 'no longer exists',
   service_not_on_project: 'the service isn’t on the client in Clockify',

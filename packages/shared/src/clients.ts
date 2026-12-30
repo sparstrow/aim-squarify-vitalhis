@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BULK_EDIT_MAX } from './limits.ts';
 import { DYAD_SETTINGS } from './dyad.ts';
 import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
@@ -177,6 +178,8 @@ export const servicePauseSaveSchema = z.object({
   until: z.iso.date().nullable(),
   /** Also remove the unpublished draft sessions that fall in the pause (needs schedule access). Booked sessions are cancelled or deleted separately. */
   cleanup: z.boolean().optional(),
+  /** The booked sessions about to be cancelled or deleted because of the pause, so Resume can offer them again. */
+  stoppedIds: z.array(z.uuid()).max(BULK_EDIT_MAX).optional(),
 });
 export type ServicePauseSave = z.infer<typeof servicePauseSaveSchema>;
 /** The first day back. The day the pause starts means it never happened: it's taken off. */

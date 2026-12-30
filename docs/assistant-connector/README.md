@@ -28,7 +28,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `save_therapist_time_off` | time_off.edit | Enter or change a therapist's time off, always waiting for approval |
 | `save_weekly_goal` | schedule.plan | Add, change or end a discipline's goal; says what it ended and what the recurring sessions give |
 | `change_client_availability` | schedule.plan | Add, change or end (with a last date) the times a client can come, up to 20 at once |
-| `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause (from a day, until a day if known), resume (first day back), end, restart, remove, or set its [location](../service-locations/README.md) (held back while sessions are planned somewhere else). `get_client` lists every pause |
+| `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause (from a day, until a day if known), resume (first day back; `missingSessions` lists what the pause took off the schedule, to book again with `add_sessions` or put back with `change_session` after a yes, as keys can't publish), end, restart, remove, or set its [location](../service-locations/README.md) (held back while sessions are planned somewhere else). `get_client` lists every pause |
 | `change_therapist_hours` | staff.hours | The whole week from a day on, or between two days; earlier hours are kept |
 | `change_therapist_services` | staff.scheduling | One service a therapist offers: add (with dates), change its first or last day, remove |
 | `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status, the day they joined |
