@@ -519,7 +519,7 @@ export function RecurringViewSwitch({ value, onChange }: { value: 'list' | Recur
         {([['list', '', 'List', List], ['staff', 'By ', 'therapist', UserCog], ['client', 'By ', 'client', UsersRound]] as const).map(([key, by, label, Icon]) => (
           <Button key={key} type="button" size="sm" variant={value === key ? 'secondary' : 'ghost'} className="h-7 gap-1.5 px-2.5 text-xs" aria-pressed={value === key} title={by + label} onClick={() => onChange(key)}>
             <Icon className="size-3.5" aria-hidden="true" />
-            <span className={cn("in-[[data-tight~='6']]:capitalize", TIGHT.view)}>
+            <span className={cn("in-[[data-tight~='5']]:capitalize", TIGHT.view)}>
               <span className={cn('whitespace-pre', TIGHT.last)}>{by}</span>
               {label}
             </span>

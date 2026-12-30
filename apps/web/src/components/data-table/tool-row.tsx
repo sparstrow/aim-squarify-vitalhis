@@ -10,21 +10,19 @@ export const TIGHT = {
   /** "Synced 5 minutes ago": also the Sync button's tooltip. */
   synced: "in-[[data-tight~='2']]:hidden",
   sync: "in-[[data-tight~='2']]:sr-only",
-  /** The page's name: it is in the top bar as well. */
-  title: "in-[[data-tight~='3']]:sr-only",
   /** Labels of the less used tools. */
-  label: "in-[[data-tight~='4']]:sr-only",
+  label: "in-[[data-tight~='3']]:sr-only",
   /** The dates beside a named range, and "Has warnings" beside its count. */
-  detail: "in-[[data-tight~='5']]:sr-only",
+  detail: "in-[[data-tight~='4']]:sr-only",
   /** The last tools’ labels. */
-  last: "in-[[data-tight~='6']]:sr-only",
+  last: "in-[[data-tight~='5']]:sr-only",
   /** Which view is shown: kept longest, so nobody misses that there is another. */
-  view: "in-[[data-tight~='7']]:sr-only",
+  view: "in-[[data-tight~='6']]:sr-only",
 } as const;
-const STEPS = 7;
+const STEPS = 6;
 
 /**
- * A page's title and table tools on one row. From `md` up it measures itself and shortens words (`TIGHT`) until
+ * A page's table tools on one row. From `md` up it measures itself and shortens words (`TIGHT`) until
  * everything fits, so the row never breaks in two at an awkward width; only if that isn't enough does it wrap.
  * On a phone it wraps, and `PhoneMore` folds the rest.
  */
