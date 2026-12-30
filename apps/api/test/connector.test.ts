@@ -45,6 +45,9 @@ interface Stored {
 }
 
 class FakeClockify implements ClockifyClient {
+  createProjectFromTemplate = async (): Promise<never> => {
+    throw new Error('not used');
+  };
   entries = new Map<string, Stored>();
   updates: { id: string; body: EntryUpdate }[] = [];
   failWrite: ClockifyError | null = null;

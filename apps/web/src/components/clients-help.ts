@@ -31,7 +31,17 @@ export const CLIENTS_HELP = {
   clients: {
     title: 'Clients',
     body: 'Everyone the clinic sees, with their status, services taken and last and next session. Click a row for their details, or double-click it to open their profile. With Cards, tap a card.',
-    note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
+    note: 'Add client makes them here and in Clockify. Clients are renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
+  },
+  addName: {
+    title: 'Name',
+    body: 'The client’s full name, written the way your other clients are, for example with their initials in brackets. It becomes the project’s name in Clockify.',
+    note: 'To change it later, rename the project in Clockify; the new name shows here after the next sync.',
+  },
+  addTemplate: {
+    title: 'Template',
+    body: 'The price list the client starts with. Clockify copies the template’s services, prices and team to the new client, and VitalHIS puts them on the price group of the same name.',
+    note: 'Only projects marked as a template in Clockify are listed. The services the client really takes are picked on their profile.',
   },
   layoutView: {
     title: 'Cards and List views',

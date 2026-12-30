@@ -42,6 +42,7 @@ import { invoiceRoutes } from './routes/invoices.ts';
 import { createSquareClient, type SquareClient } from './square/client.ts';
 import { calendarRoutes } from './routes/calendar.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
+import { clientCreateRoutes } from './routes/client-create.ts';
 import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
 import { accessRoutes } from './routes/access.ts';
 import { userRoutes } from './routes/users.ts';
@@ -175,6 +176,7 @@ export async function buildApp({
   await app.register(sessionWarningRoutes, { config, db });
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(clientRoutes, { config, db });
+  await app.register(clientCreateRoutes, { config, db, clockify: clockifyClient });
   await app.register(serviceResumeRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(staffRoutes, { config, db });
   await app.register(staffProfileRoutes, { config, db });

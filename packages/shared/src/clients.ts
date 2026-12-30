@@ -10,7 +10,7 @@ import type { GoalUnit } from './schedule.ts';
 import { filterTreeSchema } from './table-filter.ts';
 
 /**
- * Clients = Clockify projects, synced in (created and renamed in Clockify). The services a client
+ * Clients = Clockify projects, synced in (added here or in Clockify, renamed there). The services a client
  * takes are ours: picked here from the services catalogue (Clockify task names) and used for scheduling.
  */
 
@@ -362,6 +362,31 @@ export const clientServicesUpdateSchema = z.object({
 export type ClientServicesUpdate = z.input<typeof clientServicesUpdateSchema>;
 
 /** Assign a price group, or null to clear it. */
+/** Longest client name when adding one. */
+export const CLIENT_NAME_MAX = 100;
+
+/**
+ * Add a client: a Clockify project made from a price group's template. Without `confirmSimilar`,
+ * nothing is saved while a client with almost the same name exists; the answer lists them.
+ */
+export const clientCreateSchema = z.object({
+  name: z.string().trim().min(2).max(CLIENT_NAME_MAX).transform((s) => s.replace(/\s+/g, ' ')),
+  priceGroupId: z.string().uuid(),
+  confirmSimilar: z.boolean().default(false),
+});
+export type ClientCreate = z.input<typeof clientCreateSchema>;
+export type ClientCreateResult =
+  | { created: true; client: { id: string; name: string } }
+  | { created: false; similar: { id: string; name: string; archived: boolean; careStatus: CareStatus }[] };
+/** The price groups a new client can be made from. */
+export interface ClientTemplates {
+  templates: { id: string; name: string }[];
+}
+
+/** A name for comparing: no initials in brackets, accents or capitals, so "Ana Diaz (AD)" = "ana díaz". */
+export const plainClientName = (name: string) =>
+  name.normalize('NFD').replace(/\p{M}/gu, '').replace(/\([^)]*\)/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
+
 export const clientPriceGroupUpdateSchema = z.object({ priceGroupId: z.string().uuid().nullable() });
 export type ClientPriceGroupUpdate = z.infer<typeof clientPriceGroupUpdateSchema>;
 

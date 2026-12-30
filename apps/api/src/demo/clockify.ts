@@ -103,6 +103,9 @@ export function demoClockify(db: Db): ClockifyClient {
       return tags;
     },
     async deleteEntry() {},
+    async createProjectFromTemplate() {
+      return { id: `demoproject${randomUUID().replaceAll('-', '')}` };
+    },
     async listProjectsForSync(): Promise<ProjectForSync[]> {
       return [];
     },

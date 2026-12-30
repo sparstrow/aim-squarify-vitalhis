@@ -20,6 +20,9 @@ const TEMPLATES: ProjectForSync[] = [
 const entries: Record<string, unknown>[] = [];
 
 class FakeClockify implements ClockifyClient {
+  createProjectFromTemplate = async (): Promise<never> => {
+    throw new Error('not used');
+  };
   withTemplates = true;
   async listWorkspaces() {
     return [{ id: WS, name: 'Clinic' }];
