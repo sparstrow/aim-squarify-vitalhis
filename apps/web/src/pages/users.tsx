@@ -159,7 +159,6 @@ export function UsersPage() {
         compact
         help={USERS_HELP.users}
         title="Users"
-        description="Everyone who can sign in, and their role. Connect therapists to their profile on the Staff page."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild>

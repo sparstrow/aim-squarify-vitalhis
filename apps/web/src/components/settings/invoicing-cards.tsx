@@ -9,9 +9,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
-import { NumberField } from './cancellations-cards';
+import { DraftButtons, ListField, NumberField, TextField, useSettingsDraft } from './draft';
 import { SETTINGS_HELP as HELP } from './help';
-import { ListField, Row, TextField } from './name-rules-card';
+import { Row } from './name-rules-card';
 import { JumpBar, SettingsCard, SettingsColumns } from './parts';
 
 const SECTIONS = [
@@ -28,31 +28,36 @@ export function InvoicingCards({
 }: {
   settings: { data?: ClinicSettings; isError: boolean; error: Error | null; refetch: () => unknown };
   disabled: boolean;
-  onSave: (invoicing: Invoicing) => void;
+  onSave: (invoicing: Invoicing, done: () => void) => void;
 }) {
   if (settings.isError)
     return (
       <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
     );
-  const v = settings.data?.invoicing;
-  if (!v) return <Skeleton className="h-96 w-full" />;
-  const save = (next: Partial<Invoicing>) => onSave({ ...v, ...next });
+  if (!settings.data) return <Skeleton className="h-96 w-full" />;
+  return <InvoicingForm saved={settings.data.invoicing} disabled={disabled} onSave={onSave} />;
+}
+
+/** Edited as a whole and saved with Save changes. */
+function InvoicingForm({ saved, disabled, onSave }: { saved: Invoicing; disabled: boolean; onSave: (invoicing: Invoicing, done: () => void) => void }) {
+  const draft = useSettingsDraft(saved);
+  const v = draft.value;
   return (
     <>
-      <JumpBar sections={SECTIONS} />
-      <SettingsColumns>
-      <SettingsCard id="invoice-basics" title="Every invoice" help={HELP.invoiceBasics} description="Used when a draft is made. Invoices already made keep what they say.">
-          <Row wide id="invoice-title" label="Title" help={HELP.invoiceTitle} description="{group} becomes ABA, OT… and {date} the week’s Monday.">
-            <TextField id="invoice-title" value={v.title} maxLength={200} disabled={disabled} onSave={(title) => save({ title })} />
+      <JumpBar sections={SECTIONS} end={<DraftButtons draft={draft} saving={disabled} onSave={() => onSave(v, draft.clear)} />} />
+      <SettingsColumns key={`fields-${draft.epoch}`}>
+      <SettingsCard id="invoice-basics" title="Every invoice" help={HELP.invoiceBasics}>
+          <Row wide id="invoice-title" label="Title" help={HELP.invoiceTitle}>
+            <TextField id="invoice-title" value={v.title} maxLength={200} disabled={disabled} onEdit={draft.edit('title')} />
           </Row>
-          <Row wide id="invoice-fee-title" label="Title for late cancellation fees" help={HELP.invoiceFeeTitle} description="{date} becomes the week’s Monday.">
-            <TextField id="invoice-fee-title" value={v.feeTitle} maxLength={200} disabled={disabled} onSave={(feeTitle) => save({ feeTitle })} />
+          <Row wide id="invoice-fee-title" label="Title for late cancellation fees" help={HELP.invoiceFeeTitle}>
+            <TextField id="invoice-fee-title" value={v.feeTitle} maxLength={200} disabled={disabled} onEdit={draft.edit('feeTitle')} />
           </Row>
-          <Row id="invoice-due" label="Days until it’s due" help={HELP.invoiceDueDays} description="0 means due the same day.">
-            <NumberField id="invoice-due" value={v.dueDays} min={0} max={90} disabled={disabled} onSave={(dueDays) => save({ dueDays })} />
+          <Row id="invoice-due" label="Days until it’s due" help={HELP.invoiceDueDays}>
+            <NumberField id="invoice-due" value={v.dueDays} min={0} max={90} disabled={disabled} onEdit={draft.edit('dueDays')} />
           </Row>
-          <Row id="invoice-round" label="Round time to" help={HELP.invoiceRounding} description="To the nearest step, on the invoice only.">
-            <Select value={String(v.roundMinutes)} disabled={disabled} onValueChange={(m) => save({ roundMinutes: Number(m) as Invoicing['roundMinutes'] })}>
+          <Row id="invoice-round" label="Round time to" help={HELP.invoiceRounding}>
+            <Select value={String(v.roundMinutes)} disabled={disabled} onValueChange={(m) => draft.edit('roundMinutes')(Number(m) as Invoicing['roundMinutes'])}>
               <SelectTrigger id="invoice-round" className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -67,29 +72,26 @@ export function InvoicingCards({
           </Row>
       </SettingsCard>
 
-      <SettingsCard id="invoice-skip" title="Never on an invoice" help={HELP.invoiceSkip} description="One name on each line, exactly as in Clockify.">
-          <Row wide id="invoice-skip-tags" label="Sessions with one of these tags" help={HELP.invoiceSkip} description="Left off even when the session is marked billable.">
-            <ListField lines id="invoice-skip-tags" value={v.skipTags} disabled={disabled} onSave={(skipTags) => save({ skipTags })} />
+      <SettingsCard id="invoice-skip" title="Never on an invoice" help={HELP.invoiceSkip}>
+          <Row wide id="invoice-skip-tags" label="Sessions with one of these tags" help={HELP.invoiceSkip}>
+            <ListField lines id="invoice-skip-tags" value={v.skipTags} disabled={disabled} onEdit={draft.edit('skipTags')} />
           </Row>
-          <Row wide id="invoice-skip-services" label="These services" help={HELP.invoiceSkip} description="Left off for every client.">
-            <ListField lines id="invoice-skip-services" value={v.skipServices} disabled={disabled} onSave={(skipServices) => save({ skipServices })} />
+          <Row wide id="invoice-skip-services" label="These services" help={HELP.invoiceSkip}>
+            <ListField lines id="invoice-skip-services" value={v.skipServices} disabled={disabled} onEdit={draft.edit('skipServices')} />
           </Row>
       </SettingsCard>
 
       </SettingsColumns>
-      <GroupsCard key={JSON.stringify(v.groups)} groups={v.groups} disabled={disabled} onSave={(groups) => save({ groups })} />
+      <GroupsCard key={`groups-${draft.epoch}`} groups={v.groups} disabled={disabled} onEdit={draft.edit('groups')} />
     </>
   );
 }
 
-/** The invoice groups are edited together, then saved with one button: half a service isn't valid. */
-function GroupsCard({ groups, disabled, onSave }: { groups: InvoiceGroup[]; disabled: boolean; onSave: (g: InvoiceGroup[]) => void }) {
-  const [draft, setDraft] = useState(groups);
-  const change = (i: number, next: Partial<InvoiceGroup>) => setDraft(draft.map((g, n) => (n === i ? { ...g, ...next } : g)));
-  const dirty = JSON.stringify(draft) !== JSON.stringify(groups);
+/** What stops the groups from being saved, or null. */
+function groupsProblem(draft: InvoiceGroup[]): string | null {
   const services = draft.flatMap((g) => g.services.map((s) => normName(s.service)));
   const names = draft.map((g) => normName(g.name));
-  const problem = draft.some((g) => !g.name.trim())
+  return draft.some((g) => !g.name.trim())
     ? 'Every group needs a name.'
     : new Set(names).size !== names.length
       ? 'Two groups have the same name.'
@@ -98,10 +100,19 @@ function GroupsCard({ groups, disabled, onSave }: { groups: InvoiceGroup[]; disa
         : new Set(services).size !== services.length
           ? 'A service is listed twice. Each one goes on one invoice only.'
           : null;
+}
+
+/** The invoice groups. Half a service isn't valid, so they're reported only when every line is complete. */
+function GroupsCard({ groups, disabled, onEdit }: { groups: InvoiceGroup[]; disabled: boolean; onEdit: (g: InvoiceGroup[] | null) => void }) {
+  const [draft, setText] = useState(groups);
+  const setDraft = (next: InvoiceGroup[]) => {
+    setText(next);
+    onEdit(groupsProblem(next) ? null : next.map((g) => ({ name: g.name.trim(), description: g.description.trim(), services: g.services.map((s) => ({ service: s.service.trim(), label: s.label.trim() })) })));
+  };
+  const problem = groupsProblem(draft);
+  const change = (i: number, next: Partial<InvoiceGroup>) => setDraft(draft.map((g, n) => (n === i ? { ...g, ...next } : g)));
   return (
-    <SettingsCard id="invoice-groups" title="Invoice groups" help={HELP.invoiceGroups} description="A client gets one invoice per group and week. A service in no group can’t be invoiced." action={<Button size="sm" disabled={!dirty || !!problem || disabled} onClick={() => onSave(draft.map((g) => ({ name: g.name.trim(), description: g.description.trim(), services: g.services.map((s) => ({ service: s.service.trim(), label: s.label.trim() })) })))}>
-            Save groups
-          </Button>}>
+    <SettingsCard id="invoice-groups" title="Invoice groups" help={HELP.invoiceGroups}>
         {problem && (
           <p role="alert" className="text-sm text-destructive">
             {problem}

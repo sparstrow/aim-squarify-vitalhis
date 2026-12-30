@@ -24,10 +24,11 @@ import {
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { HelpEntry } from '@/components/help/types';
 import { JumpBar } from '@/components/settings/parts';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
@@ -44,6 +45,12 @@ import { cn } from '@/lib/utils';
  */
 
 const rolesKey = ['roles'] as const;
+/** What a permission lets someone do, for the ⓘ beside its name. */
+const permissionHelp = (p: Permission): HelpEntry => ({
+  title: nameOf(p),
+  body: PERMISSION_INFO[p].hint,
+  note: PERMISSION_REQUIRES[p] && `Includes ${PERMISSION_REQUIRES[p]!.map(nameOf).join(', ').toLowerCase()}.`,
+});
 const JUMP = PERMISSION_GROUPS.map((g) => ({ id: `roles-${g.key}`, label: g.label }));
 type Grants = Partial<Record<Role, Permission[]>>;
 
@@ -180,7 +187,6 @@ export function RolesPage() {
         compact
         help={ADMIN_HELP.roles}
         title="Roles & access"
-        description="What each role can do. Give people a role on the Users page or their staff profile. Changes apply from everyone’s next click."
         actions={actions}
       />
       {query.isError ? (
@@ -242,11 +248,9 @@ export function RolesPage() {
                     ...perms.map((p) => (
                       <TableRow key={p}>
                         <TableCell className="py-1.5 whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
-                          <span className="block font-medium">{nameOf(p)}</span>
-                          <span className="block text-xs text-muted-foreground max-md:hidden">
-                            {PERMISSION_INFO[p].hint}
-                            {PERMISSION_REQUIRES[p] && ` Includes ${PERMISSION_REQUIRES[p]!.map(nameOf).join(', ').toLowerCase()}.`}
-                          </span>
+                          <HelpTarget help={permissionHelp(p)}>
+                            <span className="font-medium">{nameOf(p)}</span>
+                          </HelpTarget>
                         </TableCell>
                         {roles.map((r) => {
                           const cur = current(r);
@@ -329,9 +333,6 @@ function CrudSummary({ roles, grants }: { roles: RoleAccess[]; grants: Record<Ro
     <Card className="gap-0 py-0">
       <CardHeader className="py-4">
         <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.crudSummary}>What that means: create, read, update, delete</HelpTarget></CardTitle>
-        <CardDescription>
-          Follows the ticks above, including unsaved ones. Sessions and clients come from Clockify, so nobody creates them here.
-        </CardDescription>
       </CardHeader>
       <Table className="text-sm">
         <TableHeader>

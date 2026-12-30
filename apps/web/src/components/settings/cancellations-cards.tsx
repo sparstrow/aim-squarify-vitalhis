@@ -17,8 +17,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { DraftButtons, ListField, NumberField, TextField, useSettingsDraft, type SettingsDraft } from './draft';
 import { SETTINGS_HELP } from './help';
-import { ListField, Row, TextField } from './name-rules-card';
+import { Row } from './name-rules-card';
 import { JumpBar, SettingsCard, SettingsColumns } from './parts';
 
 const SECTIONS = [
@@ -39,10 +40,12 @@ let rowKeySeq = 1;
 
 interface FeeRowState {
   key: number;
-  savedIndex: number | null;
+  /** Was a rule when the page opened. */
+  saved: boolean;
   service: string;
   fee: string;
-  error: string | null;
+  /** Someone has left the row: say what's wrong with it. */
+  left: boolean;
 }
 
 const FEE_NAME_MAX = 120;
@@ -58,15 +61,14 @@ export function CancellationsCards({
 }: {
   settings: { data?: ClinicSettings; isError: boolean; error: Error | null; refetch: () => unknown };
   disabled: boolean;
-  onSave: (statusBilling: StatusBilling) => void;
+  onSave: (statusBilling: StatusBilling, done: () => void) => void;
 }) {
   if (settings.isError) {
     return (
       <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
     );
   }
-  const rules = settings.data?.statusBilling;
-  if (!rules) {
+  if (!settings.data) {
     return (
       <div className="space-y-3">
         <Skeleton className="h-32 w-full" />
@@ -76,43 +78,39 @@ export function CancellationsCards({
       </div>
     );
   }
+  return <CancellationsForm saved={settings.data.statusBilling} disabled={disabled} onSave={onSave} />;
+}
 
-  const isDefaultRules = JSON.stringify({ ...rules, enabled: false }) === JSON.stringify(DEFAULT_STATUS_BILLING);
+/** Edited as a whole and saved with Save changes: every field here changes what families are billed. */
+function CancellationsForm({ saved, disabled, onSave }: { saved: StatusBilling; disabled: boolean; onSave: (statusBilling: StatusBilling, done: () => void) => void }) {
+  const draft = useSettingsDraft(saved);
+  const rules = draft.value;
 
   return (
     <>
-      <JumpBar sections={SECTIONS} />
-      <SettingsColumns>
+      <JumpBar sections={SECTIONS} end={<DraftButtons draft={draft} saving={disabled} onSave={() => onSave(rules, draft.clear)} />} />
+      <SettingsColumns key={`fields-${draft.epoch}`}>
         <>
-          <SettingsCard id="cancel-policy" title="Cancellation policy" help={SETTINGS_HELP.cancellations} description="Automatically update billing and the service when a session’s status changes in VitalHIS. Changes made directly in Clockify never trigger it.">
+          <SettingsCard id="cancel-policy" title="Cancellation policy" help={SETTINGS_HELP.cancellations}>
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-0.5">
                   <HelpTarget help={SETTINGS_HELP.statusBillingEnabled}>
                     <Label htmlFor="setting-status-billing-enabled">Set billing from the session status</Label>
                   </HelpTarget>
-                  <p className="text-xs text-muted-foreground">
-                    When turned on, changing a status in the edit or bulk-edit form applies the rules on this page. Booking a new session never applies it.
-                  </p>
                 </div>
                 <Switch
                   id="setting-status-billing-enabled"
                   checked={rules.enabled}
                   disabled={disabled}
-                  onCheckedChange={(enabled) => onSave({ ...rules, enabled })}
+                  onCheckedChange={draft.edit('enabled')}
                 />
               </div>
-              {!rules.enabled && (
-                <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-                  This policy is off right now. You can edit and save the rules on this page, and they won’t be applied until you turn this on.
-                </p>
-              )}
           </SettingsCard>
-          <SettingsCard id="cancel-statuses" title="What each status does" help={SETTINGS_HELP.cancellationStatuses} description="Matches the start of a Clockify Session Status name (capitals and punctuation don’t matter).">
+          <SettingsCard id="cancel-statuses" title="What each status does" help={SETTINGS_HELP.cancellationStatuses}>
               <Row
                 id="cancel-not-billed"
                 label="Not billed: statuses starting with"
                 help={SETTINGS_HELP.notBilledStatuses}
-                description="Marked non-billable; the service stays unchanged. One per line."
                 wide
               >
                 <ListField
@@ -120,14 +118,13 @@ export function CancellationsCards({
                   id="cancel-not-billed"
                   value={rules.notBilled}
                   disabled={disabled}
-                  onSave={(notBilled) => onSave({ ...rules, notBilled })}
+                  onEdit={draft.edit('notBilled')}
                 />
               </Row>
               <Row
                 id="cancel-late-fee"
                 label="Late cancellation: statuses starting with"
                 help={SETTINGS_HELP.lateFeeStatuses}
-                description="Free if the client has one left this month; otherwise billed with the cancellation fee. One per line."
                 wide
               >
                 <ListField
@@ -135,16 +132,15 @@ export function CancellationsCards({
                   id="cancel-late-fee"
                   value={rules.lateFee}
                   disabled={disabled}
-                  onSave={(lateFee) => onSave({ ...rules, lateFee })}
+                  onEdit={draft.edit('lateFee')}
                 />
               </Row>
           </SettingsCard>
-          <SettingsCard id="cancel-charge" title="Late cancellation charge" help={SETTINGS_HELP.latePercent} description="Used in the amounts VitalHIS works out itself (Amounts check), also while the policy above is off. Clockify isn’t changed.">
+          <SettingsCard id="cancel-charge" title="Late cancellation charge" help={SETTINGS_HELP.latePercent}>
               <Row
                 id="cancel-late-percent"
                 label="Percentage of the normal price"
                 help={SETTINGS_HELP.latePercent}
-                description="What a client pays for a late cancellation that isn’t free (0–100)."
               >
                 <NumberField
                   id="cancel-late-percent"
@@ -152,18 +148,17 @@ export function CancellationsCards({
                   min={0}
                   max={100}
                   disabled={disabled}
-                  onSave={(latePercent) => onSave({ ...rules, latePercent })}
+                  onEdit={draft.edit('latePercent')}
                 />
               </Row>
           </SettingsCard>
         </>
         <>
-          <SettingsCard id="cancel-free" title="Free cancellations" help={SETTINGS_HELP.freeCancellations} description="Monthly allowance per client in the clinic’s time zone, and the status saved when a late cancellation is free.">
+          <SettingsCard id="cancel-free" title="Free cancellations" help={SETTINGS_HELP.freeCancellations}>
               <Row
                 id="cancel-free-per-month"
                 label="Free cancellations per month"
                 help={SETTINGS_HELP.freePerMonth}
-                description="How many free late cancellations a client gets each calendar month (0–31)."
               >
                 <NumberField
                   id="cancel-free-per-month"
@@ -171,7 +166,7 @@ export function CancellationsCards({
                   min={0}
                   max={31}
                   disabled={disabled}
-                  onSave={(freePerMonth) => onSave({ ...rules, freePerMonth })}
+                  onEdit={draft.edit('freePerMonth')}
                 />
               </Row>
               <Row
@@ -179,12 +174,11 @@ export function CancellationsCards({
                 label="One free cancellation covers"
                 help={SETTINGS_HELP.freeCovers}
                 helpCurrent={rules.freeCovers}
-                description="Whether one free cancellation covers all late cancellations that day or only one session."
               >
                 <Select
                   value={rules.freeCovers}
                   disabled={disabled}
-                  onValueChange={(v) => onSave({ ...rules, freeCovers: v as StatusBilling['freeCovers'] })}
+                  onValueChange={(v) => draft.edit('freeCovers')(v as StatusBilling['freeCovers'])}
                 >
                   <SelectTrigger id="cancel-free-covers" className="w-full">
                     <SelectValue />
@@ -200,26 +194,24 @@ export function CancellationsCards({
               </Row>
               <Row
                 wide
-            id="cancel-free-status"
+                id="cancel-free-status"
                 label="Free cancellation status"
                 help={SETTINGS_HELP.freeStatus}
-                description="Exact Clockify Session Status name saved when a late cancellation is free."
               >
                 <TextField
                   id="cancel-free-status"
                   value={rules.freeStatus}
                   disabled={disabled}
                   maxLength={NAME_RULE_WORD_MAX}
-                  onSave={(freeStatus) => onSave({ ...rules, freeStatus })}
+                  onEdit={draft.edit('freeStatus')}
                 />
               </Row>
           </SettingsCard>
-          <SettingsCard id="cancel-client" title="Client cancellations" help={SETTINGS_HELP.clientCancellations} description="Used when a service is paused or ended and its booked sessions are cancelled for the client.">
+          <SettingsCard id="cancel-client" title="Client cancellations" help={SETTINGS_HELP.clientCancellations}>
               <Row
                 id="cancel-notice-hours"
                 label="Notice needed (hours)"
                 help={SETTINGS_HELP.noticeHours}
-                description="A cancellation made this many hours or more before the session has enough notice (1–168)."
               >
                 <NumberField
                   id="cancel-notice-hours"
@@ -227,202 +219,75 @@ export function CancellationsCards({
                   min={1}
                   max={168}
                   disabled={disabled}
-                  onSave={(noticeHours) => onSave({ ...rules, noticeHours })}
+                  onEdit={draft.edit('noticeHours')}
                 />
               </Row>
               <Row
                 wide
-            id="cancel-client-status"
+                id="cancel-client-status"
                 label="Status with enough notice"
                 help={SETTINGS_HELP.clientCancelStatus}
-                description="Exact Clockify Session Status name saved when the client gives enough notice."
               >
                 <TextField
                   id="cancel-client-status"
                   value={rules.clientCancelStatus}
                   disabled={disabled}
                   maxLength={NAME_RULE_WORD_MAX}
-                  onSave={(clientCancelStatus) => onSave({ ...rules, clientCancelStatus })}
+                  onEdit={draft.edit('clientCancelStatus')}
                 />
               </Row>
               <Row
                 wide
-            id="cancel-client-late-status"
+                id="cancel-client-late-status"
                 label="Status with short notice"
                 help={SETTINGS_HELP.clientLateStatus}
-                description="Exact Clockify Session Status name saved when they don’t. The late cancellation rules then decide free or fee."
               >
                 <TextField
                   id="cancel-client-late-status"
                   value={rules.clientLateStatus}
                   disabled={disabled}
                   maxLength={NAME_RULE_WORD_MAX}
-                  onSave={(clientLateStatus) => onSave({ ...rules, clientLateStatus })}
+                  onEdit={draft.edit('clientLateStatus')}
                 />
               </Row>
           </SettingsCard>
         </>
       </SettingsColumns>
-      <FeeRulesCard rules={rules} disabled={disabled} isDefaultRules={isDefaultRules} onSave={onSave} />
+      <FeeRulesCard key={`fees-${draft.epoch}`} draft={draft} disabled={disabled} />
     </>
   );
 }
 
-export function NumberField({
-  id,
-  value,
-  min,
-  max,
-  disabled,
-  onSave,
-}: {
-  id: string;
-  value: number;
-  min: number;
-  max: number;
-  disabled: boolean;
-  onSave: (n: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  const [shown, setShown] = useState(value);
-  if (value !== shown) {
-    setShown(value);
-    setText(String(value));
-  }
-  const n = Number(text);
-  const valid = text.trim() !== '' && Number.isInteger(n) && n >= min && n <= max;
-  const commit = () => {
-    if (disabled) return;
-    if (!valid) setText(String(value));
-    else if (n !== value) onSave(n);
-  };
-  return (
-    <Input
-      id={id}
-      type="number"
-      min={min}
-      max={max}
-      className="w-24 @max-md:w-full"
-      value={text}
-      disabled={disabled}
-      aria-invalid={!valid}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && commit()}
-    />
-  );
+const newRow = (service = '', fee = '', saved = false): FeeRowState => ({ key: rowKeySeq++, saved, service, fee, left: saved });
+
+/** What's wrong with a row, or null. An empty new row isn't a rule yet. */
+function feeProblem(row: FeeRowState, rows: FeeRowState[]): string | null {
+  const service = row.service.trim();
+  const fee = row.fee.trim();
+  if (!service && !fee) return row.saved ? 'Fill in both the service and its fee service, or remove the row.' : null;
+  if (!service || !fee) return 'Fill in both the service and its fee service.';
+  if (normName(service) === '' || normName(fee) === '') return 'Use letters or numbers.';
+  if (rows.some((r) => r.key !== row.key && normName(r.service) === normName(service))) return 'That service already has a cancellation fee rule.';
+  return null;
 }
 
-function FeeRulesCard({
-  rules,
-  disabled,
-  isDefaultRules,
-  onSave,
-}: {
-  rules: StatusBilling;
-  disabled: boolean;
-  isDefaultRules: boolean;
-  onSave: (statusBilling: StatusBilling) => void;
-}) {
-  const feesKey = JSON.stringify(rules.fees);
-  const [shownFees, setShownFees] = useState(feesKey);
-  const [rows, setRows] = useState<FeeRowState[]>(() =>
-    rules.fees.map((f, i) => ({ key: rowKeySeq++, savedIndex: i, service: f.service, fee: f.fee, error: null })),
-  );
+function FeeRulesCard({ draft, disabled }: { draft: SettingsDraft<StatusBilling>; disabled: boolean }) {
+  const rules = draft.value;
+  const isDefaultRules = JSON.stringify({ ...rules, enabled: false }) === JSON.stringify(DEFAULT_STATUS_BILLING);
+  const [rows, setRows] = useState<FeeRowState[]>(() => rules.fees.map((f) => newRow(f.service, f.fee, true)));
 
-  if (feesKey !== shownFees) {
-    setShownFees(feesKey);
-    // Rebuild saved rows from the server and keep only unsaved draft rows not yet in rules.fees.
-    setRows((prev) => [
-      ...rules.fees.map((f, i) => ({ key: rowKeySeq++, savedIndex: i, service: f.service, fee: f.fee, error: null })),
-      ...prev.filter(
-        (r) =>
-          r.savedIndex === null &&
-          !rules.fees.some((f) => normName(f.service) === normName(r.service) && f.fee === r.fee.trim()),
-      ),
-    ]);
-  }
-
-  const updateRow = (key: number, patch: Partial<FeeRowState>) => {
-    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const change = (next: FeeRowState[]) => {
+    setRows(next);
+    const bad = next.some((r) => feeProblem(r, next));
+    draft.put('fees', bad ? null : { fees: next.filter((r) => r.service.trim()).map((r) => ({ service: r.service.trim(), fee: r.fee.trim() })) });
   };
-
-  const commitRow = (key: number) => {
-    if (disabled) return;
-    const row = rows.find((r) => r.key === key);
-    if (!row) return;
-    const service = row.service.trim();
-    const fee = row.fee.trim();
-
-    if (!service && !fee) {
-      if (row.savedIndex === null) {
-        if (row.error) updateRow(key, { error: null });
-      } else {
-        updateRow(key, { error: 'Fill in both the service and its fee service, or remove the row.' });
-      }
-      return;
-    }
-
-    if (!service || !fee) {
-      updateRow(key, { error: 'Fill in both the service and its fee service.' });
-      return;
-    }
-
-    if (normName(service) === '' || normName(fee) === '') {
-      updateRow(key, { error: 'Use letters or numbers.' });
-      return;
-    }
-
-    if (service.length > FEE_NAME_MAX || fee.length > FEE_NAME_MAX) {
-      updateRow(key, { error: `Must be ${FEE_NAME_MAX} characters or fewer.` });
-      return;
-    }
-
-    const normService = normName(service);
-    const duplicateInRows = rows.some((other) => other.key !== key && normName(other.service) === normService);
-    const duplicateInSaved = rules.fees.some((f, i) => i !== row.savedIndex && normName(f.service) === normService);
-    if (duplicateInRows || duplicateInSaved) {
-      updateRow(key, { error: 'That service already has a cancellation fee rule.' });
-      return;
-    }
-
-    if (row.savedIndex !== null) {
-      const saved = rules.fees[row.savedIndex];
-      if (saved && saved.service === service && saved.fee === fee) {
-        updateRow(key, { service, fee, error: null });
-        return;
-      }
-      const nextFees = rules.fees.map((f, i) => (i === row.savedIndex ? { service, fee } : f));
-      updateRow(key, { service, fee, error: null });
-      onSave({ ...rules, fees: nextFees });
-      return;
-    }
-
-    if (rules.fees.length >= FEE_RULES_MAX) {
-      updateRow(key, { error: `You can have at most ${FEE_RULES_MAX} fee rules.` });
-      return;
-    }
-    const nextFees = [...rules.fees, { service, fee }];
-    updateRow(key, { service, fee, error: null });
-    onSave({ ...rules, fees: nextFees });
-  };
-
-  const removeRow = (row: FeeRowState) => {
-    if (row.savedIndex === null) {
-      setRows((prev) => prev.filter((r) => r.key !== row.key));
-      return;
-    }
-    const nextFees = rules.fees.filter((_, i) => i !== row.savedIndex);
-    onSave({ ...rules, fees: nextFees });
-  };
-
+  const updateRow = (key: number, patch: Partial<FeeRowState>) => change(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const addRow = () => {
-    if (rows.length >= FEE_RULES_MAX) return;
-    setRows((prev) => [...prev, { key: rowKeySeq++, savedIndex: null, service: '', fee: '', error: null }]);
+    if (rows.length < FEE_RULES_MAX) change([...rows, newRow()]);
   };
 
   return (
-    <SettingsCard id="cancel-fees" title="Cancellation fee services" help={SETTINGS_HELP.cancellationFees} description="Which cancellation fee service replaces each service when a late cancellation is billed. Matches the start of the service name (longest match wins).">
+    <SettingsCard id="cancel-fees" title="Cancellation fee services" help={SETTINGS_HELP.cancellationFees}>
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No cancellation fee services set yet.</p>
         ) : (
@@ -433,12 +298,14 @@ function FeeRulesCard({
               <span>Cancellation fee service</span>
               <span className="w-9" aria-hidden="true" />
             </div>
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const problem = row.left ? feeProblem(row, rows) : null;
+              return (
               <div
                 key={row.key}
                 className="space-y-1"
                 onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget)) commitRow(row.key);
+                  if (!row.left && !e.currentTarget.contains(e.relatedTarget)) setRows((all) => all.map((r) => (r.key === row.key ? { ...r, left: true } : r)));
                 }}
               >
                 <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2 @max-lg:grid-cols-[1fr_auto]">
@@ -448,14 +315,8 @@ function FeeRulesCard({
                     disabled={disabled}
                     placeholder="Service name…"
                     aria-label="Service starts with"
-                    aria-invalid={!!row.error}
-                    onChange={(e) => updateRow(row.key, { service: e.target.value, error: null })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        commitRow(row.key);
-                      }
-                    }}
+                    aria-invalid={!!problem}
+                    onChange={(e) => updateRow(row.key, { service: e.target.value })}
                   />
                   <ArrowRight className="size-4 shrink-0 text-muted-foreground @max-lg:hidden" aria-hidden="true" />
                   <Input
@@ -464,15 +325,9 @@ function FeeRulesCard({
                     disabled={disabled}
                     placeholder="Cancellation fee service…"
                     aria-label="Cancellation fee service"
-                    aria-invalid={!!row.error}
+                    aria-invalid={!!problem}
                     className="@max-lg:col-start-1"
-                    onChange={(e) => updateRow(row.key, { fee: e.target.value, error: null })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        commitRow(row.key);
-                      }
-                    }}
+                    onChange={(e) => updateRow(row.key, { fee: e.target.value })}
                   />
                   <Button
                     type="button"
@@ -481,19 +336,19 @@ function FeeRulesCard({
                     disabled={disabled}
                     aria-label="Remove fee rule"
                     className="text-muted-foreground hover:text-destructive @max-lg:col-start-2 @max-lg:row-span-2 @max-lg:row-start-1"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => removeRow(row)}
+                                        onClick={() => change(rows.filter((r) => r.key !== row.key))}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
                   </Button>
                 </div>
-                {row.error && (
+                {problem && (
                   <p className="text-xs text-destructive" role="alert">
-                    {row.error}
+                    {problem}
                   </p>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -510,10 +365,7 @@ function FeeRulesCard({
             variant="outline"
             size="sm"
             disabled={disabled || isDefaultRules}
-            onClick={() => {
-              setRows((prev) => prev.filter((r) => r.savedIndex !== null));
-              onSave({ ...DEFAULT_STATUS_BILLING, enabled: rules.enabled });
-            }}
+            onClick={() => draft.replace({ ...DEFAULT_STATUS_BILLING, enabled: rules.enabled })}
           >
             Restore default rules
           </Button>

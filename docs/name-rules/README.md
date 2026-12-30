@@ -21,7 +21,7 @@ Clockify has no field for "this is the therapist assistant's service", "this ses
 | **Holiday status** (exact name) | Holiday | The [Session Status](../session-status/README.md) of sessions on a day the clinic is closed: recurring ones get it by themselves, others when marked on Settings → Holidays (see [holidays](../holidays/README.md)). |
 | **Holiday tag** (exact name) | Holiday | The tag sessions get beside that status when the app saves them on a closed day. |
 
-Matching ignores case and punctuation: everything that isn't a letter or digit counts as one space (`normName`), so "In-home", "in home" and "IN HOME" are the same. Each field is a comma-separated list, saved when it loses focus; an invalid entry (empty, punctuation only, over 60 characters, more than 20 words) goes back to the saved value. **Restore defaults** puts every rule back.
+Matching ignores case and punctuation: everything that isn't a letter or digit counts as one space (`normName`), so "In-home", "in home" and "IN HOME" are the same. Each field is a comma-separated list. Edits are kept in the page and saved together with **Save changes**; an invalid entry (empty, punctuation only, over 60 characters, more than 20 words) turns red and holds the save. **Restore defaults** fills in every default, to be saved too.
 
 The defaults are exactly what the code read before, so nothing changed for the clinic when this shipped. (One small difference: a service starting "Cancellation" but not "Cancellation fee" now gets its setting read like any other service.)
 

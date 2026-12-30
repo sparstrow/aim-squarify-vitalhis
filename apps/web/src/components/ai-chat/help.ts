@@ -14,7 +14,7 @@ export const AI_CHAT_HELP = {
   },
   setting: {
     title: 'Ask VitalHIS',
-    body: 'An AI chat that answers staff questions from the app. For each person it can read what their role can open, including client profiles, parents’ contact details and notes, and nothing else: no dollar values without access to them, and therapists only get their own sessions. What it reads to answer goes to the AI provider.',
+    body: 'An AI chat that answers staff questions from the app. For each person it can read what their role can open, including client profiles, parents’ contact details and notes, and nothing else: no dollar values without access to them, and therapists only get their own sessions. It can’t change anything. What it reads to answer goes to the AI provider, so turn it on only once the clinic has a signed health-privacy agreement with them.',
     note: 'Who can use it is set on Roles & access. The audit log shows who asked and what was looked up, never the words.',
   },
 } satisfies HelpMap;
