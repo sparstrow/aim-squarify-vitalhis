@@ -2831,7 +2831,15 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'Open a session (or bulk-edit sessions), pick a status, and read the line under the status picker before you save—it tells you whether the session will be free, billed with a fee service, not billed, or restored.',
-        shot: { src: 'cancellation-preview.png', caption: 'The preview line under Status before saving.' },
+        shot: { src: 'cancellation-preview.png', caption: 'The preview line and the tick box under Status before saving.' },
+      },
+      {
+        text: 'For a late cancellation or no-show, check the box Use the free emergency cancellation. It is ticked by itself when the client still has one that month. Untick it to charge the fee and keep the free one for later in the month.',
+        shot: { src: 'cancellation-unticked.png', caption: 'Unticked: the fee applies and the client keeps the free one.' },
+      },
+      {
+        text: 'Save, and read the pop-up. It says whether the free one was used or the fee was charged, and how many are left that month. Click OK to close it.',
+        shot: { src: 'cancellation-popup.png', caption: 'The pop-up after saving.' },
       },
     ],
     situations: [
@@ -2841,11 +2849,19 @@ export const GUIDES: Guide[] = [
       },
       {
         when: 'The client has none left this month',
-        shows: 'The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
+        shows: 'The box can’t be ticked and says which day the free one was used. The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
       },
       {
         when: 'A client has two late cancellations on the same day',
         shows: 'When free cancellations cover the day, both are covered by that one free cancellation; when set to one session, the second one uses the fee service.',
+      },
+      {
+        when: 'You change the status of several sessions at once',
+        shows: 'One box covers them all: each client who still has a free one uses it. The pop-up lists which clients used theirs and which were charged.',
+      },
+      {
+        when: 'You change the therapist and the status in the same save',
+        shows: 'The policy isn’t applied, and a line under the status says so. Save the status on its own to use it.',
       },
       {
         when: 'You picked a cancellation status by mistake and change it back',

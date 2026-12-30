@@ -27,6 +27,7 @@ import {
   NOTE_READ_PERMISSION,
   sessionSetting,
   type AppointmentDetail,
+  type AppointmentSaved,
   type AppointmentFilterOptions,
   type AppointmentUpdate,
   type CreateOptions,
@@ -68,6 +69,7 @@ import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
+import { FreeCancellationTick, showCancellations } from '@/components/free-cancellation';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { SessionTypeBadge, SessionTypeField } from '@/components/session-type';
 import { TherapistCancelHint } from '@/components/time-off-sessions/cancelled-hint';
@@ -101,6 +103,8 @@ interface FormState {
   room: string;
   /** Non-null only when the person picked a status different from the preselected one. */
   status: string | null;
+  /** With a late cancellation: use the client's free one if there is one. */
+  useFree: boolean;
   /** A new therapist (our staff id); null keeps the session's own. */
   staffId: string | null;
   type: SessionType | null;
@@ -124,6 +128,7 @@ function toForm(a: AppointmentDetail): FormState {
     location: a.location ?? '',
     room: a.room ?? '',
     status: null,
+    useFree: true,
     staffId: null,
     type: a.type ?? null,
     coveringFor: a.coveringFor?.id ?? null,
@@ -151,7 +156,7 @@ function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null
     tagIds: f.tagIds,
     location: f.location.trim() || null,
     room: f.room.trim() || null,
-    ...(f.status !== null ? { status: f.status } : {}),
+    ...(f.status !== null ? { status: f.status, ...(f.useFree ? {} : { useFree: false }) } : {}),
     ...(f.staffId !== null ? { staffId: f.staffId } : {}),
     // Standing isn't picked here: it can only be left as it is.
     ...(was && f.type !== 'standing' && (f.staffId !== null || f.type !== was.type || f.coveringFor !== was.coveringFor) ? { type: f.type, coveringFor: f.type === 'coverage' ? f.coveringFor : null } : {}),
@@ -538,14 +543,16 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
   const statusPreview = useQuery({
-    queryKey: ['appointments', 'status-preview', [a.id], form.status],
+    queryKey: ['appointments', 'status-preview', [a.id], form.status, form.useFree],
     queryFn: () =>
       api<StatusPreviewResponse>('/appointments/status-preview', {
         method: 'POST',
-        body: { ids: [a.id], status: form.status! } satisfies StatusPreview,
+        body: { ids: [a.id], status: form.status!, useFree: form.useFree } satisfies StatusPreview,
       }),
     enabled: form.status !== null,
     retry: false,
+    // Ticking keeps the box in place while the new answer comes.
+    placeholderData: (prev, q) => (q?.queryKey[3] === form.status ? prev : undefined),
   });
 
   // Changing the therapist creates the session for them and deletes the old one: needs both rights.
@@ -591,11 +598,11 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
 
   const save = useMutation({
     mutationFn: (v: { u: AppointmentUpdate; scope?: EditScope; ids?: string[] }) =>
-      api<AppointmentDetail & { series?: ScopeResult }>(`/appointments/${a.id}`, {
+      api<AppointmentSaved & { series?: ScopeResult }>(`/appointments/${a.id}`, {
         method: 'PATCH',
         body: v.scope && v.scope !== 'one' ? { ...v.u, type: undefined, coveringFor: undefined, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
       }),
-    onSuccess: ({ series: result, ...saved }) => {
+    onSuccess: ({ series: result, cancellations, ...saved }) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
       queryClient.setQueryData(['appointments', 'detail', saved.id], saved);
       // Other sessions may have changed too: their details are stale.
@@ -607,6 +614,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
       if (result) showScopeResult(result, 'changed');
       else toast.success('Saved to Clockify.');
       setAsking(false);
+      showCancellations(cancellations, () => saved.clientName);
       onDone(saved);
     },
     onError: () => setAsking(false),
@@ -641,8 +649,14 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const manualBillingChange =
     form.clientId !== initial.clientId || form.serviceId !== initial.serviceId || form.billable !== initial.billable;
+  // A new therapist gets a new session, which the policy never touches.
+  const policySkipped = form.staffId !== null;
   const statusPreviewNote =
-    form.status !== null
+    form.status !== null && policySkipped
+      ? statusPreview.data?.enabled
+        ? { text: 'With a new therapist in the same save, the cancellation policy isn’t applied. Save the status on its own to use it.', tone: 'warning' as const }
+        : null
+      : form.status !== null
       ? statusPreviewMessage({
           data: statusPreview.data,
           isLoading: statusPreview.isPending,
@@ -916,7 +930,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
               id={`${ids}-status`}
               value={form.status ?? baseStatus}
               options={statuses}
-              onChange={(v) => set({ status: v === baseStatus ? null : v })}
+              onChange={(v) => set({ status: v === baseStatus ? null : v, useFree: true })}
             />
             <p
               aria-live="polite"
@@ -931,6 +945,9 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
             >
               {statusPreviewNote?.text ?? ''}
             </p>
+            {form.status !== null && !manualBillingChange && !policySkipped && (
+              <FreeCancellationTick preview={statusPreview.data} checked={form.useFree} onChange={(useFree) => set({ useFree })} />
+            )}
             {form.status && <TherapistCancelHint status={form.status} staffId={a.staffId} staffName={a.staffName} />}
           </div>
         )}

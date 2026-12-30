@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AppointmentBulkResult, ClientOffPlan, ClientOffSession, ClientTimeOff, StatusPreviewResponse } from '@vitalhis/shared';
+import { showCancellations } from '@/components/free-cancellation';
+import type { AppointmentBulkResult, CancellationResult, ClientOffPlan, ClientOffSession, ClientTimeOff, StatusPreviewResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -77,11 +78,12 @@ function ClientOffDialog({ change, plan, canEdit, again, onClose }: { change: Cl
       const isLate = new Set(plan.late.map((s) => s.id));
       const nowLate = fresh.late.filter((s) => cancel.has(s.id) && !isLate.has(s.id)).length;
       await change.save();
-      const out = { cancelled: 0, restored: 0, failed: 0, nowLate };
+      const out = { cancelled: 0, restored: 0, failed: 0, nowLate, cancellations: [] as CancellationResult[] };
       const set = async (sessions: ClientOffSession[], status: string) => {
         if (!sessions.length) return 0;
         const r = await api<AppointmentBulkResult>('/appointments/bulk-update', { method: 'POST', body: { ids: sessions.map((s) => s.id), changes: { status } } });
         out.failed += r.failed;
+        out.cancellations.push(...(r.cancellations ?? []));
         return r.updated;
       };
       out.cancelled += await set(fresh.onTime.filter((s) => cancel.has(s.id)), plan.statuses.onTime);
@@ -95,6 +97,7 @@ function ClientOffDialog({ change, plan, canEdit, again, onClose }: { change: Cl
       if (r.restored) toast.success(`${plural(r.restored, 'session')} back to normal`);
       if (r.nowLate) toast.warning(`${plural(r.nowLate, 'session')} left as booked: ${r.nowLate === 1 ? 'it’s' : 'they’re'} within ${plan.noticeHours} hours now. Decide in the calendar.`, { duration: 10_000 });
       if (r.failed) toast.error(`${plural(r.failed, 'session')} couldn’t be changed. Do ${r.failed === 1 ? 'it' : 'them'} from the calendar.`, { duration: 10_000 });
+      showCancellations(r.cancellations, (id) => plan.late.find((s) => s.id === id)?.serviceName);
       onClose();
     },
     onError: (err) => toast.error(err.message),

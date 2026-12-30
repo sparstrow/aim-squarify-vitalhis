@@ -512,9 +512,10 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             when: 'Cancel late, or no-show',
             schedule: [
               'Set **Status** to **Cancellation - Less than 24hr Notice** or **No Show**.',
-              'Read the line under the status before you save: it says if it’s free or billed.',
+              'Check the box **Use the free emergency cancellation**. It’s ticked by itself when the client still has one that month. Untick it to charge the fee and keep the free one.',
+              'Save, and read the pop-up: it says if the free one was used and how many are left.',
             ],
-            app: 'With the cancellation policy on, the client’s free emergency cancellation is used first, then the fee.',
+            app: 'With the cancellation policy on, the client’s free emergency cancellation is used first, then the fee. The box and the pop-up only show while the policy is on.',
           },
           {
             when: 'Another time that week',

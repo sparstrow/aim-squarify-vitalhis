@@ -77,6 +77,12 @@ export function freeLeft(usedDays: readonly string[], day: string, rules: Status
   return days.has(day) || days.size < rules.freePerMonth;
 }
 
+/** How many free ones are left after `usedDays`. */
+export function freeRemaining(usedDays: readonly string[], rules: StatusBilling): number {
+  const used = rules.freeCovers === 'session' ? usedDays.length : new Set(usedDays).size;
+  return Math.max(0, rules.freePerMonth - used);
+}
+
 export const STATUS_OUTCOMES = [
   /** Nothing but the status changes. */
   'none',
@@ -145,7 +151,7 @@ export function decideStatusBilling(
 }
 
 /** Ask what a status would do, before saving. */
-export const statusPreviewSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), status: z.string().trim().min(1).max(100) });
+export const statusPreviewSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), status: z.string().trim().min(1).max(100), /** As on the save: false charges the fee and keeps the client's free one. */ useFree: z.boolean().optional() });
 export type StatusPreview = z.input<typeof statusPreviewSchema>;
 
 export const statusPreviewResponseSchema = z.object({
@@ -159,7 +165,27 @@ export const statusPreviewResponseSchema = z.object({
       status: z.string(),
       /** The service after saving, when it changes. */
       service: z.string().nullable(),
+      /**
+       * For the "use the free one" tick box: whether this late cancellation can be free, and the last day this
+       * month the client used one (YYYY-MM-DD). Null when there is nothing to choose (not a late one, or not billed anyway).
+       */
+      free: z.object({ left: z.boolean(), usedOn: z.string().nullable() }).nullable(),
     }),
   ),
 });
 export type StatusPreviewResponse = z.infer<typeof statusPreviewResponseSchema>;
+
+/** What a save did with a client's free cancellation, for the pop-up after it. */
+export const CANCELLATION_OUTCOMES = ['free', 'free_over_limit', 'fee', 'no_fee_service'] as const satisfies readonly StatusOutcome[];
+export const cancellationResultSchema = z.object({
+  /** The session. */
+  id: z.string(),
+  outcome: z.enum(CANCELLATION_OUTCOMES),
+  /** The session's day (YYYY-MM-DD, clinic time): its month is the one the free ones are counted in. */
+  day: z.string(),
+  /** Free ones the client still has that month, after this save. */
+  freeLeft: z.number().int(),
+  /** Free because another one that day already is (one free one covers the day). */
+  sameDay: z.boolean(),
+});
+export type CancellationResult = z.infer<typeof cancellationResultSchema>;

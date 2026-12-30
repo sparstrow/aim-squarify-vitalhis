@@ -16,7 +16,7 @@ const OWNER = { email: 'owner@example.test', name: 'Owner', role: 'owner' as con
 const ACCOUNTANT = { email: 'acct@example.test', name: 'Acct', role: 'accountant' as const, password: pw };
 const THERAPIST = { email: 'staff@example.test', name: 'Therapist', role: 'staff' as const, password: pw };
 
-const STATUS_OPTIONS = ['Completed', 'To Be Confirmed', 'Cancellation - More than 24hr Notice (Non-Billable)'];
+const STATUS_OPTIONS = ['Completed', 'To Be Confirmed', 'Cancellation - More than 24hr Notice (Non-Billable)', 'Cancellation - Less than 24hr Notice (Billable)'];
 const KEYS = ['ONE', 'FOLLOW', 'SHIFT', 'CHOSEN', 'DELFOLLOW', 'DELFUTURE', 'POLICY', 'DIRECT', 'FAIL', 'LATER', 'PLAIN', 'THER1', 'THER2', 'THER3', 'THERD', 'EVERY', 'DELALL'];
 const TASKS = [
   { id: 'tot', name: 'OT - Clinic' },
@@ -341,6 +341,13 @@ describe('this and following', () => {
     expect(rows).toHaveLength(3);
     for (const r of rows) expect(r.metadata).toMatchObject({ scope: 'following', policy: expect.any(String) });
     expect(new Set(rows.map((r) => r.metadata.policy)).size).toBe(1);
+    // Late, with the free one kept: every session of the series says so. (Cancelled ones are left alone, so they go ahead again first.)
+    await send(owner, 'POST', '/api/appointments/bulk-update', { ids: [a!.id, b!.id, c!.id], changes: { status: 'Completed' } });
+    const late = await edit('POLICY', a!, { date: a!.date, start: a!.start }, { scope: 'following', status: 'Cancellation - Less than 24hr Notice (Billable)', useFree: false });
+    expect(late.statusCode).toBe(200);
+    const { cancellations } = late.json() as { cancellations: { id: string; outcome: string }[] };
+    expect(cancellations.map((x) => x.id).sort()).toEqual([a!.id, b!.id, c!.id].sort());
+    expect(cancellations.every((x) => x.outcome !== 'free')).toBe(true);
     await send(owner, 'PUT', '/api/settings', { statusBilling: { ...DEFAULT_STATUS_BILLING, enabled: false } });
   });
 

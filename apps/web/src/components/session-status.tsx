@@ -123,21 +123,18 @@ export function statusPreviewMessage(args: {
             : 'This client has already used the free cancellations for this month.',
           tone: 'warning',
         };
-      case 'fee':
-        if (seesBilling) {
-          return {
-            text: s.service
-              ? `No free cancellation left this month: billed as “${s.service}”.`
-              : 'No free cancellation left this month: billed with the cancellation fee.',
-            tone: 'muted',
-          };
-        }
-        return {
-          text: s.service
-            ? `No free cancellation left this month: service changes to “${s.service}”.`
-            : 'No free cancellation left this month: keeps the cancellation fee service.',
-          tone: 'muted',
-        };
+      case 'fee': {
+        // Left, but unticked: the box below says it's kept.
+        const why = s.free?.left ? '' : 'No free cancellation left this month: ';
+        const what = seesBilling
+          ? s.service
+            ? `billed as “${s.service}”.`
+            : 'billed with the cancellation fee.'
+          : s.service
+            ? `service changes to “${s.service}”.`
+            : 'keeps the cancellation fee service.';
+        return { text: why ? why + what : what[0]!.toUpperCase() + what.slice(1), tone: 'muted' };
+      }
       case 'not_billed':
         return seesBilling ? { text: 'Won’t be billed.', tone: 'muted' } : null;
       case 'was_not_billed':
