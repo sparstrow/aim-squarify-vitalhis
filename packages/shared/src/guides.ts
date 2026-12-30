@@ -714,7 +714,7 @@ export const GUIDES: Guide[] = [
     needs: 'billing.edit',
     steps: [
       {
-        text: 'Open Clients and click Add client, beside the page title.',
+        text: 'Open Clients and click Add client, at the top right.',
         shot: { src: 'client-add-button.png', caption: 'Add client on the Clients page.' },
       },
       {

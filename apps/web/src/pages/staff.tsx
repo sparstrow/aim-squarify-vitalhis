@@ -110,6 +110,7 @@ import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
+import { TIGHT, ToolRow } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 import { HoursBadge, StaffStatusBadges, leavingState } from '@/components/staff-profile/hours-badge';
 import { ServicesCell } from '@/components/staff-profile/services-offered';
@@ -892,13 +893,13 @@ export function StaffPage() {
   const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
   const usersLink = canManageAccess && (
     <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" asChild>
-      <Link to="/settings/users">
+      <Link to="/settings/users" title="Users">
         <KeyRound className="size-3.5 text-muted-foreground" aria-hidden="true" />
-        Users
+        <span className={TIGHT.label}>Users</span>
       </Link>
     </Button>
   );
-  // Beside the tools once there's a list; on its own while loading, empty or failed.
+  // With the tools (its name is then in the top bar); on its own when there's nothing to list.
   const heading = (place: 'compact' | 'inToolbar') => (
     <PageHeader
       {...{ [place]: true }}
@@ -910,12 +911,15 @@ export function StaffPage() {
 
   return (
     <>
-      {!data?.staff.length || query.isError ? heading('compact') : null}
+      {query.isError || data?.staff.length === 0 ? heading('compact') : null}
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       ) : !data ? (
         <div className="space-y-3">
-          <Skeleton className="h-8 w-80" />
+          <ToolRow>
+            {heading('inToolbar')}
+            <Skeleton className="h-8 w-80" />
+          </ToolRow>
           {layout === 'cards' ? (
             <ProfileCardGridSkeleton count={8} label="Loading staff" />
           ) : (
@@ -936,10 +940,11 @@ export function StaffPage() {
             Staff
           </h2>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <ToolRow>
             {heading('inToolbar')}
             <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
+            className="md:shrink-0"
               items={tabItems}
               value={tab}
               onChange={(next) => {
@@ -950,7 +955,7 @@ export function StaffPage() {
             </div>
 
             <div className="flex w-full items-center gap-1 md:contents">
-            <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
+            <div className={cn('relative min-w-0 flex-1 md:max-w-52 md:min-w-32', TIGHT.search)}>
               <Label htmlFor="staff-search" className="sr-only">
                 Search staff
               </Label>
@@ -1003,7 +1008,8 @@ export function StaffPage() {
               triggerBadgeCount={advancedBadgeCount}
             />
 
-            <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+            <div className="contents">
+              <span className="ml-auto max-md:hidden" />
               {layout === 'cards' ? (
                 <CardSort
                   columns={allColumns}
@@ -1023,7 +1029,7 @@ export function StaffPage() {
                   }}
                 />
               )}
-              <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+              <span className={cn('text-xs text-muted-foreground tabular-nums whitespace-nowrap', TIGHT.results)} aria-live="polite">
                 {rows.length.toLocaleString()} {rows.length === 1 ? 'result' : 'results'}
               </span>
 
@@ -1045,15 +1051,16 @@ export function StaffPage() {
                   variant="outline"
                   size="sm"
                   className="h-8 gap-1.5 text-xs"
+                  title={allGroupsCollapsed ? 'Expand all' : 'Collapse all'}
                   onClick={() => (allGroupsCollapsed ? prefs.expandAllGroups() : prefs.collapseAllGroups(renderedGroups.map((g) => g.id)))}
                 >
                   {allGroupsCollapsed ? (
                     <>
-                      <Maximize2 className="size-3.5" aria-hidden="true" /> Expand all
+                      <Maximize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Expand all</span>
                     </>
                   ) : (
                     <>
-                      <Minimize2 className="size-3.5" aria-hidden="true" /> Collapse all
+                      <Minimize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Collapse all</span>
                     </>
                   )}
                 </Button>
@@ -1117,9 +1124,10 @@ export function StaffPage() {
                     className="h-8 gap-1.5 text-xs"
                     disabled={query.isPending || rows.length === 0}
                     onClick={() => setExportOpen(true)}
+                  title="Export"
                   >
                     <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                    <span>Export</span>
+                    <span className={TIGHT.label}>Export</span>
                   </Button>
                   <HelpTarget help={STAFF_HELP.export} label="Export">
                     {null}
@@ -1130,7 +1138,7 @@ export function StaffPage() {
               {usersLink}
             </div>
             </PhoneMore>
-          </div>
+          </ToolRow>
 
           <FilterChips
             fields={filterFields}
