@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
 import {
+  Plus,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
@@ -106,6 +107,7 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { ClientAddDialog } from '@/components/client-add-dialog';
 import { MissingBadge, MissingCell, ValueCell } from '@/components/missing-info';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ServiceBadgeList } from '@/components/service-badge';
@@ -472,6 +474,7 @@ export function ClientsPage() {
   const phone = usePhone();
   const [layout, setLayout] = useProfileLayout('vitalhis.clients.layout');
   const canExport = useCan('data.export');
+  const canAdd = useCan('billing.edit') && canEdit;
   const seesMoney = useCan('billing.read');
   const canPlan = useCan('schedule.plan');
   const allColumns = useMemo(() => ALL_COLUMNS.filter((c) => (seesMoney || !PRICING_FIELDS.has(c.key)) && (canPlan || !PLAN_FIELDS.has(c.key))), [seesMoney, canPlan]);
@@ -495,6 +498,7 @@ export function ClientsPage() {
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const handleLayoutChange = (next: ProfileLayout) => {
     setLayout(next);
     if (next === 'cards') {
@@ -1144,8 +1148,18 @@ export function ClientsPage() {
       <PageHeader
         help={CLIENTS_HELP.clients}
         title="Clients"
-        description="Clients are added and renamed in Clockify and synced here. Services taken are kept here for scheduling."
+        description="Everyone the clinic sees. Names follow Clockify; services taken are kept here for scheduling."
+        actions={
+          canAdd ? (
+            <Button size="sm" onClick={() => setAddOpen(true)}>
+              <Plus aria-hidden="true" />
+              Add client
+            </Button>
+          ) : undefined
+        }
       />
+
+      {addOpen && <ClientAddDialog onClose={() => setAddOpen(false)} onAdded={(id) => openClientProfile(id)} />}
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {/* Primary table toolbar: tabs -> search -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
@@ -1417,7 +1431,7 @@ export function ClientsPage() {
             </EmptyState>
           ) : (
             <EmptyState icon={<UsersRound />} title="No clients yet">
-              Clients come from projects in Clockify. Add one there; it appears here after the next sync.
+              {canAdd ? 'Click Add client to add the first one. Projects already in Clockify appear here after the next sync.' : 'Clients appear here once someone adds them, or after the next Clockify sync.'}
             </EmptyState>
           )
         ) : layout === 'cards' ? (

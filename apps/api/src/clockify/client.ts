@@ -69,6 +69,7 @@ const projectsWithTasks = z.array(
     id: z.string(),
     name: z.string(),
     archived: z.boolean().nullish(),
+    template: z.boolean().nullish(),
     tasks: z
       .array(
         z.looseObject({
@@ -86,9 +87,13 @@ export interface ProjectForSync {
   id: string;
   name: string;
   archived: boolean;
+  /** Marked as a template in Clockify, so new projects can be made from it. */
+  template?: boolean;
   /** rateCents: the task's own hourly rate in Clockify, null when it has none. */
   tasks: { name: string; active: boolean; rateCents: number | null; currency: string | null }[];
 }
+
+const projectSchema = z.looseObject({ id: z.string(), name: z.string(), color: z.string().nullish(), template: z.boolean().nullish(), archived: z.boolean().nullish() });
 
 const reportResponseSchema = z.looseObject({ timeentries: z.array(z.unknown()).default([]) });
 const workspaceSchema = z.looseObject({ id: z.string(), name: z.string() });
@@ -100,8 +105,9 @@ export class ClockifyError extends Error {
     /**
      * plan_date_range: the plan doesn't allow the date range (e.g. future dates).
      * unknown_outcome: a create got no answer, so it may or may not have been saved.
+     * name_taken: a project with this name exists already.
      */
-    public readonly code: 'plan_date_range' | 'unknown_outcome' | null = null,
+    public readonly code: 'plan_date_range' | 'unknown_outcome' | 'name_taken' | null = null,
   ) {
     super(message);
   }
@@ -129,6 +135,11 @@ export interface ClockifyClient {
   deleteEntry(workspaceId: string, entryId: string): Promise<void>;
   /** Every project, archived included, with its tasks: one paged call (tasks come embedded). */
   listProjectsForSync(workspaceId: string): Promise<ProjectForSync[]>;
+  /**
+   * Makes a project (= client) from a template: Clockify copies its tasks, rates, team and custom
+   * fields, and we keep its colour. Never retried without an answer, like createEntry.
+   */
+  createProjectFromTemplate(workspaceId: string, name: string, templateProjectId: string): Promise<{ id: string }>;
 }
 
 export const REPORT_PAGE_SIZE = 1000; // Clockify's maximum
@@ -138,6 +149,7 @@ const TIMEOUT_MS = 30_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const UNKNOWN_OUTCOME = 'Clockify didn’t confirm this session. Check it after the next sync before booking it again.';
+const UNKNOWN_PROJECT = 'Clockify didn’t confirm this client. Look for them on Clients after the next sync before adding them again.';
 
 function describeStatus(status: number): string {
   if (status === 401 || status === 403) return 'Clockify rejected the API key. Check CLOCKIFY_API_KEY.';
@@ -163,6 +175,8 @@ export function createClockifyClient(opts: {
       messages?: Partial<Record<number, string>>;
       /** false: only a rate limit (not processed) is retried; no answer or a 5xx is unknown_outcome. */
       idempotent?: boolean;
+      /** What to say for unknown_outcome; about a session unless given. */
+      unknownMessage?: string;
     },
   ): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
@@ -175,7 +189,7 @@ export function createClockifyClient(opts: {
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
       } catch {
-        if (init.idempotent === false) throw new ClockifyError(UNKNOWN_OUTCOME, null, 'unknown_outcome');
+        if (init.idempotent === false) throw new ClockifyError(init.unknownMessage ?? UNKNOWN_OUTCOME, null, 'unknown_outcome');
         if (attempt < MAX_ATTEMPTS) {
           await sleep(500 * 2 ** attempt);
           continue;
@@ -183,7 +197,7 @@ export function createClockifyClient(opts: {
         throw new ClockifyError(init.method === 'PUT' || init.method === 'DELETE' ? "Couldn't reach Clockify. Nothing was changed; try again." : "Couldn't reach Clockify. The next sync will retry.", null);
       }
       if (res.ok) return res.status === 204 ? null : res.json();
-      if (init.idempotent === false && res.status >= 500) throw new ClockifyError(UNKNOWN_OUTCOME, res.status, 'unknown_outcome');
+      if (init.idempotent === false && res.status >= 500) throw new ClockifyError(init.unknownMessage ?? UNKNOWN_OUTCOME, res.status, 'unknown_outcome');
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < MAX_ATTEMPTS) {
         const retryAfter = Number(res.headers.get('retry-after'));
@@ -196,6 +210,7 @@ export function createClockifyClient(opts: {
         if (/subscription plan/i.test(text) && /date range/i.test(text)) {
           throw new ClockifyError("Clockify's plan for this workspace doesn't allow this date range.", 400, 'plan_date_range');
         }
+        if (/already exists/i.test(text)) throw new ClockifyError('Clockify already has a project with this name.', 400, 'name_taken');
       }
       throw new ClockifyError(init.messages?.[res.status] ?? describeStatus(res.status), res.status);
     }
@@ -265,6 +280,7 @@ export function createClockifyClient(opts: {
             id: p.id,
             name: p.name,
             archived: !!p.archived,
+            template: !!p.template,
             tasks: (p.tasks ?? []).map((t) => ({
               name: t.name,
               active: !t.status || t.status === 'ACTIVE',
@@ -275,6 +291,30 @@ export function createClockifyClient(opts: {
         }
         if (parsed.data.length < LIST_PAGE_SIZE) return out;
       }
+    },
+    async createProjectFromTemplate(workspaceId, name, templateProjectId) {
+      const gone = 'This template isn’t in Clockify any more. Pick another one.';
+      const template = projectSchema.safeParse(
+        await request(`${ws(workspaceId)}/projects/${encodeURIComponent(templateProjectId)}`, { method: 'GET', messages: { 400: gone, 404: gone } }),
+      );
+      if (!template.success) throw new ClockifyError('Clockify returned the template in an unexpected format.', null);
+      if (!template.data.template || template.data.archived) throw new ClockifyError('This project is no longer a template in Clockify. Pick another one.', null);
+      const { color } = template.data;
+      const body = await request(`${ws(workspaceId)}/projects/from-template`, {
+        method: 'POST',
+        // Without a colour Clockify picks one at random.
+        body: { name, templateProjectId, ...(color && /^#[0-9a-f]{6}$/i.test(color) ? { color } : {}) },
+        idempotent: false,
+        unknownMessage: UNKNOWN_PROJECT,
+        messages: {
+          400: 'Clockify refused this client. Check the name and the template, then try again.',
+          403: 'Clockify refused this client: the clinic’s API key can’t add projects.',
+          404: gone,
+        },
+      });
+      const parsed = projectSchema.safeParse(body);
+      if (!parsed.success) throw new ClockifyError(UNKNOWN_PROJECT, null, 'unknown_outcome');
+      return { id: parsed.data.id };
     },
     listTasks: (workspaceId, projectId) => listAll(`${ws(workspaceId)}/projects/${encodeURIComponent(projectId)}/tasks?is-active=true`),
     listTags: (workspaceId) => listAll(`${ws(workspaceId)}/tags?archived=false`),

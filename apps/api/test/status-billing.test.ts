@@ -72,6 +72,9 @@ interface Stored {
 }
 
 class FakeClockify implements ClockifyClient {
+  createProjectFromTemplate = async (): Promise<never> => {
+    throw new Error('not used');
+  };
   entries = new Map<string, Stored>();
   tasks: Record<string, { id: string; name: string }[]> = structuredClone(INITIAL_TASKS);
   updates: { id: string; body: EntryUpdate }[] = [];
