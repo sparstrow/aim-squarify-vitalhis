@@ -472,7 +472,7 @@ export function ClientsPage() {
   const phone = usePhone();
   const [layout, setLayout] = useProfileLayout('vitalhis.clients.layout');
   const canExport = useCan('data.export');
-  const canAdd = useCan('billing.edit') && canEdit;
+  const canAdd = useCan('clients.create');
   const seesMoney = useCan('billing.read');
   const canPlan = useCan('schedule.plan');
   const allColumns = useMemo(() => ALL_COLUMNS.filter((c) => (seesMoney || !PRICING_FIELDS.has(c.key)) && (canPlan || !PLAN_FIELDS.has(c.key))), [seesMoney, canPlan]);

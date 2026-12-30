@@ -14,10 +14,11 @@ import { recordPrices } from '../lib/pricing.ts';
 /**
  * Add a client: a name and a price group. Clockify makes the project from the group's template (its
  * services, prices and team), and the client is saved here at once instead of waiting for the sync.
- * The template sets what the family pays, so it takes billing.edit as well as clients.edit.
+ * It takes clients.create, not billing access: the template is picked by name, and no price is sent back.
+ * Changing the price group afterwards still takes billing.edit.
  */
 export async function clientCreateRoutes(app: FastifyInstance, { config, db, clockify }: { config: Config; db: Db; clockify: ClockifyClient | null }) {
-  const preHandler = [requirePermission(db, 'clients.read'), requirePermission(db, 'clients.edit'), requirePermission(db, 'billing.edit')];
+  const preHandler = [requirePermission(db, 'clients.read'), requirePermission(db, 'clients.create')];
 
   // Price group names: not PHI, so not audited.
   app.get('/api/clients/templates', { preHandler }, async (): Promise<ClientTemplates> => {

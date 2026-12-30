@@ -710,19 +710,19 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Add a client',
     summary: 'Enter the name and pick a template. The app adds the client here and in Clockify, with the template’s services and prices, and opens their profile.',
-    who: 'Owners, admins and accountants (anyone who can edit clients and change price groups)',
-    needs: 'billing.edit',
+    who: 'Owners, admins (with or without billing) and accountants (anyone whose role has Add clients)',
+    needs: 'clients.create',
     steps: [
       {
         text: 'Open Clients and click Add client, beside the page title.',
         shot: { src: 'client-add-button.png', caption: 'Add client on the Clients page.' },
       },
       {
-        text: 'Type the name the way your other clients are written, for example with their initials in brackets. Pick the Template: it decides the prices the client starts with. Then click Add client.',
+        text: 'Type the name the way your other clients are written, for example with their initials in brackets. Pick the Template: it decides the services and prices the client starts with. The list shows names only. Then click Add client.',
         shot: { src: 'client-add-form.png', caption: 'The name and the template.' },
       },
       {
-        text: 'Their profile opens with the status New and the price group filled in. Go through Missing information to add the rest: contacts, services, goals and availability.',
+        text: 'Their profile opens with the status New. The price group is filled in from the template, and only people who see dollar values see it. Go through Missing information to add the rest: contacts, services, goals and availability.',
       },
     ],
     situations: [
@@ -731,7 +731,7 @@ export const GUIDES: Guide[] = [
       { when: 'A price list is missing from Template', shows: 'Only projects marked as a template in Clockify are listed. Mark it there; it shows after the next sync.' },
       { when: 'Clockify doesn’t answer', shows: 'A message says the client wasn’t confirmed. Look for them on Clients after the next sync before adding them again.' },
       { when: 'You fill in the family (Client) on a project in Clockify', shows: 'The app leaves it empty. Add it in Clockify if you still use it there; parents and contacts are kept on the profile here.' },
-      { when: 'You don’t see Add client', shows: 'Your role can’t edit clients or can’t change price groups. An owner or admin can change that on Roles & access.' },
+      { when: 'You don’t see Add client', shows: 'Your role doesn’t have Add clients. An owner or admin can change that on Roles & access.' },
     ],
   },
   {
