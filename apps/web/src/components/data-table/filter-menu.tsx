@@ -19,6 +19,7 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTri
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 import { RANGE_BOUNDS } from './range';
+import { TIGHT } from './tool-row';
 import type { FilterFieldDef } from './types';
 
 /** A phone's list gets its own search from this many values. */
@@ -139,7 +140,7 @@ export function FilterMenu<F extends string>({
       title="Filter (F)"
     >
       <ListFilter className="size-3.5 text-muted-foreground" aria-hidden="true" />
-      <span>Filter</span>
+      <span className={TIGHT.last}>Filter</span>
       {simple && activeFieldCount > 0 && (
         <Badge variant="secondary" className="h-4 min-w-4 rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
           {activeFieldCount}

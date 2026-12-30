@@ -105,6 +105,7 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { TablePagination } from '@/components/data-table/pagination';
+import { TIGHT, ToolRow } from '@/components/data-table/tool-row';
 import { DateRangePicker } from '@/components/date-range-picker';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { PhoneMore } from '@/components/phone-more';
@@ -115,7 +116,6 @@ import { clockLabel, daysApart, formatDate, formatDuration, formatRelative, form
 import { Money } from '@/lib/amounts';
 import { useCan, useCanAny } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
-import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -269,8 +269,8 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
   const busy = running || waitingSince !== null || syncNow.isPending;
 
   return (
-    <div className="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-1">
-      <span className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
+    <div className="flex items-center gap-2 max-md:flex-wrap max-md:gap-y-1">
+      <span className={cn('flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground', !busy && !failed.length && TIGHT.synced)} aria-live="polite">
         {busy ? (
           <>
             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Syncing…
@@ -298,9 +298,9 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
         )}
       </span>
       {canSync && (
-        <Button variant="outline" size="sm" onClick={() => syncNow.mutate()} disabled={busy}>
+        <Button variant="outline" size="sm" className="h-8 text-xs" title={oldestSuccess ? `Sync now. Synced ${formatRelative(oldestSuccess)}` : 'Sync now'} onClick={() => syncNow.mutate()} disabled={busy}>
           <RefreshCw className={busy ? 'animate-spin' : undefined} aria-hidden="true" />
-          Sync now
+          <span className={TIGHT.sync}>Sync now</span>
         </Button>
       )}
     </div>
@@ -435,7 +435,7 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
 
 /** Conditions this person may not filter by (from a saved view made with more access); the server refuses them. */
 /** Hours (and the billable amount) of every session in the range and filters, not just this page. */
-function TotalsBar({ summary, money }: { summary: AppointmentsSummary; money: boolean }) {
+function Totals({ summary, money }: { summary: AppointmentsSummary; money: boolean }) {
   const { totalSeconds, billableSeconds, billableAmountCents, currency } = summary;
   const items: { label: string; value: ReactNode }[] = [
     { label: 'Total', value: formatDuration(totalSeconds) },
@@ -448,12 +448,12 @@ function TotalsBar({ summary, money }: { summary: AppointmentsSummary; money: bo
     ...(money ? [{ label: 'Amount', value: <Money cents={billableAmountCents} currency={currency} /> }] : []),
   ];
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b px-4 py-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <dl aria-label="Totals" className="contents">
         {items.map((i) => (
           <div key={i.label} className="flex items-baseline gap-1.5">
             <dt className="text-xs text-muted-foreground">{i.label}</dt>
-            <dd className="text-sm font-semibold tabular-nums">{i.value}</dd>
+            <dd className="text-xs font-semibold tabular-nums max-md:text-sm">{i.value}</dd>
           </div>
         ))}
       </dl>
@@ -617,6 +617,7 @@ export function AppointmentsPage() {
     tableKey: 'appointments',
     allColumns,
     validGroupBys: APPOINTMENT_GROUP_BY,
+    defaultDensity: 'compact',
   });
 
   // Saved views (server-side). Apply the user's default view once when the page opens.
@@ -1213,33 +1214,37 @@ export function AppointmentsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Appointments"
-        help={APPOINTMENTS_HELP.appointments}
-        actions={
-          status.data?.configured && (
-            <div className="flex items-center gap-2 max-md:flex-wrap">
-              <SyncIndicator status={status.data} />
-              {booking.button}
-            </div>
-          )
-        }
-      />
-
       {status.data && !status.data.configured ? (
-        <EmptyState icon={<CloudOff />} title="Clockify isn’t connected">
-          {canSync
-            ? 'Add CLOCKIFY_API_KEY and CLOCKIFY_WORKSPACE_IDS to the server’s settings, then restart it. Sessions will start syncing within a few minutes.'
-            : 'Ask a clinic owner to connect Clockify.'}
-        </EmptyState>
+        <>
+          <PageHeader compact title="Appointments" help={APPOINTMENTS_HELP.appointments} />
+          <EmptyState icon={<CloudOff />} title="Clockify isn’t connected">
+            {canSync
+              ? 'Add CLOCKIFY_API_KEY and CLOCKIFY_WORKSPACE_IDS to the server’s settings, then restart it. Sessions will start syncing within a few minutes.'
+              : 'Ask a clinic owner to connect Clockify.'}
+          </EmptyState>
+        </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          {/* Primary table toolbar: tabs -> search -> date range -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* One row: title -> tabs -> search -> date range -> Filter -> Advanced | results -> Group by -> Collapse/Expand -> Display -> Views -> Export -> Sync -> New session */}
+          <ToolRow>
+            <PageHeader
+              inToolbar="row"
+              title="Appointments"
+              help={APPOINTMENTS_HELP.appointments}
+              actions={
+                status.data?.configured && (
+                  <>
+                    <SyncIndicator status={status.data} />
+                    {booking.button}
+                  </>
+                )
+              }
+            />
             <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             {/* All / Billable / Non-billable: nothing to choose between without billing.status. */}
             {seesBillable && (
               <StatusTabs
+                className="md:shrink-0"
                 items={tabItems}
                 value={tab}
                 onChange={(next) => {
@@ -1251,7 +1256,7 @@ export function AppointmentsPage() {
             </div>
 
             <div className="flex w-full items-center gap-1 md:contents">
-            <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
+            <div className="relative min-w-0 flex-1 md:max-w-52 md:min-w-32">
               <Label htmlFor="appt-search" className="sr-only">
                 Search appointments
               </Label>
@@ -1328,24 +1333,12 @@ export function AppointmentsPage() {
               triggerBadgeCount={advancedBadgeCount}
             />
 
-            <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+            <div className="contents">
+              <span className="ml-auto max-md:hidden" />
               <PhoneSort columns={frozen.ordered} sort={sort} onSort={(next) => { setSort(next); setActiveViewId(null); }} />
-              <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+              <span className={cn('text-xs text-muted-foreground tabular-nums whitespace-nowrap', TIGHT.results)} aria-live="polite">
                 {summary ? `${summary.count.toLocaleString()} ${summary.count === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
               </span>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
-                onClick={openShortcutsDialog}
-                title="Keyboard shortcuts (?)"
-                aria-label="Keyboard shortcuts"
-              >
-                <CommandIcon className="size-3.5" aria-hidden="true" />
-                <span className="font-mono font-semibold">?</span>
-              </Button>
 
               <GroupByMenu
                 options={groupByOptions}
@@ -1438,9 +1431,10 @@ export function AppointmentsPage() {
                       searchInput.trim() !== search
                     }
                     onClick={() => setExportOpen(true)}
+                    title="Export"
                   >
                     <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                    <span>Export</span>
+                    <span className={TIGHT.label}>Export</span>
                   </Button>
                   <HelpTarget help={APPOINTMENTS_HELP.export} label="Export">
                     {null}
@@ -1449,7 +1443,7 @@ export function AppointmentsPage() {
               )}
             </div>
             </PhoneMore>
-          </div>
+          </ToolRow>
 
           {/* Active filter chips */}
           <FilterChips
@@ -1539,7 +1533,11 @@ export function AppointmentsPage() {
             /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
             <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
               <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
-                {summary && <TotalsBar summary={summary} money={seesMoney} />}
+                {phone && summary && (
+                  <div className="border-b px-4 py-2">
+                    <Totals summary={summary} money={seesMoney} />
+                  </div>
+                )}
                 {phone ? (
                   <RowCards
                     label="Appointments"
@@ -1694,6 +1692,7 @@ export function AppointmentsPage() {
                 {summary && (
                   <TablePagination
                     noun={['appointment', 'appointments']}
+                    totals={!phone && <Totals summary={summary} money={seesMoney} />}
                     page={page}
                     pageSize={rangePrefs.pageSize}
                     total={summary.count}

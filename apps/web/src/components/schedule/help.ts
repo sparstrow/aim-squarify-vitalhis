@@ -6,6 +6,11 @@ export const SCHEDULE_HELP = {
     title: 'List or Calendar',
     body: 'The same recurring sessions as a list, or as a usual week with a column for each weekday. It has no dates: it’s what every week should look like. Click a session for its details.',
   },
+  recurringViews: {
+    title: 'List, By therapist or By client',
+    body: 'The same recurring sessions as a list, or as the clinic’s usual week with a column for each weekday: a row for each therapist, or a row for each client. The week has no dates: it’s what every week should look like. Click a session for its details.',
+    note: 'The colours in the corner say which discipline is which. This browser remembers what you picked.',
+  },
   personRecurring: {
     title: 'Their usual week',
     body: 'The recurring sessions that still have a date to come, and what they add up to in a week. Ones that start later are counted apart. Click one to see it, change it or remove it.',

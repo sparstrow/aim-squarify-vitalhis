@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { format } from 'date-fns';
-import { AlertTriangle, CalendarDays, Link2Off, List, Repeat, SearchX } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Link2Off, List, Repeat, SearchX, UserCog, UsersRound } from 'lucide-react';
 import {
   WEEKDAYS,
   isWarningNote,
@@ -37,6 +37,7 @@ import { toneFor } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
+import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 /**
@@ -230,11 +231,11 @@ function toCalendar(s: StandingListRow): CalendarSession {
 }
 
 /** Which colour is which discipline, for the ones shown. */
-function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; disciplines: CalendarResponse['disciplines'] }) {
+function ColourKey({ rows, disciplines, className }: { rows: readonly StandingListRow[]; disciplines: CalendarResponse['disciplines']; className?: string }) {
   const used = disciplines.filter((d) => rows.some((r) => r.disciplineId === d.id));
   if (!used.length) return null;
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Colour key">
+    <ul className={cn('flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Colour key">
       {used.map((d) => (
         <li key={d.id} className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
@@ -285,6 +286,8 @@ export type RecurringBy = 'staff' | 'client';
 
 /** The whole clinic's usual week: a row per therapist or client, a column per weekday, no dates. */
 export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, colours = true }: { rows: readonly StandingListRow[]; by: RecurringBy; disciplines: CalendarResponse['disciplines']; onOpen: (id: string) => void; selectedId: string | null; /** Off where the page shows the colour key itself. */ colours?: boolean }) {
+  const phone = usePhone();
+  const key = colours && rows.some((r) => disciplines.some((d) => d.id === r.disciplineId));
   const people = new Map<string, MatrixRow & { minutes: number }>();
   for (const s of rows) {
     const [id, name] = by === 'staff' ? [s.staffId, s.staffName] : [s.clientId, s.clientName];
@@ -296,11 +299,12 @@ export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, col
   const list = [...people.values()].sort((a, b) => a.label.localeCompare(b.label)).map((r) => ({ ...r, sub: `${r.sessions.length} a week · ${formatHours(r.minutes * 60)}` }));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      {colours && <ColourKey rows={rows} disciplines={disciplines} />}
+      {key && phone && <ColourKey rows={rows} disciplines={disciplines} />}
       <WeekMatrix
         days={WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => new Date(2024, 0, d))}
         rows={list}
         rowHeaderLabel={by === 'staff' ? 'Therapist' : 'Client'}
+        corner={key && <ColourKey rows={rows} disciplines={disciplines} className="font-normal tracking-normal normal-case" />}
         disciplines={disciplines}
         fields={['time', by === 'staff' ? 'client' : 'staff', 'service', 'room']}
         onOpen={onOpen}
@@ -464,6 +468,52 @@ export function RecurringLayoutSwitch({ value, onChange }: { value: RecurringLay
         ))}
       </span>
       <HelpTarget help={SCHEDULE_HELP.recurringLayout} label="List or Calendar">
+        {null}
+      </HelpTarget>
+    </span>
+  );
+}
+
+const BY_KEY = 'vitalhis.standing.by';
+
+/** A row per therapist or per client in that page's calendar, kept in the browser like the layout. */
+export function useRecurringBy(): [RecurringBy, (next: RecurringBy) => void] {
+  const [by, setBy] = useState<RecurringBy>(() => {
+    try {
+      return localStorage.getItem(BY_KEY) === 'client' ? 'client' : 'staff';
+    } catch {
+      return 'staff';
+    }
+  });
+  return [
+    by,
+    (next) => {
+      setBy(next);
+      try {
+        localStorage.setItem(BY_KEY, next);
+      } catch {
+        // Storage unavailable: the choice just isn't remembered.
+      }
+    },
+  ];
+}
+
+/** The Weekly recurring sessions page: a list, or the clinic's usual week by therapist or by client. */
+export function RecurringViewSwitch({ value, onChange }: { value: 'list' | RecurringBy; onChange: (next: 'list' | RecurringBy) => void }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span role="group" aria-label="Show as" className="flex rounded-md border p-0.5">
+        {([['list', '', 'List', List], ['staff', 'By ', 'therapist', UserCog], ['client', 'By ', 'client', UsersRound]] as const).map(([key, by, label, Icon]) => (
+          <Button key={key} type="button" size="sm" variant={value === key ? 'secondary' : 'ghost'} className="h-7 gap-1.5 px-2.5 text-xs" aria-pressed={value === key} title={by + label} onClick={() => onChange(key)}>
+            <Icon className="size-3.5" aria-hidden="true" />
+            <span className={cn("in-[[data-tight~='6']]:capitalize", TIGHT.view)}>
+              <span className={cn('whitespace-pre', TIGHT.last)}>{by}</span>
+              {label}
+            </span>
+          </Button>
+        ))}
+      </span>
+      <HelpTarget help={SCHEDULE_HELP.recurringViews} label="List, By therapist or By client">
         {null}
       </HelpTarget>
     </span>

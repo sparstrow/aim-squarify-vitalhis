@@ -20,6 +20,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
+import { TIGHT } from './tool-row';
 import type { FilterFieldDef, FilterFieldKind } from './types';
 
 const OP_LABELS: Record<FilterOp, string> = {
@@ -450,7 +451,7 @@ export function AdvancedFilterSheet<F extends string>({
         title="Advanced filter (Shift+F)"
       >
         <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-        <span>Advanced</span>
+        <span className={TIGHT.label}>Advanced</span>
         {triggerBadgeCount > 0 && (
           <Badge variant="secondary" className="h-4 min-w-4 rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
             {triggerBadgeCount}

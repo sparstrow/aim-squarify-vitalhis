@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { AlertCircle, Lock, SearchX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { TIGHT } from '@/components/data-table/tool-row';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { useTabTitle } from '@/lib/tab-title';
@@ -46,8 +47,17 @@ export function NotFound() {
   );
 }
 
-export function PageHeader({ title, tabTitle, description, actions, help, back, compact, inToolbar }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode; /** The title and description in one row, on pages that need the height. */ compact?: boolean; /** First item of a wrapping toolbar: beside the tools on a laptop, a row of its own on a phone or a very wide screen. */ inToolbar?: boolean }) {
+export function PageHeader({ title, tabTitle, description, actions, help, back, compact, inToolbar }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode; /** The title and description in one row, on pages that need the height. */ compact?: boolean; /** First item of a wrapping toolbar: beside the tools on a laptop, a row of its own on a phone or a very wide screen. `row`: first in a `ToolRow`, with the actions at its end. */ inToolbar?: boolean | 'row' }) {
   useTabTitle(tabTitle ?? title);
+  if (inToolbar === 'row') {
+    const name = <span className={TIGHT.title}>{title}</span>;
+    return (
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 max-md:w-full md:contents">
+        <h1 className="flex items-center text-lg leading-tight font-semibold tracking-tight whitespace-nowrap">{help ? <HelpTarget help={help}>{name}</HelpTarget> : name}</h1>
+        {actions && <div className="ml-auto flex shrink-0 items-center gap-2 md:order-last md:ml-0">{actions}</div>}
+      </div>
+    );
+  }
   if (inToolbar)
     return (
       <div className="flex min-h-8 items-center gap-3 max-md:w-full md:mr-1 min-[1800px]:w-full">
