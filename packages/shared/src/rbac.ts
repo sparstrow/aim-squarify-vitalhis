@@ -287,7 +287,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS.filter((p) => !OWNER_ONLY.includes(p)),
   admin_no_billing: ALL_PERMISSIONS.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)),
-  accountant: [...SCHEDULER, 'clients.create', 'billing.read', 'billing.edit', 'invoices.read', 'invoices.prepare', 'invoices.send', 'ai_chat.use', ...GUIDES, ...CHAT],
+  accountant: normalizePermissions([...SCHEDULER, 'clients.create', 'billing.read', 'billing.edit', 'invoices.read', 'invoices.prepare', 'invoices.send', 'ai_chat.use', ...GUIDES, ...CHAT]),
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use', ...GUIDES, ...CHAT]),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', 'knowledge.read', ...CHAT],
