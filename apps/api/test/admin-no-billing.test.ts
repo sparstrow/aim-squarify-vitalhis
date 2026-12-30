@@ -32,6 +32,9 @@ interface Stored extends EntryUpdate {
 }
 
 class FakeClockify implements ClockifyClient {
+  createProjectFromTemplate = async (): Promise<never> => {
+    throw new Error('not used');
+  };
   entries = new Map<string, Stored>();
   listWorkspaces = async () => [{ id: WS, name: 'Clinic' }];
   listCustomFields = async () => [];

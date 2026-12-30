@@ -97,7 +97,7 @@ for (const [name, d, kind, cents] of SERVICES) {
   rate[name] = cents;
 }
 
-const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Standard', 'template', 'demopgstandard') RETURNING id`, [DEMO_WORKSPACE]);
+const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id, for_new_clients) VALUES ($1, 'Standard', 'template', 'demopgstandard', true) RETURNING id`, [DEMO_WORKSPACE]);
 await one(`INSERT INTO price_groups (workspace_id, name, kind) VALUES ($1, 'Custom rates', 'custom') RETURNING id`, [DEMO_WORKSPACE]);
 for (const [name, , kind, cents] of SERVICES)
   if (kind === 'client') await q(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, $3, 'CAD')`, [standard, svc[name], cents]);

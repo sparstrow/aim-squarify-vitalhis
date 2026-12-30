@@ -702,10 +702,39 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'client-add',
+    area: 'Clients',
+    title: 'Add a client',
+    summary: 'Enter the name and pick a template. The app adds the client here and in Clockify, with the template’s services and prices, and opens their profile.',
+    who: 'Owners, admins and accountants (anyone who can edit clients and change price groups)',
+    needs: 'billing.edit',
+    steps: [
+      {
+        text: 'Open Clients and click Add client, at the end of the bar above the list.',
+        shot: { src: 'client-add-button.png', caption: 'Add client on the Clients page.' },
+      },
+      {
+        text: 'Type the name the way your other clients are written, for example with their initials in brackets. Pick the Template: it decides the prices the client starts with. Then click Add client.',
+        shot: { src: 'client-add-form.png', caption: 'The name and the template.' },
+      },
+      {
+        text: 'Their profile opens with the status New and the price group filled in. Go through Missing information to add the rest: contacts, services, goals and availability.',
+      },
+    ],
+    situations: [
+      { when: 'There is already a client with almost the same name', shows: 'The form lists them and saves nothing yet. If it’s a different child, click Add anyway; if not, click Cancel.', },
+      { when: 'The name is exactly the same as another client’s', shows: 'The client isn’t added. Look under the All tab, or add something to the name to tell them apart.' },
+      { when: 'A price list is missing from Template', shows: 'Only projects marked as a template in Clockify are listed. Mark it there; it shows after the next sync.' },
+      { when: 'Clockify doesn’t answer', shows: 'A message says the client wasn’t confirmed. Look for them on Clients after the next sync before adding them again.' },
+      { when: 'You fill in the family (Client) on a project in Clockify', shows: 'The app leaves it empty. Add it in Clockify if you still use it there; parents and contacts are kept on the profile here.' },
+      { when: 'You don’t see Add client', shows: 'Your role can’t edit clients or can’t change price groups. An owner or admin can change that on Roles & access.' },
+    ],
+  },
+  {
     id: 'client-new',
     area: 'Clients',
     title: 'Fill in a new client',
-    summary: 'A client added in Clockify appears here with the status New, so you can see whose details still need filling in.',
+    summary: 'A client added here or in Clockify starts with the status New, so you can see whose details still need filling in.',
     who: 'Admins and owners (anyone who can edit clients)',
     needs: 'clients.edit',
     steps: [

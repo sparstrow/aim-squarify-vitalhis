@@ -61,6 +61,9 @@ const seedEntries = [
 ];
 
 class FakeClockify implements ClockifyClient {
+  createProjectFromTemplate = async (): Promise<never> => {
+    throw new Error('not used');
+  };
   async listWorkspaces() {
     return [{ id: WS, name: 'Aim Clinic' }];
   }

@@ -36,6 +36,9 @@ function entry(id: string, startIso: string, over: Record<string, unknown> = {})
 
 /** In-memory Clockify: entries per workspace, filtered by start like the real report. */
 class FakeClockify implements ClockifyClient {
+  createProjectFromTemplate = async (): Promise<never> => {
+    throw new Error('not used');
+  };
   entries = new Map<string, Record<string, unknown>[]>();
   fail: Error | null = null;
   async listWorkspaces() {

@@ -254,8 +254,10 @@ export function matchRates(client: RateCard, templates: { id: string; card: Rate
  * stored and compared with the templates (rate_match / suggested_price_group_id); the price group a
  * client is on is never changed here.
  * An empty project list is treated as a bad response, not "everything was deleted".
+ * listedAt: when the list was asked for. A client added in the app after that isn't in it yet, so it is
+ * left alone until the next sync.
  */
-export async function syncClients(db: DbClient, workspaceId: string, projects: ProjectForSync[], defaultCurrency = 'CAD') {
+export async function syncClients(db: DbClient, workspaceId: string, projects: ProjectForSync[], defaultCurrency = 'CAD', listedAt: Date | null = null) {
   if (!projects.length) return;
   const templates = projects.filter((p) => templateName(p.name) && !p.archived);
   const clientProjects = projects.filter((p) => !templateName(p.name));
@@ -272,8 +274,9 @@ export async function syncClients(db: DbClient, workspaceId: string, projects: P
   );
   await db.query(
     `UPDATE clients SET deleted_at = now()
-      WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT (clockify_project_id = ANY($2::text[]))`,
-    [workspaceId, clientProjects.map((p) => p.id)],
+      WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT (clockify_project_id = ANY($2::text[]))
+        AND ($3::timestamptz IS NULL OR created_at < $3)`,
+    [workspaceId, clientProjects.map((p) => p.id), listedAt],
   );
 
   // Services: every task name, templates included.
@@ -300,11 +303,11 @@ export async function syncClients(db: DbClient, workspaceId: string, projects: P
 
   // Price groups: one per (non-archived) template, plus the workspace's Custom rates group.
   await db.query(
-    `INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id)
-     SELECT $1, name, 'template', id FROM jsonb_to_recordset($2::jsonb) AS r(id text, name text)
-     ON CONFLICT (workspace_id, clockify_project_id) DO UPDATE SET name = EXCLUDED.name, deleted_at = NULL
-     WHERE price_groups.name IS DISTINCT FROM EXCLUDED.name OR price_groups.deleted_at IS NOT NULL`,
-    [workspaceId, JSON.stringify(templates.map((p) => ({ id: p.id, name: templateName(p.name) })))],
+    `INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id, for_new_clients)
+     SELECT $1, name, 'template', id, template FROM jsonb_to_recordset($2::jsonb) AS r(id text, name text, template boolean)
+     ON CONFLICT (workspace_id, clockify_project_id) DO UPDATE SET name = EXCLUDED.name, for_new_clients = EXCLUDED.for_new_clients, deleted_at = NULL
+     WHERE price_groups.name IS DISTINCT FROM EXCLUDED.name OR price_groups.for_new_clients IS DISTINCT FROM EXCLUDED.for_new_clients OR price_groups.deleted_at IS NOT NULL`,
+    [workspaceId, JSON.stringify(templates.map((p) => ({ id: p.id, name: templateName(p.name), template: !!p.template })))],
   );
   await db.query(
     `UPDATE price_groups SET deleted_at = now()
@@ -330,8 +333,9 @@ export async function syncClients(db: DbClient, workspaceId: string, projects: P
   await replaceRates(db, 'price_group_rates', 'price_group_id', templateCards.flatMap((t) => rateRows(t.id, t.card)), groups.map((g) => g.id));
 
   const { rows: clientRows } = await db.query<{ id: string; clockify_project_id: string }>(
-    `SELECT id, clockify_project_id FROM clients WHERE workspace_id = $1`,
-    [workspaceId],
+    `SELECT id, clockify_project_id FROM clients
+      WHERE workspace_id = $1 AND ($2::timestamptz IS NULL OR created_at < $2 OR clockify_project_id = ANY($3::text[]))`,
+    [workspaceId, listedAt, clientProjects.map((p) => p.id)],
   );
   const clientId = new Map(clientRows.map((r) => [r.clockify_project_id, r.id]));
   const cards = clientProjects.map((p) => ({ id: clientId.get(p.id)!, card: rateCard(p, defaultCurrency) }));
@@ -466,6 +470,7 @@ export async function syncWorkspace(
         result.fetched = rows.size + invalid;
 
         // Clients and services come from the project list (tasks embedded), fetched before the transaction.
+        const listedAt = (await db.query<{ now: Date }>('SELECT now()')).rows[0]!.now;
         const projects = await deps.client.listProjectsForSync(workspaceId);
         result.clients = projects.length;
 
@@ -497,7 +502,7 @@ export async function syncWorkspace(
           await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId, deps.config.clockify.typeFieldId]);
           await dropStaleCoverage(client, workspaceId);
           await dropStaleTimeOff(client, workspaceId, await loadNameRules(client));
-          await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
+          await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency, listedAt);
           if (projects.length) await recordPrices(client, workspaceId, clinicToday(deps.config.timeZone));
           const staff = await syncStaff(client, workspaceId, all);
           result.staff = staff.seen;

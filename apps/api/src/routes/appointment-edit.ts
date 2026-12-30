@@ -154,7 +154,14 @@ export async function appointmentEditRoutes(
     if (!clockify) throw new HttpError(409, 'not_configured', 'Clockify isn’t connected, so sessions can’t be edited.');
     return clockify;
   };
-  const projects = (ws: string, fresh = false) => cached(`p:${ws}`, () => needClockify().listProjects(ws), fresh).catch(safeClockifyError);
+  /** A client added since the list was read must be bookable straight away. */
+  const clientAddedSince = async (ws: string, at: number) =>
+    !!(await db.query(`SELECT 1 FROM clients WHERE workspace_id = $1 AND created_at >= $2 LIMIT 1`, [ws, new Date(at)])).rowCount;
+  const projects = async (ws: string, fresh = false) => {
+    const at = cache.get(`p:${ws}`)?.at;
+    const stale = fresh || (at !== undefined && (await clientAddedSince(ws, at)));
+    return cached(`p:${ws}`, () => needClockify().listProjects(ws), stale).catch(safeClockifyError);
+  };
   const tags = (ws: string, fresh = false) => cached(`g:${ws}`, () => needClockify().listTags(ws), fresh).catch(safeClockifyError);
   const tasks = (ws: string, projectId: string, fresh = false) =>
     cached(`t:${ws}:${projectId}`, () => needClockify().listTasks(ws, projectId), fresh).catch(safeClockifyError);
