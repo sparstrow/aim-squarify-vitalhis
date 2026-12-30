@@ -25,6 +25,11 @@ Name matching follows [name rules](../name-rules/README.md): case and punctuatio
 - **Calendar month and day:** Evaluated in the **clinic time zone** (`CLINIC_TIME_ZONE`).
 - **What counts as used:** Existing sessions for the same client in that calendar month whose `session_status` matches `freeStatus`, or (for older sessions from before Session Status existed) that carry a matching tag. Sessions that weren't billed (`was_not_billed`) do not consume a free one.
 
+### The tick box and the pop-up
+- **Tick box:** picking a `lateFee` status shows **Use the free emergency cancellation** (single and bulk edit). Ticked by itself when the client has one left; greyed out, with the day it was used, when not. Unticked sends `useFree: false`: the fee applies and the free one is kept. It only shows while the policy is on, for a billed session, when `freePerMonth` isn't `0`.
+- **Pop-up:** after a save, a dialog says what happened: free one used (or covered by the one already used that day), fee charged, over the limit, or no fee service, and how many are left that month. Several sessions: listed by what happened, with the client and day. Also after cancelling a client's sessions from a pause, an end date or their time off.
+- **New therapist in the same save:** the policy isn't applied (the session is created again for them); the form says so and hides the box.
+
 ### Undo and manual choice
 - **Undo:** When the policy changes a session, it saves `status_undo` (`before` and `after` `{ taskId, billable }`). Changing the status back to a normal status restores `before.taskId` and `before.billable` and clears `status_undo` (`restored`).
 - **Manual choice wins:** If someone changes the service or `billable` manually (in the same edit, in a later edit in this app, or in Clockify) so the session no longer matches `status_undo.after`, `before` is ignored and `status_undo` is cleared — the manual choice is kept.
@@ -51,14 +56,14 @@ Pausing or ending one of a client's services can cancel its booked sessions for 
 |---|---|---|---|
 | `GET` | `/api/settings` | signed in | Includes `statusBilling`. |
 | `PUT` | `/api/settings` | `users.manage` | `{ statusBilling }` replaces the cancellation policy as a whole; validated by `statusBillingSchema` (`400` on invalid shape or unknown key). |
-| `POST` | `/api/appointments/status-preview` | `appointments.edit` | Body `{ ids, status }` (`1`–`500` UUIDs). Returns `{ enabled, sessions: [{ id, outcome, status, service }] }` so the UI can show what saving will do before applying. Without `billing.status` it answers as if every session were billable, so it can't reveal which are; a non-billable session may then say a fee applies, and saving still leaves it unbilled. |
-| `PATCH` | `/api/appointments/:id` | `appointments.edit` | Runs the policy when `statusBilling.enabled` is `true` and `status` changes (unless the caller's manual `taskId`/`billable` choice applies). |
-| `POST` | `/api/appointments/bulk-update` | `appointments.edit` | Runs the same per-session policy when `changes.status` is set. |
+| `POST` | `/api/appointments/status-preview` | `appointments.edit` | Body `{ ids, status, useFree? }` (`1`–`500` UUIDs). Returns `{ enabled, sessions: [{ id, outcome, status, service, free: { left, usedOn } \| null }] }` so the UI can show what saving will do before applying. Without `billing.status` it answers as if every session were billable, so it can't reveal which are; a non-billable session may then say a fee applies, and saving still leaves it unbilled. |
+| `PATCH` | `/api/appointments/:id` | `appointments.edit` | Runs the policy when `statusBilling.enabled` is `true` and `status` changes (unless the caller's manual `taskId`/`billable` choice applies). `useFree: false` keeps the free one. Answers with `cancellations: [{ id, outcome, day, freeLeft, sameDay }]` for a late or free one (with a `scope`, one per session). |
+| `POST` | `/api/appointments/bulk-update` | `appointments.edit` | Runs the same per-session policy when `changes.status` is set. Takes `changes.useFree` and answers with `cancellations` too. |
 
 ## Access & audit
 - Policy rules (`statusBilling`) contain only status and service names — not PHI.
 - Updating `statusBilling` writes `settings.updated` with `{ changed: ['statusBilling'] }` (never the rule values). Saving unchanged rules writes nothing.
-- Appointment edits triggered by the policy still write `appointment.updated` with changed field names only (no PHI values).
+- Appointment edits triggered by the policy still write `appointment.updated` with changed field names only (no PHI values), the policy's outcome, and `freeDeclined: true` when a free one was left but not used.
 - Billing-word stripping (`billing.status`) still applies to statuses and previews returned to users without billing access.
 
 ## Notes

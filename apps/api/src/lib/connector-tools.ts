@@ -55,6 +55,8 @@ import {
   type Appointment,
   type AppointmentCreateResult,
   type AppointmentDetail,
+  type AppointmentSaved,
+  type CancellationResult,
   type AppointmentFilterTree,
   type AppointmentsResponse,
   type AuditFilterTree,
@@ -184,6 +186,16 @@ function when(config: Config, startAt: string, endAt: string | null) {
 
 /** Its problems in a few words each, without the notes. */
 const toLook = (warnings: readonly DraftWarning[]) => warnings.filter((w) => !isWarningNote(w)).map((w) => SESSION_WARNING_LABELS[w.kind]);
+
+const FREE_CANCELLATION: Record<CancellationResult['outcome'], string> = {
+  free: 'used',
+  free_over_limit: 'saved as free, though the client had none left this month',
+  fee: 'charged',
+  no_fee_service: 'not used, and the client has no matching cancellation fee service: the billing has to be set by hand',
+};
+/** What the cancellation policy did with the client's free one, for the person to hear. */
+const freeCancellation = (c: CancellationResult | undefined) =>
+  c ? { freeCancellation: { result: c.sameDay && c.outcome === 'free' ? 'free: covered by the one already used that day' : FREE_CANCELLATION[c.outcome], leftThatMonth: c.freeLeft } } : {};
 
 const shownSession = (config: Config, a: Appointment) => ({
   sessionId: a.id,
@@ -838,7 +850,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_session',
     title: 'Change or cancel a session',
     description:
-      'Changes one session: its date, time, service, place, tags, status, billable or session type. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. It can’t change the therapist or client, or a whole series. When the therapist is on time off, use decide_time_off_session instead.',
+      'Changes one session: its date, time, service, place, tags, status, billable or session type. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. When the answer has freeCancellation, tell them: used = the client’s free emergency cancellation for that month was used, charged = the cancellation fee applies, and how many free ones are left. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. It can’t change the therapist or client, or a whole series. When the therapist is on time off, use decide_time_off_session instead.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
@@ -851,11 +863,13 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       room: place.nullable().optional(),
       tagIds: z.array(optionId).max(50).optional().describe('The full list of tags it should have'),
       status: z.string().trim().min(1).max(100).optional(),
+      useFreeCancellation: z.boolean().optional().describe('Only with a late cancellation or no-show status. false = charge the fee and keep the client’s free emergency cancellation for later that month: only when the person asks for it. Left out, the free one is used when there is one.'),
       billable: z.boolean().optional(),
       ...typeInput,
       saveAnyway,
     }),
     run: async (ctx, a) => {
+      if (a.useFreeCancellation !== undefined && a.status === undefined) throw new ToolError('Send the status as well.');
       const { sessionId, saveAnyway: _code, ...changes } = a;
       if (!Object.values(changes).some((v) => v !== undefined)) throw new ToolError('Say what to change.');
       const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${sessionId}`);
@@ -895,7 +909,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         const ask = askFirst('change_session', a, warnings);
         if (ask) return ask;
       }
-      const saved = await call<AppointmentDetail>(ctx, 'PATCH', `/api/appointments/${sessionId}`, {
+      const saved = await call<AppointmentSaved>(ctx, 'PATCH', `/api/appointments/${sessionId}`, {
         projectId: now.projectId,
         taskId,
         ...span,
@@ -903,10 +917,11 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         location,
         room: a.room === undefined ? now.room : a.room,
         ...(a.status === undefined ? {} : { status: a.status }),
+        ...(a.useFreeCancellation === undefined ? {} : { useFree: a.useFreeCancellation }),
         ...(a.billable === undefined ? {} : { billable: a.billable }),
         ...typeChange(a),
       });
-      return { saved: true, ...despite(warnings), session: shownSession(ctx.config, saved) };
+      return { saved: true, ...despite(warnings), ...freeCancellation(saved.cancellations?.[0]), session: shownSession(ctx.config, saved) };
     },
   }),
   tool({

@@ -22,6 +22,7 @@ import { ProceduresPage } from '@/pages/procedures';
 import { SlotFinderPage } from '@/pages/slot-finder';
 import { CoverPage } from '@/pages/cover';
 import { ScheduleProposalsPage } from '@/pages/schedule-proposals';
+import { CancellationResultDialog } from '@/components/free-cancellation';
 import { AppointmentsPage } from '@/pages/appointments';
 import { StandingSessionsPage } from '@/pages/standing-sessions';
 import { ProgramsPage } from '@/pages/programs';
@@ -49,6 +50,7 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
       <Outlet />
       {/* Top right, below the 56px header so the bell and menus stay clickable; full width on phones. */}
       <Toaster position="top-right" offset={{ top: 64, right: 16 }} mobileOffset={{ top: 64, left: 12, right: 12 }} />
+      <CancellationResultDialog />
     </>
   ),
   notFoundComponent: NotFound,

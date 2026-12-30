@@ -25,6 +25,7 @@ import {
   type AppointmentDetail,
   type AssistantOptions,
   type BookingStatus,
+  type CancellationResult,
   type ClinicSettings,
   type ClosedDay,
   type WorkSetting,
@@ -58,7 +59,7 @@ import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { offeredOnSql } from '../lib/staff-offers.ts';
 import { closedMessage, fetchHolidayTags, holidayOption, loadClosedDays } from '../lib/holidays.ts';
 import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
-import { undoBefore, decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
+import { cancellationResult, undoBefore, decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { priceEntry } from '../lib/pricing.ts';
 import { fetchTypeLabels, loadSessionTypes, NO_TYPE_LABELS, savedCoverage, saveCoverage, standingTherapist, typeNotConfigured, type TypeLabels } from '../lib/session-type.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
@@ -130,6 +131,8 @@ export interface Target {
   /** The type to save (null clears it) and who it covers for (null = nobody, or not known). Left out: as it is. */
   type?: SessionType | null;
   coveringFor?: string | null;
+  /** False: a late cancellation is charged, and the client's free one is kept. */
+  useFree?: boolean;
 }
 
 export async function appointmentEditRoutes(
@@ -622,7 +625,7 @@ export async function appointmentEditRoutes(
     settings: ClinicSettings,
     extra: Record<string, unknown> = {},
     closedDays?: readonly ClosedDay[],
-  ): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow }> {
+  ): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow; cancellation?: CancellationResult | null }> {
     const statusChanged = baseTarget.status !== null && baseTarget.status !== row.session_status;
     // A therapist's time off is never billed, with or without the cancellation policy; taking it back restores the billing.
     if (statusChanged && row.end_at && baseTarget.billable === row.billable && baseTarget.taskId === row.clockify_task_id && baseTarget.projectId === row.clockify_project_id) {
@@ -660,17 +663,19 @@ export async function appointmentEditRoutes(
           nameRules: settings.nameRules,
           tasks,
           statusOptions,
+          useFree: baseTarget.useFree,
         },
       );
-      return applyEdit(
+      const saved = await applyEdit(
         req,
         row,
         { ...baseTarget, taskId: decision.taskId, billable: decision.billable, status: decision.status },
         settings.nameRules,
-        { ...extra, policy: decision.outcome },
+        { ...extra, policy: decision.outcome, ...(decision.freeChoice?.left && decision.outcome !== 'free' ? { freeDeclined: true } : {}) },
         decision.statusUndo,
         closedDays,
       );
+      return { ...saved, cancellation: cancellationResult(row.id, decision) };
     });
   }
 
@@ -742,7 +747,7 @@ export async function appointmentEditRoutes(
   });
 
   app.post('/api/appointments/status-preview', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
-    const { ids: rawIds, status: rawStatus } = statusPreviewSchema.parse(req.body);
+    const { ids: rawIds, status: rawStatus, useFree } = statusPreviewSchema.parse(req.body);
     needStatusField(rawStatus);
     needClockify();
     const ids = [...new Set(rawIds)];
@@ -759,7 +764,7 @@ export async function appointmentEditRoutes(
     if (!settings.statusBilling.enabled) {
       for (const id of existingIds) {
         const picked = statusByWs.get(byId.get(id)!.workspace_id)!;
-        byResult.set(id, { id, outcome: isTherapistOff(picked, settings.nameRules) ? visiblePreviewOutcome('not_billed', canSeeBillable) : 'none', status: statusFor(picked, canSeeBillable), service: null });
+        byResult.set(id, { id, outcome: isTherapistOff(picked, settings.nameRules) ? visiblePreviewOutcome('not_billed', canSeeBillable) : 'none', status: statusFor(picked, canSeeBillable), service: null, free: null });
       }
     } else {
       // Simulate in start order per client so a free cancellation is counted once.
@@ -779,7 +784,7 @@ export async function appointmentEditRoutes(
         for (const row of list) {
           const picked = statusByWs.get(row.workspace_id)!;
           if (!row.clockify_project_id || picked === row.session_status) {
-            byResult.set(row.id, { id: row.id, outcome: 'none', status: statusFor(picked, canSeeBillable), service: null });
+            byResult.set(row.id, { id: row.id, outcome: 'none', status: statusFor(picked, canSeeBillable), service: null, free: null });
             continue;
           }
           const decision = await decideSessionStatusBilling(
@@ -795,6 +800,7 @@ export async function appointmentEditRoutes(
               statusOptions,
               simulated,
               assumeBillable: !canSeeBillable,
+              useFree,
             },
           );
           simulated.set(row.id, {
@@ -809,6 +815,7 @@ export async function appointmentEditRoutes(
             outcome: visiblePreviewOutcome(decision.outcome, canSeeBillable),
             status: statusFor(decision.status, canSeeBillable),
             service: decision.serviceName,
+            free: decision.freeChoice,
           });
         }
       }
@@ -862,10 +869,11 @@ export async function appointmentEditRoutes(
       return out.oldKept ? { ...detail, series: { changed: 1, unchanged: 0, failed: 1, errors: [{ code: 'old_not_deleted', count: 1 }] } } : detail;
     }
     try {
-      const { status, row: saved } = await applyEditWithPolicy(req, row, { ...target, ...(await pickedType(row, u)) }, settings);
+      const { status, row: saved, cancellation } = await applyEditWithPolicy(req, row, { ...target, ...(await pickedType(row, u)) }, settings);
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [saved.id]);
-      return toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id), await kindOf(saved.id), await typeOf(req, saved.id, settings.nameRules));
+      const detail = toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id), await kindOf(saved.id), await typeOf(req, saved.id, settings.nameRules));
+      return cancellation ? { ...detail, cancellations: [cancellation] } : detail;
     } catch (err) {
       if (err instanceof HttpError && err.code === 'changed_in_clockify') await queueSync(req);
       throw err;
@@ -916,6 +924,7 @@ export async function appointmentEditRoutes(
         location: c.location !== undefined ? c.location : row.location,
         room: c.room !== undefined ? c.room : row.room,
         status: c.status !== undefined ? statusByWs.get(row.workspace_id)! : row.session_status,
+        useFree: c.useFree,
       };
     };
 
@@ -926,13 +935,15 @@ export async function appointmentEditRoutes(
     }
 
     const results: AppointmentBulkResult['results'] = [];
+    const cancellations: CancellationResult[] = [];
     const one = async (id: string) => {
       const row = byId.get(id);
       if (!row) return results.push({ id, status: 'failed', code: 'not_found', message: 'This session no longer exists. Reload the list.' });
       if (!row.end_at) return results.push({ id, status: 'failed', code: 'running', message: 'This session is still running in Clockify.' });
       try {
-        const { status } = await applyEditWithPolicy(req, row, { ...targetFor(row), ...(await pickedType(row, c)) }, settings, { bulk: true }, bulkClosedDays);
+        const { status, cancellation } = await applyEditWithPolicy(req, row, { ...targetFor(row), ...(await pickedType(row, c)) }, settings, { bulk: true }, bulkClosedDays);
         results.push({ id, status });
+        if (cancellation && status === 'updated') cancellations.push(cancellation);
       } catch (err) {
         if (!(err instanceof HttpError)) throw err;
         results.push({ id, status: 'failed', code: err.code, message: err.message });
@@ -966,7 +977,7 @@ export async function appointmentEditRoutes(
     const order = new Map(ids.map((id, i) => [id, i]));
     results.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
     const count = (s: (typeof results)[number]['status']) => results.filter((r) => r.status === s).length;
-    const body: AppointmentBulkResult = { results, updated: count('updated'), unchanged: count('unchanged'), failed: count('failed') };
+    const body: AppointmentBulkResult = { results, updated: count('updated'), unchanged: count('unchanged'), failed: count('failed'), ...(cancellations.length ? { cancellations } : {}) };
 
     await writeAudit(db, {
       ...auditContext(req),

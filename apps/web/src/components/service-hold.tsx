@@ -2,7 +2,8 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, Loader2, PauseCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { pausesAhead, type AppointmentBulkDeleteResult, type AppointmentBulkResult, type ClientDetail, type LinkedService, type ServicePause, type ServicePlans, type StatusPreviewResponse } from '@vitalhis/shared';
+import { showCancellations } from '@/components/free-cancellation';
+import { pausesAhead, type AppointmentBulkDeleteResult, type AppointmentBulkResult, type CancellationResult, type ClientDetail, type LinkedService, type ServicePause, type ServicePlans, type StatusPreviewResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -246,6 +247,7 @@ function HoldDialog({
       let done = 0;
       let failed = 0;
       let left = 0;
+      const cancellations: CancellationResult[] = [];
       if (fresh && plan === 'delete' && fresh.bookedIds.length) {
         const res = await api<AppointmentBulkDeleteResult>('/appointments/bulk-delete', { method: 'POST', body: { ids: fresh.bookedIds } });
         done = res.deleted;
@@ -260,16 +262,18 @@ function HoldDialog({
           const res = await api<AppointmentBulkResult>('/appointments/bulk-update', { method: 'POST', body: { ids, changes: { status } } });
           done += res.updated;
           failed += res.failed;
+          cancellations.push(...(res.cancellations ?? []));
         }
       }
-      return { next, done, failed, left };
+      return { next, done, failed, left, cancellations };
     },
-    onSuccess: ({ next, done, failed, left }) => {
+    onSuccess: ({ next, done, failed, left, cancellations }) => {
       onSaved(next, hold ? (pause ? 'Pause changed' : from > today() ? `Service paused from ${day(from)}` : 'Service paused') : 'Service ended');
       if (plan !== 'keep') void qc.invalidateQueries();
       if (done) toast.success(plan === 'delete' ? `${plural(done, 'booked session', 'booked sessions')} deleted` : `${plural(done, 'session', 'sessions')} cancelled for the client`);
       if (failed) toast.error(`${plural(failed, 'session', 'sessions')} couldn’t be ${plan === 'delete' ? 'deleted' : 'cancelled'}. Do ${failed === 1 ? 'it' : 'them'} from the calendar.`);
       if (left) toast.message(`${plural(left, 'late session', 'late sessions')} left as booked: cancel ${left === 1 ? 'it' : 'them'} from the calendar if needed.`);
+      showCancellations(cancellations, () => c.name);
       onClose();
     },
     onError: (err) => toast.error(err.message),

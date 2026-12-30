@@ -56,6 +56,11 @@ export const APPOINTMENTS_HELP = {
     body: 'What happened with the session in Clockify. Completed is the default (upcoming sessions show as Scheduled), so you only need to change it when a session was cancelled, missed, or still needs confirming.',
     note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service (unless you change them yourself). Tags and times never change.',
   },
+  useFree: {
+    title: 'Free emergency cancellation',
+    body: 'Each client gets a set number of free late cancellations or no-shows a month (in Settings, under Cancellations). It’s ticked by itself when the client still has one: the session is saved as free. Untick it to charge the cancellation fee and keep the free one for later in the month.',
+    note: 'It shows for the late statuses only, while the cancellation policy is on. After saving, a pop-up says whether the free one was used and how many are left.',
+  },
   statusCreate: {
     title: 'Status',
     body: 'The Session Status saved in Clockify. Completed is the default and upcoming sessions show as Scheduled, so leave it as is unless the session still needs confirming or another status applies.',
