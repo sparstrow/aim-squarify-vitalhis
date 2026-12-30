@@ -1117,8 +1117,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'standing-bulk-edit.png', caption: 'Setting an end date on two sessions.' },
       },
       {
-        text: 'Click Calendar beside the tabs to see them as a usual week, with a row for each therapist or client. It follows your tab, search and filters. Click a session for its details.',
-        shot: { src: 'recurring-calendar.png', caption: 'The clinic’s usual week, by therapist.' },
+        text: 'Beside the tabs, click By therapist or By client to see them as a usual week, with a row for each therapist or each client. List goes back. Key says what the colours and the red outline mean. It follows your tab, search and filters, and the page opens the same way next time. Click a session for its details.',
+        shot: { src: 'recurring-by-client.png', caption: 'The clinic’s usual week, by client.' },
       },
       { text: 'The same week is on the Calendar, Staff view and Client view: change Booked sessions to Recurring sessions.' },
     ],
@@ -1384,8 +1384,8 @@ export const GUIDES: Guide[] = [
     needs: ['appointments.read', 'appointments.read_own'],
     steps: [
       {
-        text: 'Open Appointments and pick the dates, for example Last week. The line above the sessions shows the Total, Billable and Non-billable hours and the Amount. It counts every session that matches, not just the ones on this page.',
-        shot: { src: 'appointments-totals.png', caption: 'The totals for this week, above the sessions.' },
+        text: 'Open Appointments and pick the dates, for example Last week. The bar under the sessions shows the Total, Billable and Non-billable hours and the Amount. It counts every session that matches, not just the ones on this page.',
+        shot: { src: 'appointments-totals.png', caption: 'The totals for this week, under the sessions.' },
       },
       {
         text: 'Narrow it down with the search box, the Billable and Non-billable tabs or Filter, for example to one therapist. The totals follow.',

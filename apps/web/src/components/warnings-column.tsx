@@ -2,6 +2,7 @@ import { AlertTriangle, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
+import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 /** A table's Warnings cell: how many problems a session has, then what they are. A note alone is shown greyed. */
@@ -30,9 +31,9 @@ export function WarningsCell({ problems, note }: { problems: string[]; note?: st
 export function HasWarningsButton({ on, count, onToggle, help }: { on: boolean; count: number | undefined; onToggle: () => void; help: HelpEntry }) {
   return (
     <span className="inline-flex items-center">
-      <Button type="button" variant={on ? 'secondary' : 'outline'} size="sm" className="h-8 gap-1.5 text-xs" aria-pressed={on} onClick={onToggle}>
+      <Button type="button" variant={on ? 'secondary' : 'outline'} size="sm" className="h-8 gap-1.5 text-xs" aria-pressed={on} title="Has warnings" onClick={onToggle}>
         <AlertTriangle className={cn('size-3.5', on ? 'text-destructive' : 'text-muted-foreground')} aria-hidden="true" />
-        <span>Has warnings</span>
+        <span className={TIGHT.detail}>Has warnings</span>
         {count !== undefined && (
           <span
             className={cn(

@@ -3,6 +3,7 @@ import { Check, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { TIGHT } from './tool-row';
 import type { GroupByOption } from './types';
 
 /**
@@ -35,10 +36,10 @@ export function GroupByMenu<G extends string>({
           variant={isGrouped ? 'secondary' : 'outline'}
           size="sm"
           className={cn('h-8 gap-1.5', isGrouped && 'border-primary/30 text-primary')}
-          title="Group rows (G)"
+          title={isGrouped && active ? `Grouped by ${active.label} (G)` : 'Group rows (G)'}
         >
           <Layers className="size-3.5" aria-hidden="true" />
-          <span>{isGrouped && active ? `Grouped by ${active.label}` : 'Group by'}</span>
+          <span className={TIGHT.label}>{isGrouped && active ? `Grouped by ${active.label}` : 'Group by'}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-48 p-1.5">
