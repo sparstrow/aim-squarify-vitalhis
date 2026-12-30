@@ -86,7 +86,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import type { HelpEntry } from '@/components/help/types';
-import { MyRecurring, RecurringMatrix, RecurringViewSwitch, useRecurringBy, useRecurringLayout } from '@/components/schedule/person-recurring';
+import { MyRecurring, RecurringKey, RecurringMatrix, RecurringViewSwitch, useRecurringBy, useRecurringLayout } from '@/components/schedule/person-recurring';
 import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import {
   dayName,
@@ -827,6 +827,8 @@ function PlannerPage() {
               }}
             />
             )}
+
+            {calendar && query.data && <RecurringKey rows={rows} disciplines={query.data.disciplines} />}
 
             <ViewsMenu
               table="standing_sessions"

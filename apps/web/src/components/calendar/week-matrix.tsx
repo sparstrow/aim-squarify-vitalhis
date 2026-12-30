@@ -42,7 +42,6 @@ export function WeekMatrix({
   days,
   rows,
   rowHeaderLabel,
-  corner,
   disciplines,
   fields,
   onOpen,
@@ -56,8 +55,6 @@ export function WeekMatrix({
   rows: MatrixRow[];
   /** Header of the name column, e.g. "Staff" or "Client". */
   rowHeaderLabel: string;
-  /** Shown in the corner in place of that header, which stays for screen readers. */
-  corner?: ReactNode;
   disciplines: CalendarResponse['disciplines'];
   fields: ChipField[];
   onOpen: (id: string) => void;
@@ -131,8 +128,7 @@ export function WeekMatrix({
     <div data-drag-scroll className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card" role="grid" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} and day`} aria-rowcount={rows.length + 1}>
       <div className="grid" style={{ gridTemplateColumns: gridTemplate, minWidth: `calc(11rem + ${days.length * 8.5}rem)` }}>
         <div role="columnheader" className="sticky top-0 left-0 z-30 border-r border-b bg-muted px-3 py-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          {corner ? <span className="sr-only">{rowHeaderLabel}</span> : rowHeaderLabel}
-          {corner}
+          {rowHeaderLabel}
         </div>
         {days.map((d) => {
           const today = isToday(d);

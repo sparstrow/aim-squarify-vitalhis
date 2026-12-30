@@ -21,10 +21,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { FullDayButton } from '@/components/calendar/full-day';
-import type { ChipField } from '@/components/calendar/session-chip';
+import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
 import { HelpTarget } from '@/components/help/help-target';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
-import { CalendarHeader, CalendarToolbar } from '@/components/calendar/calendar-chrome';
+import { CalendarHeader, CalendarToolbar, KEY_LIST, KeyButton } from '@/components/calendar/calendar-chrome';
 import { CalendarAdvancedFilter, CalendarFilterButton, CalendarFilterChips, useCalendarFilter, useCalendarFilterFields } from '@/components/calendar/calendar-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CALENDAR_HELP } from '@/components/calendar/help';
@@ -231,11 +231,11 @@ function toCalendar(s: StandingListRow): CalendarSession {
 }
 
 /** Which colour is which discipline, for the ones shown. */
-function ColourKey({ rows, disciplines, className }: { rows: readonly StandingListRow[]; disciplines: CalendarResponse['disciplines']; className?: string }) {
+function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; disciplines: CalendarResponse['disciplines'] }) {
   const used = disciplines.filter((d) => rows.some((r) => r.disciplineId === d.id));
   if (!used.length) return null;
   return (
-    <ul className={cn('flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Colour key">
+    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Colour key">
       {used.map((d) => (
         <li key={d.id} className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
@@ -284,10 +284,25 @@ export function RecurringWeek({ person, head }: { person: RecurringPerson; head?
 
 export type RecurringBy = 'staff' | 'client';
 
+/** The Calendar's Key, with only what a usual week can show: it has no dates, so no time off or closed days. */
+export function RecurringKey({ rows, disciplines }: { rows: readonly StandingListRow[]; disciplines: CalendarResponse['disciplines'] }) {
+  return (
+    <KeyButton
+      variant="outline"
+      className="h-8"
+      colours={<DisciplineLegend part="colours" disciplines={disciplines} only={rows.map(toCalendar)} className={KEY_LIST} />}
+      marks={
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="size-3 rounded-sm border-2 border-destructive" aria-hidden="true" />
+          <HelpTarget help={SCHEDULE_HELP.recurringOutline}>Something to check</HelpTarget>
+        </p>
+      }
+    />
+  );
+}
+
 /** The whole clinic's usual week: a row per therapist or client, a column per weekday, no dates. */
-export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, colours = true }: { rows: readonly StandingListRow[]; by: RecurringBy; disciplines: CalendarResponse['disciplines']; onOpen: (id: string) => void; selectedId: string | null; /** Off where the page shows the colour key itself. */ colours?: boolean }) {
-  const phone = usePhone();
-  const key = colours && rows.some((r) => disciplines.some((d) => d.id === r.disciplineId));
+export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId }: { rows: readonly StandingListRow[]; by: RecurringBy; disciplines: CalendarResponse['disciplines']; onOpen: (id: string) => void; selectedId: string | null }) {
   const people = new Map<string, MatrixRow & { minutes: number }>();
   for (const s of rows) {
     const [id, name] = by === 'staff' ? [s.staffId, s.staffName] : [s.clientId, s.clientName];
@@ -299,12 +314,10 @@ export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId, col
   const list = [...people.values()].sort((a, b) => a.label.localeCompare(b.label)).map((r) => ({ ...r, sub: `${r.sessions.length} a week · ${formatHours(r.minutes * 60)}` }));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      {key && phone && <ColourKey rows={rows} disciplines={disciplines} />}
       <WeekMatrix
         days={WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => new Date(2024, 0, d))}
         rows={list}
         rowHeaderLabel={by === 'staff' ? 'Therapist' : 'Client'}
-        corner={key && <ColourKey rows={rows} disciplines={disciplines} className="font-normal tracking-normal normal-case" />}
         disciplines={disciplines}
         fields={['time', by === 'staff' ? 'client' : 'staff', 'service', 'room']}
         onOpen={onOpen}
@@ -386,7 +399,7 @@ export function ClinicRecurring({ by: start, showing }: { by: RecurringBy; showi
         </EmptyState>
       ) : (
         <div className="flex flex-1 gap-3 max-md:min-h-80 md:min-h-64 md:[contain:size]">
-          <RecurringMatrix rows={rows} by={by} disciplines={query.data.disciplines} onOpen={setOpenId} selectedId={openRow?.id ?? null} colours={false} />
+          <RecurringMatrix rows={rows} by={by} disciplines={query.data.disciplines} onOpen={setOpenId} selectedId={openRow?.id ?? null} />
           {openRow && <StandingDetailsPane key={openRow.id} row={openRow} onClose={() => setOpenId(null)} onEdit={() => setEditing(openRow)} onRemove={() => setRemoving([openRow])} />}
         </div>
       )}

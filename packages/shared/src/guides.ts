@@ -1108,7 +1108,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'standing-bulk-edit.png', caption: 'Setting an end date on two sessions.' },
       },
       {
-        text: 'Beside the tabs, click By therapist or By client to see them as a usual week, with a row for each therapist or each client. List goes back. It follows your tab, search and filters, and the page opens the same way next time. Click a session for its details.',
+        text: 'Beside the tabs, click By therapist or By client to see them as a usual week, with a row for each therapist or each client. List goes back. Key says what the colours and the red outline mean. It follows your tab, search and filters, and the page opens the same way next time. Click a session for its details.',
         shot: { src: 'recurring-by-client.png', caption: 'The clinic’s usual week, by client.' },
       },
       { text: 'The same week is on the Calendar, Staff view and Client view: change Booked sessions to Recurring sessions.' },

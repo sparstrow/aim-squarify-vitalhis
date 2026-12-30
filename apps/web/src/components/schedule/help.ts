@@ -9,7 +9,11 @@ export const SCHEDULE_HELP = {
   recurringViews: {
     title: 'List, By therapist or By client',
     body: 'The same recurring sessions as a list, or as the clinic’s usual week with a column for each weekday: a row for each therapist, or a row for each client. The week has no dates: it’s what every week should look like. Click a session for its details.',
-    note: 'The colours in the corner say which discipline is which. This browser remembers what you picked.',
+    note: 'Key says what the colours and the red outline mean. This browser remembers what you picked.',
+  },
+  recurringOutline: {
+    title: 'Something to check',
+    body: 'A red outline means the recurring session has a warning, such as outside the therapist’s hours or clashing with another recurring session. Click it to see why. It’s a flag only; the session still stands.',
   },
   personRecurring: {
     title: 'Their usual week',
