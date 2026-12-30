@@ -2507,12 +2507,22 @@ export const GUIDES: Guide[] = [
         shot: { src: 'audit-log-filter.png', caption: 'What the audit log filters on.' },
       },
       { text: 'Each filter shows as a chip. Click the chip to change it, or its X to remove it. The tabs and filters stay on top as you scroll.' },
+      {
+        text: 'To see what a value was before, click Field changes. Each row is one field that was added, changed or removed, with its old and new value.',
+        shot: { src: 'audit-log-field-changes.png', caption: 'Each changed field, with what it was and what it became.' },
+      },
+      {
+        text: 'To follow one record, paste its key into Search by record key, or click the key in any row. A client’s or therapist’s key is the last part of their profile’s address, and brings up what belongs to them too.',
+        shot: { src: 'audit-log-record-key.png', caption: 'Every change to one session.' },
+      },
     ],
     situations: [
       { when: 'You want to know who changed something', shows: 'Click Changes, then filter When to the days you have in mind.' },
       { when: 'You want what one person did', shows: 'Filter User and type part of their email. It works together with the tab.' },
       { when: 'Nothing matches', shows: '“No events match these filters”, with a button that clears the filters and goes back to All.' },
       { when: 'You click Export', shows: 'The file can hold every event that matches the tab and the filters, up to 10,000.' },
+      { when: 'A field change reads “(not kept)”', shows: 'It was a note, a description or a password. The change is listed, but its text is never copied into the log.' },
+      { when: 'A change was made before field changes were recorded', shows: 'It’s under Events only: its old value wasn’t kept.' },
       { when: 'You want to delete old events', shows: 'You can’t: the log can’t be edited or deleted by anyone.' },
     ],
   },

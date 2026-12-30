@@ -69,6 +69,8 @@ What holds a save back:
 - **Time off, client or therapist:** never for sessions: they're kept, flagged in the app and counted in the answer's `warnings`. When approved time off goes back to waiting, sessions already marked for it are counted too. Marking a therapist's sessions happens in the app when someone approves. Refused only when they already have time off then (such as an email read twice).
 - **Last day, start date, on hold or stopped service:** booked, draft or recurring sessions still planned on the wrong side of it.
 
+The assistant has no tool for [Field changes](../field-changes/README.md): old and new values include names and contact details its view of the log never had, so the API refuses API keys there.
+
 ## Data model
 None of its own. Migration `0082_assistant_billable_clients.sql` gives the Assistant role `billing.status` and `clients.edit`; `0083_assistant_view_all.sql` adds `schedule.plan`, `billing.read`, `time_off.read`, `settings.read` and `audit.read`; `0084_assistant_staff_hours.sql` adds `staff.hours`, also to the full assistant keys active at the time, and `0085_assistant_time_off.sql` `time_off.edit` and `0090_assistant_staff_scheduling.sql` `staff.scheduling` the same way.
 
