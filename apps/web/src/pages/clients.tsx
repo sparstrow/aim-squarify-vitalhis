@@ -12,7 +12,6 @@ import {
   CircleDot,
   ChevronLeft,
   ChevronRight,
-  Command as CommandIcon,
   Download,
   History,
   Repeat,
@@ -131,7 +130,6 @@ import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
-import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
 type PageSize = (typeof CLIENT_PAGE_SIZES)[number];
@@ -188,17 +186,17 @@ const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parent
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
+  { key: 'careStatus', label: 'Status', width: 104, sortKey: 'careStatus' },
+  { key: 'missing', label: 'Missing info', width: 232, sortKey: 'missing' },
+  { key: 'services', label: 'Services', width: 272, sortKey: 'services' },
+  { key: 'nextSession', label: 'Next session', width: 152, sortKey: 'nextSession' },
+  { key: 'lastSession', label: 'Last session', width: 152, sortKey: 'lastSession' },
   { key: 'parentName', label: 'Parent name', width: 176, sortKey: 'parentName' },
   { key: 'parentEmail', label: 'Parent email', width: 232, sortKey: 'parentEmail' },
-  { key: 'careStatus', label: 'Status', width: 120, sortKey: 'careStatus' },
-  { key: 'missing', label: 'Missing info', width: 248, sortKey: 'missing' },
-  { key: 'priceGroup', label: 'Price group', width: 184, sortKey: 'priceGroup' },
-  { key: 'services', label: 'Services', width: 280, sortKey: 'services' },
   { key: 'dyad', label: 'Dyad', width: 184 },
+  { key: 'priceGroup', label: 'Price group', width: 184, sortKey: 'priceGroup' },
   { key: 'goal', label: 'Weekly goal', width: 264, sortKey: 'goal' },
   { key: 'standing', label: 'Recurring sessions', width: 200, sortKey: 'standing' },
-  { key: 'lastSession', label: 'Last session', width: 156, sortKey: 'lastSession' },
-  { key: 'nextSession', label: 'Next session', width: 156, sortKey: 'nextSession' },
   // Picked under Display.
   { key: 'gender', label: 'Gender', width: 112, sortKey: 'gender', optional: true },
   { key: 'dateOfBirth', label: 'Date of birth', width: 148, sortKey: 'dateOfBirth', optional: true },
@@ -534,6 +532,7 @@ export function ClientsPage() {
   const prefs = useTablePrefs<ClientGroupBy>({
     tableKey: 'clients',
     allColumns,
+    defaultDensity: 'compact',
     validGroupBys: seesMoney ? CLIENT_GROUP_BY : NO_MONEY_GROUP_BYS,
   });
 
@@ -1141,15 +1140,15 @@ export function ClientsPage() {
 
   return (
     <>
-      <PageHeader
-        help={CLIENTS_HELP.clients}
-        title="Clients"
-        description="Clients are added and renamed in Clockify and synced here. Services taken are kept here for scheduling."
-      />
-
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {/* Primary table toolbar: tabs -> search -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
+        {/* Primary table toolbar: title -> tabs -> search -> Filter -> Advanced | results -> Group by -> Collapse/Expand -> Display -> Views */}
         <div className="flex flex-wrap items-center gap-2">
+          <PageHeader
+            inToolbar
+            help={CLIENTS_HELP.clients}
+            title="Clients"
+            description="Clients are added and renamed in Clockify and synced here. Services taken are kept here for scheduling."
+          />
           <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
           <StatusTabs
             items={tabItems}
@@ -1245,20 +1244,6 @@ export function ClientsPage() {
               {query.data ? `${total.toLocaleString()} ${total === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
             </span>
 
-            {layout === 'list' && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
-                onClick={openShortcutsDialog}
-                title="Keyboard shortcuts (?)"
-                aria-label="Keyboard shortcuts"
-              >
-                <CommandIcon className="size-3.5" aria-hidden="true" />
-                <span className="font-mono font-semibold">?</span>
-              </Button>
-            )}
 
             <GroupByMenu
               options={seesMoney ? GROUP_BY_OPTIONS : NO_MONEY_GROUP_BY_OPTIONS}

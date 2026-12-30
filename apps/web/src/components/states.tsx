@@ -46,8 +46,15 @@ export function NotFound() {
   );
 }
 
-export function PageHeader({ title, tabTitle, description, actions, help, back, compact }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode; /** The title and description in one row, on pages that need the height. */ compact?: boolean }) {
+export function PageHeader({ title, tabTitle, description, actions, help, back, compact, inToolbar }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry; /** One record's page: a back button, with everything in one row. */ back?: ReactNode; /** The title and description in one row, on pages that need the height. */ compact?: boolean; /** First item of a wrapping toolbar: beside the tools on a laptop, a row of its own on a phone or a very wide screen. */ inToolbar?: boolean }) {
   useTabTitle(tabTitle ?? title);
+  if (inToolbar)
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:w-full md:mr-1 min-[1680px]:w-full">
+        <h1 className="text-lg leading-tight font-semibold tracking-tight">{help ? <HelpTarget help={help}>{title}</HelpTarget> : title}</h1>
+        {description && <p className="min-w-0 text-xs text-muted-foreground md:max-[1680px]:hidden">{description}</p>}
+      </div>
+    );
   if (back || compact)
     return (
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
