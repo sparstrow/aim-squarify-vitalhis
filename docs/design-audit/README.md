@@ -82,7 +82,7 @@ Where they live in the code:
 | Serious | Appointments and Weekly recurring sessions | 26 and 18 screens long on a phone | Compact rows grouped by day |
 | Serious | Program page | The coming dates start far below the screen at every size | Dates first, details beside them |
 | Serious | Services | Price groups push the table down to 3 rows on a laptop | Fold price groups into one row |
-| Medium | Clients and Staff | Tall cards show 5 people on a laptop | Table by default; cards still a click away |
+| Medium | Clients and Staff | Tall cards show 5 people on a laptop | Table by default; cards still a click away (built) |
 | Medium | Slot Finder | The form leaves room for one or two results on a laptop | Form in one row |
 | Medium | Sick-day cover | Two boxes take a 160-pixel card | One toolbar row |
 

@@ -30,12 +30,12 @@ export const CLIENTS_HELP = {
   },
   clients: {
     title: 'Clients',
-    body: 'Everyone the clinic sees, with their status, services taken and last and next session. Tap a card to open their profile, or switch to List for the full table and details pane.',
+    body: 'Everyone the clinic sees, with their status, services taken and last and next session. Click a row for their details, or double-click it to open their profile. With Cards, tap a card.',
     note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
   layoutView: {
     title: 'Cards and List views',
-    body: 'Cards shows one card per client, easy to tap on a phone to open their profile. List shows the table with columns you can sort, pick and bulk-edit.',
+    body: 'List is the table, with columns you can sort, pick and bulk-edit. Cards shows one card per client, easy to tap on a phone. Your choice is remembered on this device.',
   },
   flags: {
     title: 'Flags',

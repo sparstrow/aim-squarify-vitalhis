@@ -6,7 +6,7 @@ A shared, reusable table toolbar, server-side and client-side filter engine, sav
 Toolbar controls (left to right):
 1. **Status tabs** with live counts across the filtered set (excluding the active tab); `[` / `]` cycle tabs.
 2. **Search** (`/` focuses it), page-specific controls (date range on Appointments), **Filter** (two-step field → multi-select values with counts; `F`), and **Advanced** (right-hand sheet with Match All/Any, conditions, 1-level nested groups, Reset, and debounced "Show N …" count preview; `Shift+F`).
-3. Right side: result count, **Keyboard shortcuts** button (`⌘?`), **Group by** (`G`), **Collapse all / Expand all** (when grouped), **Display** (Compact / Standard / Comfortable row density, column visibility, pointer drag + Up/Down keyboard reordering, left/right column freezing, Reset columns), and **Views** (per-user server-side saved views with Default toggle and delete confirmation; `V`).
+3. Right side: result count, **Keyboard shortcuts** button (`⌘?`; not on Clients and Staff), **Group by** (`G`), **Collapse all / Expand all** (when grouped), **Display** (Compact / Standard / Comfortable row density, column visibility, pointer drag + Up/Down keyboard reordering, left/right column freezing, Reset columns), and **Views** (per-user server-side saved views with Default toggle and delete confirmation; `V`).
 4. **Filter chips** underneath the toolbar: simple all-AND `is`, `contains` and `between` filters (one per field) render one removable chip per field; any group, Any match, or negation operator renders one **Advanced filter (N conditions)** chip that reopens the sheet, plus **Clear all**.
 
 ## Every column sorts and filters

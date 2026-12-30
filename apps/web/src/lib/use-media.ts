@@ -16,6 +16,7 @@ export function useMedia(query: string): boolean {
 /** Touch devices: no hover, coarse pointer. */
 export const TOUCH_QUERY = '(hover: none), (pointer: coarse)';
 /** Phones: below Tailwind's `md`, where the menu is a bar at the bottom and tables become cards. */
-export const usePhone = () => useMedia('(max-width: 767px)');
+export const PHONE_QUERY = '(max-width: 767px)';
+export const usePhone = () => useMedia(PHONE_QUERY);
 
 export const useTouch = () => useMedia(TOUCH_QUERY);

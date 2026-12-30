@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { TableColumnDef } from '@/components/data-table';
+import { PHONE_QUERY } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 export type ProfileLayout = 'cards' | 'list';
@@ -34,16 +35,17 @@ export function formatCardDate(iso: string): string {
 
 /**
  * Remembers 'cards' | 'list' per page in localStorage (non-sensitive UI preference).
- * Defaults to 'cards'.
+ * Until someone picks one: the list on a computer (more people in view), cards on a phone.
  */
 export function useProfileLayout(storageKey: string): [ProfileLayout, (next: ProfileLayout) => void] {
   const [layout, setLayoutState] = useState<ProfileLayout>(() => {
     try {
       const stored = localStorage.getItem(storageKey);
-      return stored === 'list' || stored === 'cards' ? stored : 'cards';
+      if (stored === 'list' || stored === 'cards') return stored;
     } catch {
-      return 'cards';
+      // Storage unavailable: use the default.
     }
+    return window.matchMedia(PHONE_QUERY).matches ? 'cards' : 'list';
   });
 
   const setLayout = useCallback(

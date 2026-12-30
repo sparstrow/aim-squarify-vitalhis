@@ -16,7 +16,11 @@ export const GUIDES: Guide[] = [
     needs: 'clients.read',
     steps: [
       {
-        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The top row has their status (click it to change it), age, next and last session, and their first contact, with buttons to call or email them. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab.',
+        text: 'Open Clients. On a computer it’s a list, with each client’s status, missing information, services and next and last session. The bar above has the tabs, search, Filter, Advanced, Group by, Display (columns and row height), Views and Export. Cards, on the same bar, shows a card for each client instead; on a phone you start with the cards.',
+        shot: { src: 'clients-list.png', caption: 'The client list, with all its tools above.' },
+      },
+      {
+        text: 'In the list, double-click a row to open the client’s profile, or click it and choose View profile. With Cards, tap the card. The top row has their status (click it to change it), age, next and last session, and their first contact, with buttons to call or email them. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab.',
         shot: { src: 'profile-header.png', caption: 'The top row, and the tabs.' },
       },
       {
@@ -73,7 +77,7 @@ export const GUIDES: Guide[] = [
     needs: 'clients.read',
     steps: [
       {
-        text: 'Open Clients and switch to List. Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
+        text: 'Open Clients (choose List if you see cards). Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
         shot: { src: 'missing-column.png', caption: 'The Missing info column.' },
       },
       {
@@ -517,7 +521,7 @@ export const GUIDES: Guide[] = [
     needs: 'staff.read',
     steps: [
       {
-        text: 'Open Staff and switch to List. Missing info shows how many things are missing for each person, and which. Point at it to see them all. Click the column title to put the people with the most missing first. In Cards, each card says how many are missing.',
+        text: 'Open Staff (choose List if you see cards). Missing info shows how many things are missing for each person, and which. Point at it to see them all. Click the column title to put the people with the most missing first. In Cards, each card says how many are missing.',
         shot: { src: 'staff-missing-column.png', caption: 'The Missing info column.' },
       },
       {
@@ -689,7 +693,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You’re on Staff or Clients', shows: 'Cards is the default view; switch to List in the toolbar to see the full table with sortable column headers, column picking and bulk edit.' },
+      { when: 'You’re on Staff or Clients', shows: 'A list on a computer, with sortable column headers, column picking (Display) and bulk edit; cards on a phone. Cards and List on the bar switch between them, and your choice is remembered on that device.' },
       { when: 'A column’s name has an ⓘ', shows: 'Click the name to sort. The ⓘ beside it appears when you point at the header and explains the column.' },
       { when: 'Nothing matches', shows: 'The table says so, with a button to clear the filters.' },
       { when: 'You can’t find a client on Clients', shows: 'Look at the tab. Active shows only clients set to Active; New, On hold and Stopped service have their own tabs, and All has everyone.' },
@@ -817,7 +821,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and anyone who can edit staff',
     needs: 'staff.edit',
     steps: [
-      { text: 'On Staff (Cards is the default view; switch to List in the toolbar for the table), click the staff member’s card to open their profile (or double-click their row in List view), then click Edit details.' },
+      { text: 'On Staff, double-click the person’s row to open their profile (or tap their card, if you see cards), then click Edit details.' },
       { text: 'Type their full name in Full name and click Save. The Clockify name stays as it is: it can only be changed in Clockify.' },
     ],
     situations: [

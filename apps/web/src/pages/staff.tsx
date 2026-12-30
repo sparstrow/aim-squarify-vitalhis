@@ -9,7 +9,6 @@ import {
   CircleAlert,
   Gauge,
   MapPin,
-  Command as CommandIcon,
   Download,
   History,
   Maximize2,
@@ -111,7 +110,6 @@ import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
-import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { HoursBadge, StaffStatusBadges, leavingState } from '@/components/staff-profile/hours-badge';
 import { ServicesCell } from '@/components/staff-profile/services-offered';
@@ -252,6 +250,7 @@ export function StaffPage() {
   const prefs = useTablePrefs<StaffGroupBy>({
     tableKey: 'staff',
     allColumns,
+    defaultDensity: 'compact',
     validGroupBys: STAFF_GROUP_BY,
     ready: !!data && !settings.isPending,
   });
@@ -891,24 +890,28 @@ export function StaffPage() {
   };
 
   const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
+  const usersLink = canManageAccess && (
+    <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" asChild>
+      <Link to="/settings/users">
+        <KeyRound className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        Users
+      </Link>
+    </Button>
+  );
+  // Beside the tools once there's a list; on its own while loading, empty or failed.
+  const heading = (place: 'compact' | 'inToolbar') => (
+    <PageHeader
+      {...{ [place]: true }}
+      actions={usersLink || undefined}
+      title="Staff"
+      help={STAFF_HELP.staffList}
+      description="Staff are found from sessions in Clockify (limited members included). Names follow Clockify; active is set here."
+    />
+  );
 
   return (
     <>
-      <PageHeader
-        title="Staff"
-        help={STAFF_HELP.staffList}
-        description="Staff are found from sessions in Clockify (limited members included). Names follow Clockify; active is set here."
-        actions={
-          canManageAccess ? (
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/settings/users">
-                <KeyRound aria-hidden="true" />
-                Users
-              </Link>
-            </Button>
-          ) : undefined
-        }
-      />
+      {!data?.staff.length || query.isError ? heading('compact') : null}
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       ) : !data ? (
@@ -935,6 +938,7 @@ export function StaffPage() {
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
+            {heading('inToolbar')}
             <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
               items={tabItems}
@@ -1024,20 +1028,6 @@ export function StaffPage() {
                 {rows.length.toLocaleString()} {rows.length === 1 ? 'result' : 'results'}
               </span>
 
-              {layout === 'list' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
-                  onClick={openShortcutsDialog}
-                  title="Keyboard shortcuts (?)"
-                  aria-label="Keyboard shortcuts"
-                >
-                  <CommandIcon className="size-3.5" aria-hidden="true" />
-                  <span className="font-mono font-semibold">?</span>
-                </Button>
-              )}
 
               <GroupByMenu
                 options={GROUP_BY_OPTIONS}
@@ -1137,6 +1127,8 @@ export function StaffPage() {
                   </HelpTarget>
                 </span>
               )}
+
+              {usersLink}
             </div>
             </PhoneMore>
           </div>

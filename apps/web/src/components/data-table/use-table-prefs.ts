@@ -56,9 +56,10 @@ function loadPrefs(
   defaultColumns: string[],
   defaultPinned: PinnedMap,
   validGroupBys: readonly string[],
+  defaultDensity: TableDensity,
 ): StoredPrefs {
   const fallback: StoredPrefs = {
-    density: 'standard',
+    density: defaultDensity,
     columns: defaultColumns,
     pinned: defaultPinned,
     groupBy: 'none',
@@ -104,16 +105,19 @@ export function useTablePrefs<G extends string = string>(opts: {
   allColumns: TableColumnDef[];
   defaultPinned?: PinnedMap;
   validGroupBys: readonly G[];
+  /** Row height until someone picks one under Display. */
+  defaultDensity?: TableDensity;
   /** Pass false while async dynamic columns are still loading so localStorage is not overwritten prematurely. */
   ready?: boolean;
 }) {
   const ready = opts.ready ?? true;
+  const defaultDensity = opts.defaultDensity ?? 'standard';
   const storageKey = `vitalhis.table.${opts.tableKey}`;
   const defaultColumns = useMemo(() => opts.allColumns.filter((c) => !c.locked && !c.optional).map((c) => c.key), [opts.allColumns]);
   const defaultPinned = useMemo(() => opts.defaultPinned ?? {}, [opts.defaultPinned]);
 
   const [prefs, setPrefs] = useState<StoredPrefs>(() =>
-    loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys),
+    loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys, defaultDensity),
   );
   const hydratedWhenReady = useRef(ready);
 
@@ -123,7 +127,7 @@ export function useTablePrefs<G extends string = string>(opts: {
     if (!ready) return;
     if (!hydratedWhenReady.current) {
       hydratedWhenReady.current = true;
-      setPrefs(loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys));
+      setPrefs(loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys, defaultDensity));
       return;
     }
     setPrefs((cur) => {
@@ -131,7 +135,7 @@ export function useTablePrefs<G extends string = string>(opts: {
       const validAll = new Set(opts.allColumns.map((c) => c.key));
       const nextCols = cur.columns.filter((k) => validUnlock.has(k));
       // Also check localStorage in case dynamic columns were previously saved before options loaded.
-      const stored = loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys);
+      const stored = loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys, defaultDensity);
       const baseCols = nextCols.length === cur.columns.length && stored.columns.length > nextCols.length ? stored.columns : nextCols;
       const mergedCols = addNewColumns(baseCols, new Set(cur.seen), opts.allColumns);
       const nextSeen = withSeen(cur.seen, opts.allColumns);
