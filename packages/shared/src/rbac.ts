@@ -44,6 +44,8 @@ export const PERMISSIONS = [
   'appointments.delete',
   'clients.read',
   'clients.edit',
+  /** Add a client, picking the template they start on. Sees template names only, never prices. */
+  'clients.create',
   'services.read',
   'services.edit',
   'staff.read',
@@ -132,6 +134,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'clockify.sync': { group: 'sessions', label: 'Sync from Clockify', hint: 'The Sync now button.' },
   'clients.read': { group: 'clients', label: 'See clients', hint: 'Client list and profiles.' },
   'clients.edit': { group: 'clients', label: 'Edit clients', hint: 'Care status and services taken.' },
+  'clients.create': { group: 'clients', label: 'Add clients', hint: 'Add client, here and in Clockify, picking the template they start on. Template names only: no prices.' },
   'services.read': { group: 'services', label: 'See services', hint: 'The Services page.' },
   'services.edit': { group: 'services', label: 'Edit services and disciplines', hint: 'Service type and discipline; add, rename and delete disciplines.' },
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
@@ -198,6 +201,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'appointments.edit': ['appointments.read'],
   'appointments.delete': ['appointments.read'],
   'clients.edit': ['clients.read'],
+  'clients.create': ['clients.read', 'clients.edit'],
   'services.edit': ['services.read'],
   'staff.edit': ['staff.read'],
   'staff.hours': ['staff.read'],
@@ -283,7 +287,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS.filter((p) => !OWNER_ONLY.includes(p)),
   admin_no_billing: ALL_PERMISSIONS.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)),
-  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'invoices.read', 'invoices.prepare', 'invoices.send', 'ai_chat.use', ...GUIDES, ...CHAT],
+  accountant: [...SCHEDULER, 'clients.create', 'billing.read', 'billing.edit', 'invoices.read', 'invoices.prepare', 'invoices.send', 'ai_chat.use', ...GUIDES, ...CHAT],
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use', ...GUIDES, ...CHAT]),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', 'knowledge.read', ...CHAT],
