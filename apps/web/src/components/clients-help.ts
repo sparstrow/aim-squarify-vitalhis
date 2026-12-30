@@ -33,6 +33,11 @@ export const CLIENTS_HELP = {
     body: 'Everyone the clinic sees, with their status, services taken and last and next session. Click a row for their details, or double-click it to open their profile. With Cards, tap a card.',
     note: 'Add client makes them here and in Clockify. Clients are renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
+  switcher: {
+    title: 'Switch client',
+    body: 'The name of the client you are looking at. Click it to search for another client and open their profile here, on the same tab.',
+    note: 'The icon beside a name in the list opens that profile in a new browser tab.',
+  },
   addName: {
     title: 'Name',
     body: 'The client’s full name, written the way your other clients are, for example with their initials in brackets. It becomes the project’s name in Clockify.',

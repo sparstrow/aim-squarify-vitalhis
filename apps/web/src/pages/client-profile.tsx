@@ -39,6 +39,7 @@ import { useClinicSettings } from '@/lib/clinic-settings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
+import { ClientSwitcher } from '@/components/client-switcher';
 import { ProfilePager } from '@/components/profile-pager';
 import { BarFact, ProfileBar } from '@/components/profile-bar';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
@@ -312,6 +313,7 @@ function PhoneHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
       <div className="flex min-w-0 items-center gap-3">
         <BackLink />
         <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{c.name}</h1>
+        <ClientSwitcher compact />
         <div className="ml-auto shrink-0">
           <ProfilePager compact />
         </div>

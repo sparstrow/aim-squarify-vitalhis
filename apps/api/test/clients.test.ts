@@ -410,6 +410,19 @@ describe('clients API', () => {
     expect((await order({}, CSRF)).statusCode).toBe(401);
   });
 
+  it('lists every client’s name and status for the profile switcher, and nothing else', async () => {
+    const names = (headers: Record<string, string>) => t.app.inject({ method: 'GET', url: '/api/clients/names', headers });
+    const res = await names(owner);
+    expect(res.statusCode).toBe(200);
+    const all = (await query({ tab: 'all' })).json().clients as { id: string; name: string; careStatus: string; archived: boolean }[];
+    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+    expect(res.json().clients.sort(byId)).toEqual(all.map(({ id, name, careStatus, archived }) => ({ id, name, careStatus, archived })).sort(byId));
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'clients.viewed' AND metadata->>'view' = 'names' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toEqual({ view: 'names', count: all.length });
+    expect((await names(staff)).statusCode).toBe(403);
+    expect((await names(CSRF)).statusCode).toBe(401);
+  });
+
   it('refuses staff, anonymous users and missing CSRF', async () => {
     const alpha = await clientId('Alpha Client (AC)');
     expect((await query({}, staff)).statusCode).toBe(403);
