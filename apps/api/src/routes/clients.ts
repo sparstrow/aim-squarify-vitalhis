@@ -1172,12 +1172,12 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   const savePause = async (req: FastifyRequest) => {
     const { id, serviceId } = linkParams.parse(req.params);
     const pauseId = pauseParams.partial().parse(req.params).pauseId ?? null;
-    const { cleanup, ...dates } = servicePauseSaveSchema.parse(req.body);
+    const { cleanup, stoppedIds, ...dates } = servicePauseSaveSchema.parse(req.body);
     if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
     await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await pauseService(tx, req, config.timeZone, id, serviceId, pauseId, dates, { cleanup });
+      await pauseService(tx, req, config.timeZone, id, serviceId, pauseId, dates, { cleanup, stoppedIds });
     });
     return loadDetail(id, req);
   };

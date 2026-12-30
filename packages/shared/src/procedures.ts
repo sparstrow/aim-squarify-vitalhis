@@ -597,7 +597,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Sessions before the first day on hold stay. The pop-up lists the ones planned from then until they’re back. Choose cancel for the client, delete, or keep.',
               'Late ones are only cancelled if you tick **Cancel the late ones too**.',
             ],
-            app: 'Other services carry on. A reminder comes about a week before the restart day.',
+            app: 'Other services carry on. Nothing can be booked for this one from the first day on hold until you resume it. A reminder comes about a week before the restart day.',
           },
           {
             when: 'Everything',
@@ -617,9 +617,10 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'If the whole client was on hold, set **Status** back to **Active**.',
             ],
             schedule: [
+              'In the same pop-up, tick the missing sessions to bring back. Ones with something to check start unticked.',
               'Check that the recurring sessions still suit them and the therapist.',
             ],
-            app: 'The app never resumes a service by itself. The pause stays in the service’s history. If they stop again, click **Pause** in the service’s **…** menu again.',
+            app: 'The app never resumes a service by itself, and nothing can be booked for it until you do. The pause stays in the service’s history. If they stop again, click **Pause** in the service’s **…** menu again.',
             next: 'regular',
           },
           {

@@ -1,4 +1,4 @@
-import { serviceWarningText } from '@/components/service-hold';
+import { serviceWarningText } from '@/lib/service-warning';
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Repeat, Send, Sparkles, Trash2, Undo2, Users } from 'lucide-react';

@@ -25,7 +25,7 @@ import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { fetchStatusOptions, pickStatus } from './session-status.ts';
 import type { StatusUndo } from './status-billing.ts';
 import { sessionWarnings } from './session-warnings.ts';
-import { serviceOffSql } from './service-hold.ts';
+import { pausedSql, serviceOffSql } from './service-hold.ts';
 import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 
@@ -410,6 +410,8 @@ interface PublishRow {
   client_left: boolean;
   /** Their status is On hold. */
   client_on_hold: boolean;
+  /** The service is paused that day. */
+  service_paused: boolean;
   /** Its standing session's therapist (null: not from a standing session), and whether that's who has it. */
   standing_staff_id: string | null;
   own: boolean;
@@ -430,10 +432,11 @@ export interface PublishOutcome {
  * a session already in Clockify with the same therapist, client and times is matched instead of created
  * again. A retry creates only what's still missing. A recurring session on a closed day is created with the
  * holiday status and tag, not billed. Warnings don't stop publishing, but any other session on a closed day,
- * or one of a pair that's never booked together, after the client's last day or of a client on hold stays a
+ * or one of a pair that's never booked together, after the client's last day or of a client on hold or a paused service, stays a
  * draft. One publish at a time per week (`409 publish_running`). The week becomes published when anything was created or matched.
  * `person`: only that client's, or that therapist's, sessions. The week keeps its status, so the others
  * can still be planned, until nothing is left to publish.
+ * `ids`: only these draft sessions.
  */
 export async function publishWeek(
   db: Db,
@@ -441,7 +444,7 @@ export async function publishWeek(
   api: ClockifyClient,
   weekStart: string,
   ctx: AuditCtx,
-  opts: { allowed: readonly WeekStatus[]; via?: 'job'; person?: DraftPerson },
+  opts: { allowed: readonly WeekStatus[]; via?: 'job'; person?: DraftPerson; ids?: readonly string[] },
 ): Promise<PublishOutcome & { weekId: string }> {
   const userId = ctx.actorUserId ?? null;
   const week = await withTransaction(db, async (tx) => {
@@ -469,16 +472,16 @@ export async function publishWeek(
               d.location, d.room, st.workspace_id, st.clockify_user_id, st.id AS staff_id, st.name AS staff_name, c.id AS client_id,
               c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded,
               ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule,
-              ${clientLeftSql('c', 'd.on_date')} AS client_left, ${clientOnHoldSql('c')} AS client_on_hold, ss.staff_id AS standing_staff_id, (ss.staff_id = d.staff_id) AS own, d.standing_session_id IS NOT NULL AS recurring
+              ${clientLeftSql('c', 'd.on_date')} AS client_left, ${clientOnHoldSql('c')} AS client_on_hold, ${pausedSql('d.client_id', 'd.service_id', 'd.on_date')} AS service_paused, ss.staff_id AS standing_staff_id, (ss.staff_id = d.staff_id) AS own, d.standing_session_id IS NOT NULL AS recurring
          FROM draft_sessions d
          LEFT JOIN standing_sessions ss ON ss.id = d.standing_session_id AND ss.deleted_at IS NULL
          JOIN staff st ON st.id = d.staff_id
          JOIN clients c ON c.id = d.client_id
          JOIN services sv ON sv.id = d.service_id
         WHERE d.week_id = $1 AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL
-          AND ($3::uuid IS NULL OR d.client_id = $3) AND ($4::uuid IS NULL OR d.staff_id = $4)
+          AND ($3::uuid IS NULL OR d.client_id = $3) AND ($4::uuid IS NULL OR d.staff_id = $4) AND ($5::uuid[] IS NULL OR d.id = ANY($5))
         ORDER BY d.on_date, d.start_time, d.id`,
-      [week.id, config.timeZone, opts.person?.kind === 'client' ? opts.person.id : null, opts.person?.kind === 'staff' ? opts.person.id : null],
+      [week.id, config.timeZone, opts.person?.kind === 'client' ? opts.person.id : null, opts.person?.kind === 'staff' ? opts.person.id : null, opts.ids ?? null],
     );
 
     // Clockify's lists, once per workspace / project for this publish.
@@ -557,6 +560,7 @@ export async function publishWeek(
       // The last day may have been entered, or the client put on hold, after the draft was made.
       if (r.client_left) return fail(r.id, 'client_left');
       if (r.client_on_hold) return fail(r.id, 'client_on_hold');
+      if (r.service_paused) return fail(r.id, 'service_paused');
 
       const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
       const span = { date: r.date, startMin, endMin: startMin + r.minutes };

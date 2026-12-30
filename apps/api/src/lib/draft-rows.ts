@@ -59,6 +59,21 @@ export async function loadDraftRows(q: DbClient, timeZone: string, weekId: strin
   return rows;
 }
 
+/** A session that isn't a draft (yet), with what the checks need of one. */
+export type RowToCheck = Pick<DraftSessionRow, 'id' | 'standing_session_id' | 'client_id' | 'service_id' | 'staff_id' | 'date' | 'start' | 'minutes' | 'location' | 'room'>;
+
+/** These sessions as draft rows, by day and time. */
+export async function loadRowsToCheck(q: DbClient, timeZone: string, list: readonly RowToCheck[]): Promise<DraftSessionRow[]> {
+  const from = `(SELECT u.*, NULL::text AS clockify_entry_id, NULL::text AS publish_error
+    FROM unnest($1::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::uuid[], $7::date[], $8::time[], $9::int[], $10::text[], $11::text[])
+      AS u(id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room))`;
+  const col = <K extends keyof RowToCheck>(k: K) => list.map((r) => r[k]);
+  const { rows } = await q.query<DraftSessionRow>(`${rowsSql(from)} ${ORDER}`, [
+    col('id'), timeZone, col('standing_session_id'), col('client_id'), col('service_id'), col('staff_id'), col('date'), col('start'), col('minutes'), col('location'), col('room'),
+  ]);
+  return rows;
+}
+
 /** A recurring session in a week, as the draft session it would be (its `id` is the recurring session's). */
 export interface AgreedRow extends DraftSessionRow {
   standing_session_id: string;
