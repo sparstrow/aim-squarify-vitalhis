@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+import { TIGHT } from './tool-row';
 import { DENSITY_METRICS, type PinnedMap, type PinSide, type TableColumnDef } from './types';
 
 /**
@@ -131,7 +132,7 @@ export function DisplayMenu({
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" className="h-8 gap-1.5" title="Display options">
           <Columns3 className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          <span>Display</span>
+          <span className={TIGHT.label}>Display</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-3">

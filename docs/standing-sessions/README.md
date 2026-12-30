@@ -14,7 +14,7 @@ address, the tables and the audit codes still say `standing`; only the words peo
   alone doesn't count), *Ended* (no more dates) and *All*.
 - **Find:** search (client, service or therapist), Filter, Advanced filter, Group by, Display (columns,
   density, frozen columns), saved Views, sorting, keyboard shortcuts (`?`) and Export to Excel
-- **List or Calendar:** the same sessions as a usual week, a column per weekday and no dates, with a row per
+- **List, By therapist or By client:** the same sessions as a usual week, a column per weekday and no dates, with a row per
   therapist or client. It follows the tab, search and filters, up to 500 at once. The choice is kept in the browser.
 - **In the calendars too:** *Booked sessions / Recurring sessions* on Calendar, Staff view, Client view and
   My calendar (`apps/web/src/components/schedule/person-recurring.tsx`).
@@ -37,7 +37,7 @@ address, the tables and the audit codes still say `standing`; only the words peo
   ticked row's service. **Show all therapists** at the bottom of the list shows everyone (for a
   cover), and a therapist already on the session stays listed, marked "doesn't offer this service".
   Search works on whichever list is shown. Staff with no services offered appear only under Show all.
-- Table only; there is no calendar view here. One person's calendar is on their profile (below).
+- One person's calendar is on their profile (below).
 
 ### On a profile
 

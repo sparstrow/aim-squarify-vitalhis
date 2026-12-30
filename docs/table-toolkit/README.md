@@ -9,6 +9,10 @@ Toolbar controls (left to right):
 3. Right side: result count, **Keyboard shortcuts** button (`⌘?`; not on Clients and Staff), **Group by** (`G`), **Collapse all / Expand all** (when grouped), **Display** (Compact / Standard / Comfortable row density, column visibility, pointer drag + Up/Down keyboard reordering, left/right column freezing, Reset columns), and **Views** (per-user server-side saved views with Default toggle and delete confirmation; `V`).
 4. **Filter chips** underneath the toolbar: simple all-AND `is`, `contains` and `between` filters (one per field) render one removable chip per field; any group, Any match, or negation operator renders one **Advanced filter (N conditions)** chip that reopens the sheet, plus **Clear all**.
 
+## One row
+
+On Appointments and Weekly recurring sessions every tool is on one row (`ToolRow`, `apps/web/src/components/data-table/tool-row.tsx`), and the page's name and ⓘ are in the top bar (`useTopBarHelp`). It measures itself and, only when it is too narrow, shortens words in a fixed order (`TIGHT`): the number of results, when it last synced, then the labels of the less used tools. A tool never disappears, and a button without its label keeps it in its tooltip and for screen readers. If even that isn't enough (a small tablet), the row wraps. On a phone it wraps as before.
+
 ## Every column sorts and filters
 - Each column header is a `SortHeader` (`components/data-table/sort-header.tsx`): the name sorts, and the ⓘ sits beside the button.
 - The **Filter** menu lists every field. Text fields ask what they **contain**, date and number fields ask **from** / **to** (`range.ts`), and set values are ticked from a list with counts.

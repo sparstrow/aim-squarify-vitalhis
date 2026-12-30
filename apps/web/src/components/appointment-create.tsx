@@ -58,6 +58,7 @@ import { useCan } from '@/lib/session';
 import { SessionTypeField } from '@/components/session-type';
 import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
 import { narrowServices } from '@/lib/service-therapists';
+import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 /**
@@ -1496,7 +1497,9 @@ export function useNewSession(base: CreateDefaults = {}): { canCreate: boolean; 
     button: canCreate ? (
       <Button size="sm" className="h-8" onClick={() => openAt({})}>
         <CalendarPlus aria-hidden="true" />
-        New session
+        <span>
+          New<span className={TIGHT.last}> session</span>
+        </span>
       </Button>
     ) : null,
     sheet: canCreate ? <AppointmentCreateSheet open={state.open} defaults={state.defaults} onClose={() => setState((s) => ({ ...s, open: false }))} /> : null,

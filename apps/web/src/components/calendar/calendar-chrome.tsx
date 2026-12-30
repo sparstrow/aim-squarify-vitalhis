@@ -251,6 +251,30 @@ export function ToolbarSwitch({ label, help, checked, onChange }: { label: strin
 /** How the lists in the Key are laid out: one under the other. */
 export const KEY_LIST = 'flex-col items-start gap-y-2';
 
+/** "Key": what the colours and marks on the sessions mean. */
+export function KeyButton({ colours, marks, className, variant = 'ghost' }: { colours: ReactNode; marks: ReactNode; className?: string; variant?: 'ghost' | 'outline' }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant={variant} size="sm" className={cn('gap-1.5 px-2 text-xs font-normal text-muted-foreground', className)}>
+          <Info className="size-3.5" aria-hidden="true" />
+          Key
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="max-h-[70dvh] w-64 space-y-3 overflow-y-auto" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold">Colours</h2>
+          {colours}
+        </section>
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold">Marks</h2>
+          {marks}
+        </section>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /**
  * The totals on the left, the colours and the Key on the right: beside the calendar's links, or under
  * the toolbar on a profile. `marks`
@@ -265,25 +289,16 @@ export function CalendarStatus({ summary, disciplines, only, draft, marks, hours
       <div className="flex shrink-0 items-center gap-3">
         <DisciplineLegend part="colours" disciplines={disciplines} only={only} className="max-md:hidden @max-[48rem]:hidden" />
         {hours && <FullDayButton />}
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-6 gap-1.5 px-2 text-xs font-normal text-muted-foreground max-md:h-8 max-md:border">
-              <Info className="size-3.5" aria-hidden="true" />
-              Key
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="max-h-[70dvh] w-64 space-y-3 overflow-y-auto" onOpenAutoFocus={(e) => e.preventDefault()}>
-            <section className="space-y-2">
-              <h2 className="text-xs font-semibold">Colours</h2>
-              <DisciplineLegend part="colours" disciplines={disciplines} only={only} className={KEY_LIST} />
-            </section>
-            <section className="space-y-2">
-              <h2 className="text-xs font-semibold">Marks</h2>
+        <KeyButton
+          className="h-6 max-md:h-8 max-md:border"
+          colours={<DisciplineLegend part="colours" disciplines={disciplines} only={only} className={KEY_LIST} />}
+          marks={
+            <>
               <DisciplineLegend part="marks" disciplines={disciplines} only={only} draft={draft} className={KEY_LIST} />
               {marks}
-            </section>
-          </PopoverContent>
-        </Popover>
+            </>
+          }
+        />
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { PAGE_SIZES } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -14,6 +15,8 @@ export function TablePagination(props: {
   /** Singular and plural of what's listed. */
   noun: [singular: string, plural: string];
   summaryText?: string;
+  /** More about everything listed (not just this page), after the range. */
+  totals?: ReactNode;
   onPage: (page: number) => void;
   onPageSize: (size: PageSize) => void;
 }) {
@@ -22,14 +25,15 @@ export function TablePagination(props: {
   const last = Math.min(props.page * props.pageSize, props.total);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-card px-4 py-2 text-xs">
-      <p className="mr-auto text-muted-foreground tabular-nums" aria-live="polite">
+      <p className="text-muted-foreground tabular-nums" aria-live="polite">
         <span className="font-medium text-foreground">
           {first.toLocaleString()}–{last.toLocaleString()}
         </span>{' '}
         of {props.total.toLocaleString()} {props.noun[props.total === 1 ? 0 : 1]}
         {props.summaryText && <span className="ml-2 hidden sm:inline">· {props.summaryText}</span>}
       </p>
-      <div className="flex items-center gap-2">
+      {props.totals}
+      <div className="ml-auto flex items-center gap-2">
         <Label htmlFor="table-page-size" className="text-xs font-normal text-muted-foreground">
           Rows per page:
         </Label>

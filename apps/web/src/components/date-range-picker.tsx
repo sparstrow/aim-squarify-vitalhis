@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { addDays, firstDayOfWeek, PRESETS, type Preset } from '@/lib/date-ranges';
+import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 const MAX_DAYS = 366;
@@ -61,11 +62,11 @@ export function DateRangePicker(props: {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button id={props.id} variant="outline" size="sm" className={cn('h-8 justify-start font-normal max-md:overflow-hidden', props.className)}>
+        <Button id={props.id} title={current?.from && current.to ? formatDayRange(current.from, current.to) : undefined} variant="outline" size="sm" className={cn('h-8 justify-start font-normal max-md:overflow-hidden', props.className)}>
           <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden="true" />
           {props.preset !== 'custom' && <span className="font-medium max-md:shrink-0">{PRESETS[props.preset]}</span>}
           {current?.from && current.to && (
-            <span className={cn('max-md:truncate', props.preset !== 'custom' && 'text-muted-foreground')}>{formatDayRange(current.from, current.to)}</span>
+            <span className={cn('max-md:truncate', props.preset !== 'custom' && ['text-muted-foreground', TIGHT.detail])}>{formatDayRange(current.from, current.to)}</span>
           )}
           <ChevronDown className="ml-auto text-muted-foreground" aria-hidden="true" />
         </Button>

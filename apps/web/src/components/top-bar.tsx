@@ -25,6 +25,7 @@ import { SETTINGS_AREAS } from '@/components/settings/nav';
 import { toggleAmountsHidden, useAmountsHidden } from '@/lib/amounts';
 import { useCan, useSession } from '@/lib/session';
 import { openCommandPalette, openShortcutsDialog } from '@/lib/shortcuts';
+import { useCurrentTopBarHelp } from '@/lib/top-bar-help';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -198,6 +199,7 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { resolved, setTheme } = useTheme();
   const crumbs = breadcrumbsFor(pathname, nav);
+  const pageHelp = useCurrentTopBarHelp();
   const staffId = /^\/staff\/([^/]+)\/?$/.exec(pathname)?.[1];
   const onClient = /^\/clients\/profile\/?$/.test(pathname);
   const onProfile = !!staffId || onClient;
@@ -223,9 +225,12 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
                     <HelpTarget help={CLIENTS_HELP.switcher} className="max-xl:hidden">{null}</HelpTarget>
                   </>
                 ) : last || !c.to ? (
-                  <span aria-current={last ? 'page' : undefined} className="truncate font-medium text-foreground">
-                    {c.label}
-                  </span>
+                  <>
+                    <span aria-current={last ? 'page' : undefined} className="truncate font-medium text-foreground">
+                      {c.label}
+                    </span>
+                    {last && pageHelp && <HelpTarget help={pageHelp}>{null}</HelpTarget>}
+                  </>
                 ) : (
                   <Link
                     to={c.to}

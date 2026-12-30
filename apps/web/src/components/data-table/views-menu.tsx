@@ -20,6 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Separator } from '@/components/ui/separator';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { TIGHT } from './tool-row';
 
 export function tableViewsQueryKey(table: TableKey) {
   return ['table-views', table] as const;
@@ -187,7 +188,7 @@ export function ViewsMenu({
         <PopoverTrigger asChild>
           <Button variant={activeViewId ? 'secondary' : 'outline'} size="sm" className="h-8 gap-1.5" title="Saved views (V)">
             <Bookmark className={cn('size-3.5', activeViewId ? 'text-primary' : 'text-muted-foreground')} aria-hidden="true" />
-            <span>Views</span>
+            <span className={TIGHT.label}>Views</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent align={align} className="w-80 p-3">

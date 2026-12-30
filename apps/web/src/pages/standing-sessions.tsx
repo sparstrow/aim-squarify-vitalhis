@@ -86,7 +86,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import type { HelpEntry } from '@/components/help/types';
-import { MyRecurring, RecurringBySelect, RecurringLayoutSwitch, RecurringMatrix, useRecurringLayout, type RecurringBy } from '@/components/schedule/person-recurring';
+import { MyRecurring, RecurringKey, RecurringMatrix, RecurringViewSwitch, useRecurringBy, useRecurringLayout } from '@/components/schedule/person-recurring';
 import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import {
   dayName,
@@ -104,7 +104,7 @@ import { api, apiBlob } from '@/lib/api';
 import { clockLabel, formatHours } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
-import { openShortcutsDialog } from '@/lib/shortcuts';
+import { TIGHT, ToolRow } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 /** Column headers that explain themselves with an ⓘ (only the ones that don’t sort on click). */
@@ -282,7 +282,7 @@ function PlannerPage() {
   const [listPageSize, setPageSize] = useState<PageSize>(loadPageSize);
 
   const [layout, setLayout] = useRecurringLayout('list');
-  const [by, setBy] = useState<RecurringBy>('staff');
+  const [by, setBy] = useRecurringBy();
   const calendar = layout === 'calendar';
   const [openId, setOpenId] = useState<string | null>(null);
   const [form, setForm] = useState<{ row: StandingListRow | null } | null>(null);
@@ -317,7 +317,7 @@ function PlannerPage() {
     }
   }, [listPageSize]);
 
-  const prefs = useTablePrefs<StandingGroupBy>({ tableKey: 'standing_sessions', allColumns: COLUMNS, validGroupBys: STANDING_GROUP_BY });
+  const prefs = useTablePrefs<StandingGroupBy>({ tableKey: 'standing_sessions', allColumns: COLUMNS, validGroupBys: STANDING_GROUP_BY, defaultDensity: 'compact' });
 
   // Saved views (server-side). Apply the user's default view once when the page opens.
   const viewsQuery = useTableViews('standing_sessions', allowed);
@@ -669,19 +669,22 @@ function PlannerPage() {
   };
 
   const addButton = (
-    <Button size="sm" onClick={() => setForm({ row: null })}>
-      <Plus aria-hidden="true" /> New recurring session
+    <Button size="sm" className="h-8" title="New recurring session" onClick={() => setForm({ row: null })}>
+      <Plus aria-hidden="true" />
+      <span>
+        New<span className={TIGHT.last}> recurring session</span>
+      </span>
     </Button>
   );
 
   return (
     <>
-      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.page} actions={addButton} />
-
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <ToolRow>
+          <PageHeader inToolbar="row" title="Weekly recurring sessions" help={STANDING_HELP.page} actions={addButton} />
           <span className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
+              className="md:shrink-0"
               items={tabItems}
               value={tab}
               onChange={(next) => {
@@ -694,11 +697,17 @@ function PlannerPage() {
             </HelpTarget>
           </span>
 
-          <RecurringLayoutSwitch value={layout} onChange={(next) => { setLayout(next); setSelected(new Set()); }} />
-          {calendar && <RecurringBySelect by={by} onChange={setBy} />}
+          <RecurringViewSwitch
+            value={calendar ? by : 'list'}
+            onChange={(next) => {
+              setLayout(next === 'list' ? 'list' : 'calendar');
+              if (next !== 'list') setBy(next);
+              setSelected(new Set());
+            }}
+          />
 
           <div className="flex w-full items-center gap-1 md:contents">
-          <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
+          <div className="relative min-w-0 flex-1 md:max-w-52 md:min-w-32">
             <Label htmlFor="standing-search" className="sr-only">
               Search recurring sessions
             </Label>
@@ -753,24 +762,12 @@ function PlannerPage() {
             triggerBadgeCount={advancedBadgeCount}
           />
 
-          <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+          <div className="contents">
+            <span className="ml-auto max-md:hidden" />
             <PhoneSort columns={frozen.ordered} sort={sort} onSort={(next) => { setSort(next); setActiveViewId(null); }} />
-            <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+            <span className={cn('text-xs text-muted-foreground tabular-nums whitespace-nowrap', TIGHT.results)} aria-live="polite">
               {summary ? `${summary.count.toLocaleString()} ${summary.count === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
             </span>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
-              onClick={openShortcutsDialog}
-              title="Keyboard shortcuts (?)"
-              aria-label="Keyboard shortcuts"
-            >
-              <CommandIcon className="size-3.5" aria-hidden="true" />
-              <span className="font-mono font-semibold">?</span>
-            </Button>
 
             {!calendar && (
             <GroupByMenu
@@ -831,6 +828,8 @@ function PlannerPage() {
             />
             )}
 
+            {calendar && query.data && <RecurringKey rows={rows} disciplines={query.data.disciplines} />}
+
             <ViewsMenu
               table="standing_sessions"
               views={savedViews}
@@ -855,9 +854,10 @@ function PlannerPage() {
                   className="h-8 gap-1.5 text-xs"
                   disabled={query.isPending || query.isPlaceholderData || query.isError || total === 0 || searchInput.trim() !== search}
                   onClick={() => setExportOpen(true)}
+                  title="Export"
                 >
                   <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                  <span>Export</span>
+                  <span className={TIGHT.label}>Export</span>
                 </Button>
                 <HelpTarget help={STANDING_HELP.export} label="Export">
                   {null}
@@ -866,7 +866,7 @@ function PlannerPage() {
             )}
           </div>
           </PhoneMore>
-        </div>
+        </ToolRow>
 
         <FilterChips
           fields={filterFields}
