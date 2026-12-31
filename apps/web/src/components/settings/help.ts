@@ -330,8 +330,21 @@ export const SETTINGS_HELP = {
     body: 'Each session’s time is rounded to the nearest step on the invoice. At 15 minutes, 1 h 5 min is billed as 1 h. The session keeps its real time.',
   },
   invoiceSkip: {
-    title: 'Never on an invoice',
-    body: 'Sessions with one of these tags, or one of these services, are listed under “Not on an invoice” instead of being billed, even when they’re marked billable. Put each name on its own line, exactly as in Clockify.',
+    title: 'What is billed',
+    body: 'The Session Status decides whether a session goes on an invoice. Tags only count for older sessions that have no status.',
+  },
+  invoiceStatuses: {
+    title: 'By Session Status',
+    body: 'A session is billed, charged as a cancellation fee, or left off by its status. To be confirmed ones wait under “Review first” on the Invoices page. So does a session whose status doesn’t match its tag or service, and one with a status that isn’t listed here.',
+    note: 'The free emergency cancellation is a status too, so it’s never billed. The lists are on Settings → Cancellations and Clockify names.',
+  },
+  invoiceSkipTags: {
+    title: 'Tags on sessions without a status',
+    body: 'An older session without a Session Status is left off when it has one of these tags. When it does have a status, a tag from this list that disagrees puts the session under “Review first”. One name on each line, exactly as in Clockify.',
+  },
+  invoiceSkipServices: {
+    title: 'Services never billed',
+    body: 'Sessions of these services are listed under “Not on an invoice”, even when they’re marked billable. One name on each line, exactly as in Clockify.',
   },
   invoiceGroups: {
     title: 'Invoice groups',

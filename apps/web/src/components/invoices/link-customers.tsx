@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { HelpTarget } from '@/components/help/help-target';
 import { OptionalCombobox } from '@/components/programs/pickers';
 import { ErrorState } from '@/components/states';
+import { refreshInvoices } from '@/components/invoices/refresh';
 import { api } from '@/lib/api';
 import { INVOICES_HELP as HELP } from './help';
 
@@ -22,7 +23,7 @@ export function LinkCustomersDialog({ week, onClose }: { week: string; onClose: 
   const save = useMutation({
     mutationFn: () => api('/invoices/customers', { method: 'PUT', body: { links: changes } }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['invoices'] });
+      await refreshInvoices(qc);
       toast.success(changes.length === 1 ? '1 client saved' : `${changes.length} clients saved`);
       onClose();
     },

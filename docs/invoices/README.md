@@ -15,18 +15,31 @@ Step 3 of the [standalone plan](../standalone-plan.md): the weekly billing run o
 - One line per service, day and price: *ABA Services (Clinic) - March 23 2026*, hours × the session's hourly price (Clockify's, or ours until the sync has read the session).
 - Title, due days, line names and the text on the invoice come from Settings → Invoices. The titles are the same as the local app's.
 
+**The Session Status decides** (`billedAs`). Tags only count for a session without a status, from before the field.
+
+| Status (lists in Settings → Cancellations and Clockify names) | Invoice |
+|---|---|
+| Completed | Billed |
+| Late cancellation, no-show | Late fee invoice |
+| The free late cancellation, not-billed statuses, therapist time off, other cancelled ones | None, even when marked billable |
+| Unconfirmed | Held under **Review first** |
+| A status in none of the lists | Held under **Review first** |
+| Completed or late, but a tag that says something else (*Holiday*, *Waive off*, *Paid*…); Completed on a cancellation fee service | Held under **Review first** |
+
+**Review first** opens the session beside the page, where the status is changed with the usual free cancellation tick box and pop-up. The list is worked out again after the save. A held session never stops the client's other sessions.
+
 **Late cancellations and no-shows**
 - They go on an invoice of their own (`kind = 'late_fees'`), with the line *Late cancellation or no-show fee - …*, one price and no therapy hours. The family pays the same total as before. Nothing is ticked by default.
 - They are never written as a therapy session, whatever the settings say: an invoice must not say therapy took place when it didn't.
-- A session counts as late by its status, its tag, or a cancellation fee service. On its normal service it costs the late percentage from Settings → Cancellations; on a fee service, that service's own price.
+- A session counts as late by its status. Without a status, by its tag or a cancellation fee service. On its normal service it costs the late percentage from Settings → Cancellations; on a fee service, that service's own price.
 - A session cancelled any other way is on no invoice, even when it's marked billable.
 
 | To check | Can be accepted? |
 |---|---|
 | No price; Service not set up; Not linked to Square | No: fix it first |
-| Possible duplicate (same client and service, overlapping times); Not confirmed yet; Already has an invoice (made here, this week and group) | Yes, by ticking it |
+| Possible duplicate (same client and service, overlapping times); Free one not used (a late fee while the client has a free late cancellation left that month, counted as when a status is saved); Already has an invoice (made here, this week and group) | Yes, by ticking it |
 
-**Not on an invoice** lists billable sessions that were left out and why: no client, a tag, status or service that isn't billed, not ended yet, too short after rounding. *Never invoice this client* leaves a client out of every week.
+**Not on an invoice** lists billable sessions that were left out and why: no client, a status or service that isn't billed, a tag when there is no status, not ended yet, too short after rounding. *Never invoice this client* leaves a client out of every week. It also names late ones marked non-billable, because no fee is charged for them.
 
 **Billing twice is prevented by**
 - a session being on one live invoice at most (unique index);

@@ -38,7 +38,10 @@ export const invoicingSchema = z
     /** Days after the draft is made that it's due. */
     dueDays: z.number().int().min(0).max(90),
     roundMinutes: z.union(ROUND_MINUTES.map((m) => z.literal(m)) as [z.ZodLiteral<3>, z.ZodLiteral<6>, z.ZodLiteral<15>, z.ZodLiteral<30>]),
-    /** Sessions with one of these tags (exact name) are left off, even when they're marked billable. */
+    /**
+     * Sessions without a Session Status that have one of these tags (exact name) are left off. With a
+     * status, the status decides: a tag that disagrees holds the session back for a look.
+     */
     skipTags: names,
     /** Services left off (exact names). */
     skipServices: names,
@@ -129,33 +132,39 @@ export const INVOICE_PROBLEMS = [
   'no_customer',
   /** Two sessions of the same service overlap: the family may pay twice. */
   'duplicate',
-  /** A session still says To Be Confirmed. */
-  'unconfirmed',
+  /** A late cancellation, while the client still has a free one that month. */
+  'free_left',
   /** The client already has an invoice for this week and group, made here. */
   'second_invoice',
 ] as const;
 export type InvoiceProblem = (typeof INVOICE_PROBLEMS)[number];
 /** These can be accepted; the others have to be fixed. */
-export const ACCEPTABLE_PROBLEMS = ['duplicate', 'unconfirmed', 'second_invoice'] as const satisfies readonly InvoiceProblem[];
+export const ACCEPTABLE_PROBLEMS = ['duplicate', 'free_left', 'second_invoice'] as const satisfies readonly InvoiceProblem[];
 export const isAcceptable = (p: InvoiceProblem) => (ACCEPTABLE_PROBLEMS as readonly string[]).includes(p);
 export const INVOICE_PROBLEM_LABELS: Record<InvoiceProblem, string> = {
   no_price: 'No price',
   no_group: 'Service not set up',
   no_customer: 'Not linked to Square',
   duplicate: 'Possible duplicate',
-  unconfirmed: 'Not confirmed yet',
+  free_left: 'Free one not used',
   second_invoice: 'Already has an invoice',
 };
 
 /** Why a session isn't on an invoice. */
-export const LEFT_OFF_REASONS = ['no_client', 'tag', 'status', 'service', 'client', 'upcoming', 'too_short'] as const;
+export const LEFT_OFF_REASONS = ['unconfirmed', 'mismatch', 'unknown_status', 'no_client', 'late_not_billable', 'status', 'tag', 'service', 'upcoming', 'too_short'] as const;
 export type LeftOffReason = (typeof LEFT_OFF_REASONS)[number];
+/** Someone has to decide before these can be billed. The others are left off for good reason. */
+export const REVIEW_REASONS = ['unconfirmed', 'mismatch', 'unknown_status'] as const satisfies readonly LeftOffReason[];
+export const isReviewReason = (r: LeftOffReason) => (REVIEW_REASONS as readonly string[]).includes(r);
 export const LEFT_OFF_LABELS: Record<LeftOffReason, string> = {
+  unconfirmed: 'To be confirmed',
+  mismatch: 'The status doesn’t match the tag or service',
+  unknown_status: 'The status isn’t set up',
   no_client: 'It has no client',
-  tag: 'Its tag says not to bill it',
+  late_not_billable: 'Late or no-show, but marked non-billable: no fee',
+  tag: 'It has no status, and its tag says not to bill it',
   status: 'Its status says not to bill it',
   service: 'This service isn’t invoiced',
-  client: 'This client isn’t invoiced',
   upcoming: 'It hasn’t ended yet',
   too_short: 'Too short to bill after rounding',
 };
@@ -246,7 +255,19 @@ export const invoiceWeekSchema = z.object({
   proposed: z.array(proposedInvoiceSchema),
   invoices: z.array(invoiceSchema),
   leftOff: z.array(
-    z.object({ id: z.string(), clientId: z.string().nullable(), clientName: z.string().nullable(), startAt: z.string(), serviceName: z.string().nullable(), durationSeconds: z.number().int(), reason: z.enum(LEFT_OFF_REASONS) }),
+    z.object({
+      id: z.string(),
+      clientId: z.string().nullable(),
+      clientName: z.string().nullable(),
+      startAt: z.string(),
+      serviceName: z.string().nullable(),
+      staffName: z.string().nullable(),
+      durationSeconds: z.number().int(),
+      status: z.string().nullable(),
+      reason: z.enum(LEFT_OFF_REASONS),
+      /** The tag that disagrees with the status, or that says not to bill it. */
+      tag: z.string().nullable(),
+    }),
   ),
   /** Clients of this week set to never be invoiced. */
   notInvoiced: z.array(z.object({ clientId: z.string(), clientName: z.string() })),
