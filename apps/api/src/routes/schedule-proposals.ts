@@ -6,9 +6,11 @@ import {
   proposalAcceptSchema,
   proposalReplySchema,
   proposalSessionInputSchema,
+  proposalSpotSchema,
   sessionSetting,
   type ClientProposalResponse,
   type ProposalAccepted,
+  type ProposalSpotCheck,
   type ProposalStatus,
   type ProposalList,
   type ProposalListStatus,
@@ -25,7 +27,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
-import { findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
+import { checkSpot, findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
 import { isoWeekday, toMin } from '../lib/slot-finder.ts';
 
 /**
@@ -42,6 +44,7 @@ type ProposalAction =
   | 'proposal.created'
   | 'proposal.recommended'
   | 'proposal.session_changed'
+  | 'proposal.spot_checked'
   | 'proposal.proposed'
   | 'proposal.reply_recorded'
   | 'proposal.version_created'
@@ -187,6 +190,18 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'updated', sessionId });
       return { proposal: await loadProposalView(tx, config, client, p) };
     });
+  });
+
+  /** While a session is dragged: what would be in its way there. Other clients aren't named. */
+  app.post('/api/proposals/:id/sessions/:sessionId/check', { preHandler: plan }, async (req): Promise<ProposalSpotCheck> => {
+    const { id, sessionId } = sessionParams.parse(req.params);
+    const spot = proposalSpotSchema.parse(req.body);
+    const { proposal: p, client } = await findProposal(db, config, id);
+    drafting(p);
+    const session = await checkSpot(db, config, client, p, sessionId, spot);
+    if (!session) throw new HttpError(404, 'not_found', 'This session is no longer in the proposal. Reload the page.');
+    await audit(req, db, 'proposal.spot_checked', p.id, { sessionId });
+    return { session: { ...session, inTheWay: session.inTheWay.map((x) => ({ ...x, clientId: null, clientName: null })) } };
   });
 
   app.delete('/api/proposals/:id/sessions/:sessionId', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {

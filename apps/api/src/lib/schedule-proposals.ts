@@ -16,6 +16,7 @@ import {
   type ProposalGoal,
   type RepeatWeeks,
   type ProposalSession,
+  type ProposalSpot,
   type ProposalStatus,
   type ScheduleProposal,
   type SlotProblem,
@@ -164,8 +165,14 @@ async function withPlaces(q: DbClient, client: AgreedClient, rows: readonly Sess
   });
 }
 
-/** `from`: the day it starts (accepting it); otherwise the planning week. */
-export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from = p.week_of): Promise<ScheduleProposal> {
+/** One session of a proposal checked at another day and time, next to the others as they are. Null: it isn't in there any more. */
+export async function checkSpot(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, sessionId: string, spot: ProposalSpot): Promise<ProposalSession | null> {
+  const { sessions } = await loadSessions(q, config, client, p, p.week_of, { id: sessionId, spot });
+  return sessions[0] ?? null;
+}
+
+/** The sessions with everything in their way. `moved`: only that one, as if it were at that spot. */
+async function loadSessions(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from: string, moved?: { id: string; spot: ProposalSpot }) {
   const { nameRules: rules, proposalCheckWeeks: weeks } = await loadClinicSettings(q);
   const { rows: saved } = await q.query<SessionRow>(
     `SELECT ps.id, ps.weekday, ps.every_weeks, to_char(ps.start_time, 'HH24:MI') AS start,
@@ -178,7 +185,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       ORDER BY ps.weekday, ps.start_time, lower(s.name)`,
     [p.version_id],
   );
-  const rows = await withPlaces(q, client, saved, rules);
+  const rows = await withPlaces(q, client, saved.map((r) => (r.id === moved?.id ? { ...r, ...moved.spot, cant_do: false } : r)), rules);
   const windows = await loadClientAvailability(q, [client.id]);
   const away = await loadClientTimeOff(q, [client.id], p.week_of, addDaysIso(from, 7 * weeks + 6));
   const today = clinicToday(config.timeZone);
@@ -187,6 +194,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
 
   const sessions: ProposalSession[] = [];
   for (const [i, r] of rows.entries()) {
+    if (moved && r.id !== moved.id) continue;
     const date = firstOn(from, r.weekday);
     const dates = checkDates(date, weeks, r.every_weeks);
     // One query batch at a time (the pool is shared).
@@ -233,6 +241,12 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     });
   }
 
+  return { rows, sessions, windows };
+}
+
+/** `from`: the day it starts (accepting it); otherwise the planning week. */
+export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from = p.week_of): Promise<ScheduleProposal> {
+  const { rows, sessions, windows } = await loadSessions(q, config, client, p, from);
   const goals = await loadWeekGoals(q, client.id, p.week_of);
   const summaries: ProposalGoal[] = [];
   for (const g of goals) summaries.push(goalSummary(g, await goalServices(q, client.id, g, p.week_of), rows, p.notes));

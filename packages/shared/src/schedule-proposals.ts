@@ -178,6 +178,19 @@ export const proposalCreateSchema = z.object({
   weekOf: isoDate.nullable().default(null),
 });
 
+/** POST /api/proposals/:id/sessions/:sessionId/check: the session as it would be at another day and time. Saves nothing. */
+export const proposalSpotSchema = z
+  .object({
+    weekday: z.number().int().min(1).max(7),
+    start: quarterTime,
+    end: z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use a time on the quarter hour.'),
+  })
+  .refine((v) => v.start < v.end, { message: 'The end must be after the start.', path: ['end'] });
+export type ProposalSpot = z.infer<typeof proposalSpotSchema>;
+export interface ProposalSpotCheck {
+  session: ProposalSession;
+}
+
 export const proposalSessionInputSchema = z
   .object({
     weekday: z.number().int().min(1).max(7),

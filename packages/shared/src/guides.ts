@@ -1848,6 +1848,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-session.png', caption: 'Changing a session. The location comes from the client’s service.' },
       },
       {
+        text: 'To change only the day or time, hold the session and drag it to another place in the week, in steps of 15 minutes. A note beside it says what’s in the way there, or Nothing in the way. Let go to move it. If there’s a warning, it asks first: Move it anyway, or Put it back. Undo in the message that follows puts it back too, and Escape stops a drag. On a phone, open the session instead.',
+        shot: { src: 'proposal-drag.png', caption: 'Dragging a session: what’s in the way at that time shows beside it.' },
+      },
+      {
         text: 'To see everyone, click the button beside the therapist (See who is available). Once somebody is picked who has a session then, a line under the list says so.',
         shot: { src: 'proposal-picker-button.png', caption: 'The button beside the therapist, and the line when they already have a client every week then.' },
       },

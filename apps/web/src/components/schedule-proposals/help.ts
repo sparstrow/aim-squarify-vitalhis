@@ -76,6 +76,7 @@ export const PROPOSAL_HELP = {
   week: {
     title: 'The week',
     body: 'Days across, hours down. Shaded blocks are the times the client can come; cards are the proposed sessions. A red card has something in the way: click it to see what and change it. A card that says Except and a day is fine every other week: see Days to sort out below.',
+    note: 'While it’s being drafted, hold a card and drag it to another day or time. What’s in the way there shows as you drag, and it asks before moving it somewhere with a warning.',
   },
   sortDays: {
     title: 'Days to sort out',

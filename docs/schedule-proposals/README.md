@@ -40,8 +40,9 @@ A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **S
 - **The week**: days across, hours down. The client's times are shaded and each session is a card. A card with anything in the way is red with a warning sign; "N other fits" counts other free therapists.
 - **Days to sort out**: under the week (and in the session, and when accepting), each therapist who is free every week except single days, picked by Recommend or by hand: the day, what they have then, who could take it and **Give it to them** (the therapist picker's, saved at once for that day only). It's worked out again each time the proposal is read, so a day goes from the list once its session is moved or given away. Its card has an orange outline and says *Except* and the day; it isn't counted as needing a look. A therapist whose other weekly session only starts after the weeks checked gets a red line.
 - **Adjust**: click a card to change its day, times, how often it repeats, service or therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out), or to remove it. **Add session** adds one. Every change is re-checked.
+- **Drag** (while drafting; not on a phone, where the week is a list): hold a card and drag it to another day or time, in 15-minute steps, inside the days and hours the grid shows. The spot it's over is checked by the server (`/check`, the same checks as saving) and what's in the way shows beside the pointer. Dropped with nothing in the way it's saved at once, with **Undo**; otherwise a pop-up lists it and asks **Move it anyway** or **Put it back**. Length, therapist and how often it comes stay the same. On a touch screen it's held first, so a swipe still scrolls. Escape stops a drag.
 
-Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
+Deviations from the plan, kept small on purpose: **Alternatives** (other full schedules to compare) are not built.
 
 ### 11c: propose, reply, propose again
 - **Mark as proposed** (needs at least one session and a therapist on each) freezes the version and sets `hold_until` to today + the clinic's **Proposal hold days** (Settings, default 14, 1–60).
@@ -97,6 +98,7 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | POST | `/api/proposals/:id/recommend` | Replaces the drafting version's sessions |
 | POST | `/api/proposals/:id/sessions` | `{weekday, start, end, serviceId, staffId?, everyWeeks?}` → 201; 400 `service_not_taken` |
 | PUT | `/api/proposals/:id/sessions/:sessionId` | Same body |
+| POST | `/api/proposals/:id/sessions/:sessionId/check` | `{weekday, start, end}` → `{session}` as it would be there; saves nothing, names no other client. 409 `not_drafting` |
 | DELETE | `/api/proposals/:id/sessions/:sessionId` | Soft delete |
 
 | POST | `/api/proposals/:id/propose` | 409 `not_drafting`, `no_sessions`, `missing_therapist` |
@@ -125,6 +127,7 @@ The checks add:
   - `proposal.created` `{version}`;
   - `proposal.recommended` `{version, sessions, goals, goalsMet, toSort}`;
   - `proposal.session_changed` `{change: added|updated|removed, sessionId}`;
+  - `proposal.spot_checked` `{sessionId}`: another day and time was checked while dragging;
   - `proposal.proposed` `{version, sessions, holdDays}`;
   - `proposal.reply_recorded` `{version, reply, sessionsMarked, note: boolean}` (never the note itself);
   - `proposal.version_created` `{version}`;

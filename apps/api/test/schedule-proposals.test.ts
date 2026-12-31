@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ClientProposalResponse, ProposalAccepted, ProposalList, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
+import type { ClientProposalResponse, ProposalAccepted, ProposalList, ProposalSpotCheck, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -130,6 +130,27 @@ describe('schedule proposals: recommend and adjust', () => {
     res = await req('PUT', `/api/proposals/${proposal.id}/sessions/${fri.id}`, h.scheduler!, { weekday: 2, start: '15:00', end: '17:00', serviceId: other, staffId: null });
     expect(res.statusCode).toBe(400);
     expect((await req('PUT', `/api/proposals/${proposal.id}/sessions/${fri.id}`, h.scheduler!, { weekday: 2, start: '17:00', end: '15:00', serviceId: svc['OT - Clinic'] })).statusCode).toBe(400);
+  });
+
+  it('checks another day and time for a session without saving it', async () => {
+    const s = proposal.sessions.find((x) => x.weekday === 1)!;
+    const check = (body: object, who = h.scheduler!) => req('POST', `/api/proposals/${proposal.id}/sessions/${s.id}/check`, who, body);
+    const at = async (weekday: number, start: string, end: string) => ((await check({ weekday, start, end })).json() as ProposalSpotCheck).session;
+    // Free there, and inside the times they can come.
+    const free = await at(1, '17:00', '19:00');
+    expect(free).toMatchObject({ id: s.id, start: '17:00', end: '19:00', problems: [], weekly: 'free', outsideAvailability: false, clash: { client: false, staff: false } });
+    expect(await lastAudit('proposal.spot_checked')).toEqual({ sessionId: s.id });
+    // Tuesday: not the therapist's day, nor a time they can come. Wednesday at 3: on top of another session of this schedule.
+    const tuesday = await at(2, '15:00', '17:00');
+    expect(tuesday.outsideAvailability).toBe(true);
+    expect(tuesday.problems.map((p) => p.kind)).toEqual(['outside_hours']);
+    expect((await at(3, '15:00', '17:00')).clash).toEqual({ client: true, staff: true });
+    // The same answer as saving it there gives, and nothing was saved by asking.
+    const now = ((await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse).proposal!.sessions.find((x) => x.id === s.id)!;
+    expect([now.weekday, now.start]).toEqual([1, '15:00']);
+    expect((await check({ weekday: 1, start: '17:05', end: '19:00' })).statusCode).toBe(400);
+    expect((await check({ weekday: 1, start: '17:00', end: '19:00' }, h.staff!)).statusCode).toBe(403);
+    expect((await req('POST', `/api/proposals/${proposal.id}/sessions/${client}/check`, h.scheduler!, { weekday: 1, start: '17:00', end: '19:00' })).statusCode).toBe(404);
   });
 
   it('adds and removes sessions; flags a clash', async () => {

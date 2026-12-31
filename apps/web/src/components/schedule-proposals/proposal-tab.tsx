@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -33,6 +34,8 @@ import {
   type ClientProposalResponse,
   type ProposalAccepted,
   type ProposalSession,
+  type ProposalSpot,
+  type ProposalSpotCheck,
   type ScheduleProposal,
   type SlotFinderResult,
   DYAD_TEXT,
@@ -54,6 +57,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
+import { sameSpot, useWeekDrag, type Spot, type WeekDrag } from '@/components/schedule-proposals/week-drag';
 import { WEEKDAY_NAMES } from '@/components/schedule/client-availability';
 import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
 import { problemText } from '@/components/slot-finder/problem-text';
@@ -341,7 +345,7 @@ function ProposalBody({
             </span>
           )}
         </div>
-        <WeekSchedule proposal={proposal} agreed={agreed} onOpen={(s) => setEditing({ session: s })} />
+        <WeekSchedule proposal={proposal} agreed={agreed} onOpen={(s) => setEditing({ session: s })} onChange={onChange} />
       </section>
 
       {toSort.length > 0 && (
@@ -379,9 +383,9 @@ function ProposalBody({
   );
 }
 
-function WeekSchedule({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+function WeekSchedule({ proposal, agreed, onOpen, onChange }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void; onChange: (r: ClientProposalResponse) => void }) {
   const phone = usePhone();
-  return phone ? <WeekList proposal={proposal} agreed={agreed} onOpen={onOpen} /> : <WeekGrid proposal={proposal} agreed={agreed} onOpen={onOpen} />;
+  return phone ? <WeekList proposal={proposal} agreed={agreed} onOpen={onOpen} /> : <WeekGrid proposal={proposal} agreed={agreed} onOpen={onOpen} onChange={onChange} />;
 }
 
 /** Phone view of the proposal week: days and sessions as a vertical list, with no sideways scroll. */
@@ -472,7 +476,85 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
   );
 }
 
-function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const spotOf = (s: ProposalSession, spot: Spot): ProposalSpot => ({ weekday: spot.weekday, start: hm(spot.start), end: hm(spot.start + toMin(s.end) - toMin(s.start)) });
+const spotText = (p: ProposalSpot) => `${WEEKDAY_NAMES[p.weekday - 1]} ${formatHm(p.start)}–${formatHm(p.end)}`;
+/** What's in the way because of where it is: not that a therapist still has to be picked. */
+const spotIssues = (s: ProposalSession, checkWeeks: number) => (s.staffId ? sessionIssues(s, checkWeeks) : sessionIssues({ ...s, staffId: s.id }, checkWeeks));
+
+/** Checks a session at another spot with the server, and moves it there. */
+function useMoveSession(proposal: ScheduleProposal, onChange: (r: ClientProposalResponse) => void) {
+  const queryClient = useQueryClient();
+  // What the other sessions are now is part of the answer.
+  const others = proposal.sessions.map((s) => `${s.id}${s.weekday}${s.start}${s.end}${s.staffId}${s.serviceId}`).join();
+  const check = (s: ProposalSession | undefined, spot: Spot | null) => {
+    const at = s && spot ? spotOf(s, spot) : null;
+    return {
+      queryKey: ['proposal-spot', proposal.id, others, s?.id, at],
+      queryFn: () => api<ProposalSpotCheck>(`/proposals/${proposal.id}/sessions/${s!.id}/check`, { method: 'POST', body: at }),
+      staleTime: 30_000,
+    };
+  };
+  const move = useMutation({
+    mutationFn: ({ session: s, to }: { session: ProposalSession; to: ProposalSpot; back?: boolean }) =>
+      api<ClientProposalResponse>(`/proposals/${proposal.id}/sessions/${s.id}`, {
+        method: 'PUT',
+        body: { ...to, everyWeeks: s.everyWeeks, serviceId: s.serviceId, staffId: s.staffId },
+      }),
+    onSuccess: (r, { session, to, back }) => {
+      onChange(r);
+      if (back) return void toast.success(`Back to ${spotText(to)}`);
+      const was = { weekday: session.weekday, start: session.start, end: session.end };
+      toast.success(`Moved to ${spotText(to)}`, { action: { label: 'Undo', onClick: () => move.mutate({ session, to: was, back: true }) } });
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  return { check, move, ask: (s: ProposalSession, spot: Spot) => queryClient.fetchQuery(check(s, spot)) };
+}
+
+/** Beside the pointer while a session is dragged: where it would go, and what's in the way there. */
+function DragChecks({ drag, result, failed, checkWeeks }: { drag: WeekDrag; result: ProposalSession | undefined; failed: boolean; checkWeeks: number }) {
+  const issues = result ? spotIssues(result, checkWeeks) : [];
+  const sort = result ? sortText(result) : null;
+  const left = drag.x > window.innerWidth - 300;
+  const above = drag.y > window.innerHeight - 200;
+  return createPortal(
+    <div
+      role="status"
+      className={cn('pointer-events-none fixed z-50 w-64 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md', issues.length ? 'border-destructive/60' : sort ? 'border-warning/60' : result && 'border-success/60')}
+      style={{ ...(left ? { right: window.innerWidth - drag.x + 16 } : { left: drag.x + 16 }), ...(above ? { bottom: window.innerHeight - drag.y + 16 } : { top: drag.y + 16 }) }}
+    >
+      <p className="font-medium tabular-nums">{spotText(spotOf(drag.session, drag.spot))}</p>
+      {failed ? (
+        <p className="text-muted-foreground">Couldn’t check this time</p>
+      ) : !result ? (
+        <p className="flex items-center gap-1.5 text-muted-foreground">
+          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+          Checking
+        </p>
+      ) : (
+        <ul className="mt-0.5 space-y-0.5">
+          {issues.map((t) => (
+            <li key={t} className="flex items-start gap-1.5 text-destructive">
+              <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+              {t}
+            </li>
+          ))}
+          {sort && <li className="text-warning">{sort}</li>}
+          {!issues.length && !sort && (
+            <li className="flex items-center gap-1.5 text-success">
+              <CircleCheck className="size-3" aria-hidden="true" />
+              Nothing in the way
+            </li>
+          )}
+        </ul>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+function WeekGrid({ proposal, agreed, onOpen, onChange }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void; onChange: (r: ClientProposalResponse) => void }) {
   const checkWeeks = useCheckWeeks();
   const windows = agreed?.availability ?? [];
   const { days, from, to } = useMemo(() => {
@@ -489,10 +571,44 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
   const height = y(to);
   const hours = Array.from({ length: (to - from) / 60 + 1 }, (_, i) => from + i * 60);
 
+  const { check, move, ask } = useMoveSession(proposal, onChange);
+  /** Let go somewhere else: being checked, or waiting for an answer about what's in the way. */
+  const [dropped, setDropped] = useState<{ session: ProposalSession; spot: Spot; issues: string[] | null } | null>(null);
+  const canDrag = proposal.version.status === 'drafting' && !dropped && !move.isPending;
+  const save = (session: ProposalSession, spot: Spot) => move.mutate({ session, to: spotOf(session, spot) }, { onSettled: () => setDropped(null) });
+  const drop = async (session: ProposalSession, spot: Spot) => {
+    setDropped({ session, spot, issues: null });
+    try {
+      const { session: there } = await ask(session, spot);
+      const issues = [...spotIssues(there, checkWeeks), sortText(there)].filter((x) => x !== null);
+      if (issues.length) setDropped({ session, spot, issues });
+      else save(session, spot);
+    } catch (err) {
+      setDropped(null);
+      toast.error(`Not moved: ${(err as Error).message}`);
+    }
+  };
+  const { drag, gridRef, onPointerDown, wasDragged } = useWeekDrag({ enabled: canDrag, from, to, hourPx: HOUR_PX, onDrop: (s, spot) => void drop(s, spot) });
+  // Only a spot it's held over for a moment is asked about.
+  const [asked, setAsked] = useState<Spot | null>(null);
+  const over = drag?.spot ?? null;
+  useEffect(() => {
+    if (!over) return setAsked(null);
+    const t = window.setTimeout(() => setAsked(over), 120);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over?.weekday, over?.start]);
+  const spotCheck = useQuery({ ...check(drag?.session, asked), enabled: !!drag && !!asked && checkWeeks > 0, retry: false });
+  const settled = !!over && !!asked && sameSpot(over, asked);
+  const there = settled ? spotCheck.data?.session : undefined;
+  const ghost = drag ?? dropped;
+  const ghostBad = drag ? !!there && spotIssues(there, checkWeeks).length > 0 : !!dropped?.issues;
+
   return (
     <div className="overflow-x-auto rounded-lg border">
       <div
-        className="grid min-w-[640px]"
+        ref={gridRef}
+        className={cn('grid min-w-[640px]', drag && 'cursor-grabbing select-none')}
         style={{
           gridTemplateColumns: `3.25rem repeat(${days.length}, minmax(0, 1fr))`,
         }}
@@ -513,7 +629,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
         {days.map((d) => {
           const mine = proposal.sessions.filter((s) => s.weekday === d);
           return (
-            <div key={d} className="relative border-l" style={{ height }}>
+            <div key={d} data-day={d} className="relative border-l" style={{ height }}>
               {hours.slice(1, -1).map((m) => (
                 <div key={m} className="absolute inset-x-0 border-t border-dashed border-border/60" style={{ top: y(m) }} aria-hidden="true" />
               ))}
@@ -539,12 +655,17 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => onOpen(s)}
-                    title={[...bad, sortText(s)].filter(Boolean).join('\n') || undefined}
+                    onClick={() => !wasDragged() && onOpen(s)}
+                    onPointerDown={(e) => onPointerDown(e, s)}
+                    onDragStart={(e) => e.preventDefault()}
+                    title={drag ? undefined : [...bad, sortText(s)].filter(Boolean).join('\n') || undefined}
                     aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${s.everyWeeks === 2 ? ', every 2 weeks' : ''}${[...bad, sortText(s)].filter(Boolean).map((x) => `. ${x}`).join('')}`}
                     className={cn(
                       'absolute overflow-hidden rounded-md border bg-card px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                       bad.length ? 'border-destructive/70' : sortText(s) ? 'border-warning' : 'border-primary/40',
+                      canDrag && 'cursor-grab touch-manipulation select-none [-webkit-touch-callout:none]',
+                      drag && 'cursor-grabbing',
+                      ghost?.session.id === s.id && 'opacity-40',
                     )}
                     style={{
                       top: y(toMin(s.start)) + 1,
@@ -578,10 +699,56 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                   </button>
                 );
               })}
+              {ghost?.spot.weekday === d && (
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-md border-2 bg-card px-1.5 py-1 text-[11px] leading-tight shadow-md',
+                    ghostBad ? 'border-destructive' : 'border-primary',
+                  )}
+                  style={{ top: y(ghost.spot.start) + 1, height: y(toMin(ghost.session.end)) - y(toMin(ghost.session.start)) - 2 }}
+                >
+                  <span className="block font-medium tabular-nums">
+                    {formatHm(spotOf(ghost.session, ghost.spot).start)}–{formatHm(spotOf(ghost.session, ghost.spot).end)}
+                  </span>
+                  <span className="block truncate">{ghost.session.serviceName}</span>
+                  <span className="block truncate text-muted-foreground">{ghost.session.staffName ?? 'No therapist'}</span>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
+      {drag && <DragChecks drag={drag} result={there} failed={settled && spotCheck.isError} checkWeeks={checkWeeks} />}
+      {dropped?.issues && (
+        <Dialog open onOpenChange={(o) => !o && !move.isPending && setDropped(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Move it to {spotText(spotOf(dropped.session, dropped.spot))}?</DialogTitle>
+              <DialogDescription>
+                {dropped.session.serviceName} with {dropped.session.staffName ?? 'no therapist yet'}. In the way there:
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="space-y-1 rounded-md border border-warning/50 px-3 py-2 text-sm">
+              {dropped.issues.map((t) => (
+                <li key={t} className="flex items-start gap-1.5">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+                  {t}
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <Button variant="outline" disabled={move.isPending} onClick={() => setDropped(null)}>
+                Put it back
+              </Button>
+              <Button disabled={move.isPending} onClick={() => save(dropped.session, dropped.spot)}>
+                {move.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                Move it anyway
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
