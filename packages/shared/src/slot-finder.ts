@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CLIENT_AWAY_REASONS } from './schedule.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
+import { repeatWeeksSchema } from './repeat.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 
 /**
@@ -195,6 +196,8 @@ export const therapistPickQuerySchema = z
      * they have every week from the one-offs, and looks for sessions booked after the days asked too.
      */
     weekly: z.boolean().optional(),
+    /** With `weekly`: it comes every 2 weeks, and `dates` are the days it's on. */
+    everyWeeks: repeatWeeksSchema.optional(),
     /** A weekly session's last day, when it has one: what comes after isn't in its way. */
     until: z.iso.date().nullable().optional(),
     ...pickIgnore,

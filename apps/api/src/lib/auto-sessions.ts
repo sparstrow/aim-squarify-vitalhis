@@ -20,6 +20,7 @@ import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveC
 import { fetchHolidayTags, holidayOption, loadClosedDays } from './holidays.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { during, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
+import { onWeekSql } from './repeat.ts';
 import { runWeeklyPrograms } from './program-weeks.ts';
 import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { fetchStatusOptions, pickStatus } from './session-status.ts';
@@ -88,6 +89,7 @@ const COPIED = (rules: NameRules) => `CASE WHEN e.id IS NOT NULL AND ${inPlaceSq
  * $3 workspaces, then $4 the week to copy (source 'draft'). The last column, `copied`, says what a copy
  * does with a session that was only for its day: 'left_out' (one-time, in place of one that is marked as
  * time off and comes back itself, or coverage for someone not known) or 'given_back' (coverage: it goes back to the therapist who was covered).
+ * 'off_week': it comes from a recurring session that is every 2 weeks, and the new week is one it's off.
  */
 export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRules): string {
   if (source === 'standing') {
@@ -98,7 +100,7 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
         FROM standing_sessions ss
         CROSS JOIN LATERAL (SELECT $1::date + (ss.weekday - 1) AS d) x
         JOIN clients c ON c.id = ss.client_id AND c.deleted_at IS NULL
-       WHERE ss.deleted_at IS NULL AND ss.starts_on <= x.d AND (ss.ends_on IS NULL OR ss.ends_on >= x.d)
+       WHERE ss.deleted_at IS NULL AND ss.starts_on <= x.d AND (ss.ends_on IS NULL OR ss.ends_on >= x.d) AND ${onWeekSql('ss', 'x.d')}
          AND (c.start_date IS NULL OR c.start_date <= x.d) AND (c.last_day IS NULL OR c.last_day >= x.d)
          AND c.care_status NOT IN ('on_hold', 'discharged')
          AND c.workspace_id = ANY($3::text[]) AND $2::text IS NOT NULL`;
@@ -107,11 +109,13 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
     // Last week's finished client sessions in Clockify, a week later. Times are rounded to 5 minutes
     // (as the forms use); one that would run past midnight is left out.
     return `
-      SELECT NULL::uuid, c.id, sv.id, CASE WHEN ty.type = 'coverage' THEN coalesce(cv.id, st.id) ELSE st.id END, (t.local::date + 7), t.local::time, t.minutes, NULLIF(e.location, ''), NULLIF(e.room, ''), ${COPIED(rules)}
+      SELECT NULL::uuid, c.id, sv.id, CASE WHEN ty.type = 'coverage' THEN coalesce(cv.id, st.id) ELSE st.id END, (t.local::date + 7), t.local::time, t.minutes, NULLIF(e.location, ''), NULLIF(e.room, ''), CASE WHEN ls.id IS NOT NULL AND NOT ${onWeekSql('ls', '$1::date')} THEN 'off_week' ELSE ${COPIED(rules)} END
         FROM clockify_time_entries e
         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
         JOIN services sv ON sv.workspace_id = e.workspace_id AND sv.name = e.task_name AND sv.kind = 'client'
+        LEFT JOIN draft_sessions ld ON ld.clockify_entry_id = e.clockify_id AND ld.deleted_at IS NULL
+        LEFT JOIN standing_sessions ls ON ls.id = ld.standing_session_id AND ls.deleted_at IS NULL
         ${typeJoin('e', rules)}
         CROSS JOIN LATERAL (
           SELECT to_timestamp(round(extract(epoch FROM e.start_at AT TIME ZONE $2) / 300) * 300) AT TIME ZONE 'UTC' AS local,
@@ -126,7 +130,7 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
     SELECT d.standing_session_id, d.client_id, d.service_id,
            CASE WHEN ss.id IS NOT NULL THEN ss.staff_id WHEN ty.type = 'coverage' THEN coalesce(cv.id, d.staff_id) ELSE d.staff_id END,
            d.on_date + ($1::date - $4::date), d.start_time, d.minutes, d.location, d.room,
-           CASE WHEN ss.id IS NOT NULL THEN CASE WHEN ss.staff_id <> d.staff_id THEN 'given_back' END ELSE ${COPIED(rules)} END
+           CASE WHEN ss.id IS NOT NULL AND NOT ${onWeekSql('ss', '$1::date')} THEN 'off_week' WHEN ss.id IS NOT NULL THEN CASE WHEN ss.staff_id <> d.staff_id THEN 'given_back' END ELSE ${COPIED(rules)} END
       FROM draft_sessions d
       JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.week_start = $4::date
       JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
@@ -151,10 +155,12 @@ export interface FillCounts {
   closed: number;
   /** Copies: left out because it was only for that day (one-time, or coverage for someone not known). */
   oneOff: number;
+  /** Copies: left out because its recurring session is every 2 weeks and this is a week it's off. */
+  offWeek: number;
   /** Copies: coverage, given back to the therapist who was covered (among the ones created). */
   givenBack: number;
 }
-const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAway: 0, holiday: 0, closed: 0, oneOff: 0, givenBack: 0 };
+const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAway: 0, holiday: 0, closed: 0, oneOff: 0, offWeek: 0, givenBack: 0 };
 
 /**
  * Add the sessions of `source` to a week's draft. A candidate that's already in Clockify that week
@@ -206,7 +212,7 @@ export async function fillWeek(
     minutes: number;
     location: string | null;
     room: string | null;
-    copied: 'left_out' | 'given_back' | null;
+    copied: 'left_out' | 'given_back' | 'off_week' | null;
     linked: string | null;
     client_off: boolean;
     held: boolean;
@@ -242,6 +248,10 @@ export async function fillWeek(
   for (const r of cands) {
     if (r.copied === 'left_out') {
       counts.oneOff++;
+      continue;
+    }
+    if (r.copied === 'off_week') {
+      counts.offWeek++;
       continue;
     }
     if (r.linked) {
@@ -358,6 +368,7 @@ export async function createDraftWeek(
       ...(counts.holiday ? { holiday: counts.holiday } : {}),
       closed: counts.closed,
       ...(counts.oneOff ? { oneOff: counts.oneOff } : {}),
+      ...(counts.offWeek ? { offWeek: counts.offWeek } : {}),
       ...(counts.givenBack ? { givenBack: counts.givenBack } : {}),
       ...(opts.madeByJob ? { via: 'job' } : {}),
     },

@@ -10,6 +10,7 @@ import { clientLeftSql, clientOnHoldSql } from './client-left.ts';
 import { loadClientTimeOff } from './client-time-off.ts';
 import { checkDrafts } from './draft-checks.ts';
 import { draftToCheckRow, loadRowsToCheck, type RowToCheck } from './draft-rows.ts';
+import { onWeekSql } from './repeat.ts';
 
 /**
  * What a client is missing when a paused service is resumed: their recurring sessions from the first day
@@ -88,7 +89,7 @@ export async function missingAfterPause(q: DbClient, config: Config, clientId: s
           LEFT JOIN clockify_time_entries e ON e.workspace_id = c.workspace_id AND e.clockify_id = d.clockify_entry_id
          WHERE d.standing_session_id = ss.id AND d.on_date BETWEEN w.week_start AND w.week_start + 6) dead
       WHERE ss.client_id = $1 AND ss.service_id = $2 AND ss.deleted_at IS NULL
-        AND x.d >= $3::date AND (x.d + ss.start_time) AT TIME ZONE $4 > now() AND x.d >= ss.starts_on AND (ss.ends_on IS NULL OR x.d <= ss.ends_on)
+        AND x.d >= $3::date AND (x.d + ss.start_time) AT TIME ZONE $4 > now() AND x.d >= ss.starts_on AND (ss.ends_on IS NULL OR x.d <= ss.ends_on) AND ${onWeekSql('ss', 'x.d')}
         AND (c.start_date IS NULL OR c.start_date <= x.d) AND NOT ${clientLeftSql('c', 'x.d')} AND NOT ${clientOnHoldSql('c')}
         AND NOT coalesce(dead.there, false)
         -- In Clockify at its time already, cancelled or not.

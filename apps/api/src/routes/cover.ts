@@ -32,6 +32,7 @@ import { deletedThatWeekSql, evaluateSlot, isoWeekday, toMin, type SlotEvaluatio
 import { clinicInstant } from '../lib/clinic-time.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
+import { onWeekSql } from '../lib/repeat.ts';
 
 /**
  * Sick-day cover: every client session a therapist has on one day, each with who else could take it,
@@ -366,7 +367,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       rows: [standing],
     } = await db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM standing_sessions r JOIN clients c ON c.id = r.client_id
-        WHERE r.deleted_at IS NULL AND r.staff_id = $1 AND r.weekday = $2 AND r.starts_on <= $3::date AND (r.ends_on IS NULL OR r.ends_on >= $3::date)
+        WHERE r.deleted_at IS NULL AND r.staff_id = $1 AND r.weekday = $2 AND r.starts_on <= $3::date AND (r.ends_on IS NULL OR r.ends_on >= $3::date) AND ${onWeekSql('r', '$3::date')}
           AND r.client_id <> ALL($4::uuid[])
           AND NOT ${deletedThatWeekSql('r', '$3::date')} AND NOT ${stoppedSql('c', 'r.service_id', '$3::date')}
           -- A client away then isn't expected to be booked.

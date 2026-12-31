@@ -104,6 +104,32 @@ describe('what it recommends', () => {
     expect(await look()).toEqual({ weekStart: W, problems: 0, options: [], unsolved: [] });
   });
 
+  it('Scenario 26: a week a recurring session is off gets nothing, and a goal for 2 weeks counts both', async () => {
+    await windows('Kim', [1, 2, 3], '09:00', '17:00');
+    await prefers('Kim', 'Ann');
+    const s = await recurring('Kim', 'Ann', 1, '10:00');
+    const on = (monday: string) => run(`UPDATE standing_sessions SET every_weeks = 2, anchor_week = $2 WHERE id = $1`, [s, monday]);
+    await run(`INSERT INTO client_goals (client_id, service_id, unit, amount, every_weeks, session_minutes, starts_on) VALUES ($1, $2, 'sessions', 1, 2, 60, '2027-01-04')`, [id.Kim, id.ot]);
+    // On this week: added as agreed.
+    await on('2027-01-18');
+    expect(brief((await look()).options[0])).toEqual(['Kim: - > Ann 1 10:00']);
+    // Off this week: next week's counts, so nothing is missing.
+    await on('2027-01-25');
+    expect(await look()).toMatchObject({ problems: 0, options: [] });
+    // A weekly goal is short in the week off, and Ann is free then.
+    await run(`UPDATE client_goals SET every_weeks = 1`);
+    expect((await look()).options[0]!.changes).toHaveLength(1);
+  });
+
+  it('Scenario 27: a draft in a week its recurring session is off is left to a person', async () => {
+    const s = await recurring('Kim', 'Ann', 1, '10:00');
+    const kim = await draft('Kim', 'Ann', 1, '10:00', { standing: s });
+    expect((await week()).sessions.find((d) => d.id === kim)!.warnings.map((w) => w.kind)).not.toContain('off_week');
+    await run(`UPDATE standing_sessions SET every_weeks = 2, anchor_week = '2027-01-25' WHERE id = $1`, [s]);
+    expect((await week()).sessions.find((d) => d.id === kim)!.warnings.map((w) => w.kind)).toContain('off_week');
+    expect((await look()).options.flatMap((o) => o.changes)).toEqual([]);
+  });
+
   it('Scenario 1: a therapist on approved time off is replaced, at the same time first', async () => {
     const kim = await draft('Kim', 'Ann', 1, '10:00');
     await draft('Lee', 'Bob', 1, '10:00'); // Bob is busy then, and his session has no problem: it stays.

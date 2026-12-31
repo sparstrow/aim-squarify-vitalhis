@@ -12,7 +12,9 @@ import {
   type ClientGoalInput,
   type GoalUnit,
   type StandingSession,
+  perWeeks, type RepeatWeeks,
 } from '@vitalhis/shared';
+import { RepeatsSelect } from '@/components/schedule/repeats-field';
 import { PastStandingSwitch, StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
@@ -175,7 +177,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
           <DialogTitle>{editing.mode === 'edit-standing' ? 'Change the recurring session' : 'Add a recurring session'}</DialogTitle>
-          <DialogDescription>A session that happens every week at the same time.</DialogDescription>
+          <DialogDescription>A session that repeats at the same time.</DialogDescription>
         </DialogHeader>
         <StandingForm
           inDialog
@@ -200,7 +202,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${clientId}-goals`} className="flex items-center gap-2 text-sm font-medium">
           <Target className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
+          <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Goals</HelpTarget>
         </h3>
         <Button variant="outline" size="sm" className="h-7" data-fill="goal" onClick={() => setEditing({ mode: 'add' })}>
           <Plus aria-hidden="true" />
@@ -386,8 +388,8 @@ export function GoalDialog({ clientId, schedule, goal, target, defaultFrom, onCl
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
-          <DialogTitle>{editing ? 'Change the weekly goal' : renew ? 'New goal from a date' : 'Add a weekly goal'}</DialogTitle>
-          <DialogDescription>How much therapy the family agreed to each week, wherever they have it.</DialogDescription>
+          <DialogTitle>{editing ? 'Change the goal' : renew ? 'New goal from a date' : 'Add a goal'}</DialogTitle>
+          <DialogDescription>How much therapy the family agreed to, wherever they have it.</DialogDescription>
         </DialogHeader>
         <GoalForm
           key={String(renew)}
@@ -416,6 +418,8 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
   const byDiscipline = !!targets.find((x) => x.id === target)?.discipline;
   const [unit, setUnit] = useState<GoalUnit>((goal ?? like)?.unit ?? 'hours');
   const [amount, setAmount] = useState(goal ? String(goal.amount) : '');
+  const [everyWeeks, setEveryWeeks] = useState<RepeatWeeks>((goal ?? like)?.everyWeeks ?? 1);
+  const often = perWeeks(everyWeeks);
   const [length, setLength] = useState<number | null>((goal ?? like)?.sessionMinutes ?? null);
   const [startsOn, setStartsOn] = useState(goal?.startsOn ?? defaultFrom ?? today());
   const [endsOn, setEndsOn] = useState(goal?.endsOn ?? '');
@@ -426,6 +430,7 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
     serviceId: byDiscipline ? null : target,
     unit,
     amount: Number(amount),
+    everyWeeks,
     sessionMinutes: length,
     startsOn,
     endsOn: endsOn || null,
@@ -486,12 +491,12 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="text-sm leading-none font-medium">Weekly goal</legend>
+          <legend className="text-sm leading-none font-medium">Goal</legend>
           <div role="radiogroup" aria-label="Count the goal in" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
             {(
               [
-                ['hours', 'Hours a week'],
-                ['sessions', 'Sessions a week'],
+                ['hours', 'Hours'],
+                ['sessions', 'Sessions'],
               ] as const
             ).map(([u, label]) => (
               <button
@@ -509,7 +514,7 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               id="goal-amount"
               type="number"
@@ -519,10 +524,16 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="w-28"
-              aria-label={unit === 'hours' ? 'Hours a week' : 'Sessions a week'}
+              aria-label={`${unit === 'hours' ? 'Hours' : 'Sessions'} ${often}`}
               aria-invalid={amountBad || undefined}
             />
-            <span className="text-sm text-muted-foreground">{unit === 'hours' ? 'hours a week' : 'sessions a week'}</span>
+            <span className="text-sm text-muted-foreground">{unit === 'hours' ? 'hours' : 'sessions'}</span>
+            <div className="w-40">
+              <Label htmlFor="goal-every" className="sr-only">
+                How often
+              </Label>
+              <RepeatsSelect id="goal-every" value={everyWeeks} onChange={setEveryWeeks} />
+            </div>
           </div>
           {amountBad && <p className="text-xs text-destructive">{unit === 'hours' ? 'Use quarter hours, up to 80.' : 'Use a whole number, up to 40.'}</p>}
         </fieldset>
@@ -566,7 +577,7 @@ function GoalForm({ clientId, schedule, goal, like, target: forTarget, defaultFr
           <p className="text-xs text-muted-foreground">For the team. Never clinical details.</p>
         </div>
 
-        {check.success && <p className="text-sm font-medium">{goalText(body)}</p>}
+        {check.success && <p className="text-sm font-medium">{goalText({ ...body, everyWeeks })}</p>}
         {save.isError && (
           <p className="text-sm text-destructive" role="alert">
             {save.error.message}
@@ -617,7 +628,7 @@ export function AgreedScheduleSection({ client }: { client: { id: string; name: 
         <Skeleton className="h-5 w-full" aria-label="Loading agreed schedule" />
       ) : standingNow > 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          {standingNow} recurring {standingNow === 1 ? 'session' : 'sessions'} a week
+          {standingNow} recurring {standingNow === 1 ? 'session' : 'sessions'}
           <StandingWarningsBadge standing={query.data.standing} />
         </p>
       ) : (

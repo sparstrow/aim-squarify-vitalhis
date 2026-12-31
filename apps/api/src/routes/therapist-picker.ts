@@ -146,7 +146,7 @@ export async function therapistPickerRoutes(app: FastifyInstance, { config, db }
     const span = { startMin: toMin(q.start), endMin: toMin(q.end) };
     // A weekly one goes on after the days asked: the same weekday, as far ahead as a series can be booked or up to its last day.
     const last = asked[asked.length - 1]!;
-    const after = q.weekly ? weeksAfter(asked, q.until) : [];
+    const after = q.weekly ? weeksAfter(asked, q.until, q.everyWeeks) : [];
     const holidays = await loadClosedDays(db, asked[0]!, after[after.length - 1] ?? last);
     const closed = asked.flatMap((date) => {
       const hit = closedAt(holidays, { date, ...span }, q.location);

@@ -77,6 +77,7 @@ import {
   serviceEndPreviewRequestSchema,
   serviceHoldPreviewRequestSchema,
   can,
+  recurringCountText,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
@@ -128,6 +129,7 @@ interface ClientRow {
 interface PlanColumns {
   goals: NonNullable<ClientListRow['plan']>['goals'];
   standing_count: number;
+  standing_two: number;
   available_days: number[];
 }
 type ExportRow = ClientRow & Partial<PlanColumns>;
@@ -472,9 +474,10 @@ const clientColumns = (canPlan: boolean, on: MissingOn) => `
 const planColumns = (canPlan: boolean, today: string) =>
   canPlan
     ? `,
-  coalesce((SELECT json_agg(json_build_object('name', coalesce(d.name, sv.name), 'unit', cg.unit, 'amount', cg.amount) ORDER BY lower(coalesce(d.name, sv.name)), cg.starts_on)
+  coalesce((SELECT json_agg(json_build_object('name', coalesce(d.name, sv.name), 'unit', cg.unit, 'amount', cg.amount, 'everyWeeks', cg.every_weeks) ORDER BY lower(coalesce(d.name, sv.name)), cg.starts_on)
      FROM client_goals cg LEFT JOIN services sv ON sv.id = cg.service_id LEFT JOIN disciplines d ON d.id = cg.discipline_id WHERE cg.client_id = c.id AND ${currentSql('cg', today)}), '[]') AS goals,
   (SELECT count(*)::int FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentStandingSql('ss', today)}) AS standing_count,
+  (SELECT count(*)::int FROM standing_sessions ss WHERE ss.client_id = c.id AND ss.every_weeks = 2 AND ${currentStandingSql('ss', today)}) AS standing_two,
   coalesce((SELECT json_agg(d.weekday ORDER BY d.weekday) FROM (SELECT DISTINCT ca.weekday FROM client_availability ca WHERE ca.client_id = c.id AND ${currentSql('ca', today)}) d), '[]') AS available_days`
     : '';
 
@@ -607,10 +610,10 @@ function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: b
         cols.push({ header: 'Dyad', width: 22, cell: (r) => textCell(r.dyad ? DYAD_LABELS[r.dyad] : NOT_SET) });
         break;
       case 'goal':
-        cols.push({ header: 'Weekly goal', width: 36, cell: (r) => textCell(r.goals?.map(goalShort).join(', ') || NOT_SET) });
+        cols.push({ header: 'Goal', width: 36, cell: (r) => textCell(r.goals?.map((g) => goalShort(g)).join(', ') || NOT_SET) });
         break;
       case 'standing':
-        cols.push({ header: 'Recurring sessions', width: 18, cell: (r) => textCell(r.standing_count ? `${r.standing_count} a week` : NOT_SET) });
+        cols.push({ header: 'Recurring sessions', width: 18, cell: (r) => textCell(r.standing_count ? recurringCountText(r.standing_count, r.standing_two ?? 0) : NOT_SET) });
         break;
       case 'gender':
         cols.push({ header: 'Gender', width: 12, cell: (r) => textCell(r.gender ? GENDER_LABELS[r.gender] : NOT_SET) });
@@ -716,7 +719,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         contact: r.contact_name === null ? null : { name: r.contact_name, email: r.contact_email },
         contactCount: r.contact_count,
         sessionDays: r.session_days,
-        plan: canPlan ? { goals: r.goals!, standing: r.standing_count!, availability: r.available_days! } : null,
+        plan: canPlan ? { goals: r.goals!, standing: r.standing_count!, standingEveryTwo: r.standing_two!, availability: r.available_days! } : null,
       })),
       page: q.page,
       pageSize: q.pageSize,

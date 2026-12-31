@@ -1,4 +1,4 @@
-import type { HoursOutside, HoursPreview } from '@vitalhis/shared';
+import type { HoursOutside, HoursPreview, Repeats } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { stoppedSql } from './client-left.ts';
@@ -18,7 +18,7 @@ interface Who {
 export interface PlannedSessions {
   booked: (Who & { startAt: Date; endAt: Date })[];
   drafts: (Who & { date: string; start: string; minutes: number })[];
-  standing: (Who & { weekday: number; start: string; minutes: number; startsOn: string; endsOn: string | null })[];
+  standing: (Who & Repeats & { weekday: number; start: string; minutes: number; startsOn: string; endsOn: string | null })[];
 }
 
 export async function plannedSessions(q: DbClient, config: Config, staffId: string, from: string, to: string | null = null): Promise<PlannedSessions> {
@@ -43,7 +43,7 @@ export async function plannedSessions(q: DbClient, config: Config, staffId: stri
     [staffId, from, to],
   );
   const standing = await q.query<PlannedSessions['standing'][number]>(
-    `SELECT s.weekday, left(s.start_time::text, 5) AS start, s.minutes, s.location, to_char(s.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(s.ends_on, 'YYYY-MM-DD') AS "endsOn",
+    `SELECT s.weekday, s.every_weeks AS "everyWeeks", to_char(s.anchor_week, 'YYYY-MM-DD') AS "anchorWeek", left(s.start_time::text, 5) AS start, s.minutes, s.location, to_char(s.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(s.ends_on, 'YYYY-MM-DD') AS "endsOn",
             c.name AS client, sv.name AS service, sv.id AS "serviceId"
        FROM standing_sessions s JOIN clients c ON c.id = s.client_id JOIN services sv ON sv.id = s.service_id
       WHERE s.staff_id = $1 AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date)

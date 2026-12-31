@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { serviceDatesSchema } from './offered-services.ts';
 import type { CareStatus } from './clients.ts';
+import { repeatWeeksSchema } from './repeat.ts';
 
 /**
  * A therapist's caseload: the clients they are listed for, per service (`client_service_staff`), and
@@ -28,7 +29,7 @@ export const caseloadRowSchema = z.object({
   /** On the client's services as one of its therapists. */
   listed: z.boolean(),
   /** Their standing sessions with this client, by day then time (ISO weekday, "HH:MM"). */
-  standing: z.array(z.object({ weekday: z.number().int(), start: z.string(), minutes: z.number().int() })),
+  standing: z.array(z.object({ weekday: z.number().int(), start: z.string(), minutes: z.number().int(), everyWeeks: repeatWeeksSchema })),
   /** Of the last 4 weeks, how many they had a session in (coverage left out). */
   weeksSeen: z.number().int(),
   lastOn: isoDate.nullable(),

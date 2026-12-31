@@ -12,6 +12,7 @@ import {
   type ClientGoal,
   type GroupSession,
   type ProposalGoal,
+  type RepeatWeeks,
   type ProposalSession,
   type ProposalStatus,
   type ScheduleProposal,
@@ -38,8 +39,8 @@ import { groupSession, loadGrouping } from './client-grouping.ts';
  */
 
 export const fromMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-/** The planning date and the same weekday in the following weeks (`weeks` in all: the setting `proposalCheckWeeks`). */
-const checkDates = (date: string, weeks: number) => Array.from({ length: weeks }, (_, i) => addDaysIso(date, 7 * i));
+/** The planning date and the same weekday in the following weeks it's on (`weeks` in all: the setting `proposalCheckWeeks`). */
+const checkDates = (date: string, weeks: number, every: RepeatWeeks = 1) => Array.from({ length: Math.ceil(weeks / every) }, (_, i) => addDaysIso(date, 7 * every * i));
 /** The first such weekday from a date on. */
 const firstOn = (from: string, weekday: number) => addDaysIso(from, (weekday - isoWeekday(from) + 7) % 7);
 /** Checked like the therapist picker: drafts count, and a recurring session somebody else has that day doesn't. */
@@ -62,6 +63,7 @@ interface ProposalRow {
 interface SessionRow {
   id: string;
   weekday: number;
+  every_weeks: RepeatWeeks;
   start: string;
   end: string;
   service_id: string;
@@ -145,7 +147,7 @@ function everyWeek(problems: readonly SlotProblem[], bookings: readonly Booking[
 export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from = p.week_of): Promise<ScheduleProposal> {
   const { nameRules: rules, proposalCheckWeeks: weeks } = await loadClinicSettings(q);
   const { rows } = await q.query<SessionRow>(
-    `SELECT ps.id, ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start,
+    `SELECT ps.id, ps.weekday, ps.every_weeks, to_char(ps.start_time, 'HH24:MI') AS start,
             CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end,
             ps.service_id, s.name AS service_name, ps.staff_id, st.name AS staff_name, ps.setting, ps.location, ps.cant_do
        FROM schedule_proposal_sessions ps
@@ -164,7 +166,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
   const sessions: ProposalSession[] = [];
   for (const [i, r] of rows.entries()) {
     const date = firstOn(from, r.weekday);
-    const dates = checkDates(date, weeks);
+    const dates = checkDates(date, weeks, r.every_weeks);
     // One query batch at a time (the pool is shared).
     const ev = await evaluateSlot(q, config, { dates, start: r.start, end: r.end, serviceId: r.service_id, location: r.location, client, ...AS_PICKER });
     const mine = r.staff_id ? ev.candidates.find((c) => c.staffId === r.staff_id) : undefined;
@@ -172,7 +174,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     const problems = mine?.problems.filter((x) => !(dyad && x.kind === 'booked')) ?? [];
     let fit: ReturnType<typeof everyWeek> = { weekly: null, sessions: [], sortDays: [] };
     if (mine) {
-      const after = weeksAfter(dates);
+      const after = weeksAfter(dates, null, r.every_weeks);
       const later = after.length ? (await evaluateSlot(q, config, { dates: after, start: r.start, end: r.end, serviceId: r.service_id, location: r.location, client, ...AS_PICKER })).clashes : null;
       // Sharing their session with the other client is no problem to sort out.
       const partner = dyad ? ev.pairs.get(mine.staffId)!.clientId : null;
@@ -183,6 +185,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     sessions.push({
       id: r.id,
       weekday: r.weekday,
+      everyWeeks: r.every_weeks,
       start: r.start,
       end: r.end,
       serviceId: r.service_id,
@@ -214,8 +217,8 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     `SELECT id, number, status, proposed_at, reply_at, reply_note FROM schedule_proposal_versions WHERE proposal_id = $1 AND number < $2 ORDER BY number DESC`,
     [p.id, p.number],
   );
-  const { rows: old } = await q.query<{ version_id: string; weekday: number; start: string; end: string; service_name: string; staff_name: string | null; cant_do: boolean }>(
-    `SELECT ps.version_id, ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start, to_char(ps.end_time, 'HH24:MI') AS end, s.name AS service_name, st.name AS staff_name, ps.cant_do
+  const { rows: old } = await q.query<{ version_id: string; weekday: number; every_weeks: RepeatWeeks; start: string; end: string; service_name: string; staff_name: string | null; cant_do: boolean }>(
+    `SELECT ps.version_id, ps.weekday, ps.every_weeks, to_char(ps.start_time, 'HH24:MI') AS start, to_char(ps.end_time, 'HH24:MI') AS end, s.name AS service_name, st.name AS staff_name, ps.cant_do
        FROM schedule_proposal_sessions ps JOIN services s ON s.id = ps.service_id LEFT JOIN staff st ON st.id = ps.staff_id
       WHERE ps.version_id = ANY($1::uuid[]) AND ps.deleted_at IS NULL ORDER BY ps.weekday, ps.start_time`,
     [versions.map((v) => v.id)],
@@ -238,14 +241,15 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       replyNote: v.reply_note,
       sessions: old
         .filter((o) => o.version_id === v.id)
-        .map((o) => ({ weekday: o.weekday, start: o.start, end: o.end, serviceName: o.service_name, staffName: o.staff_name, cantDo: o.cant_do })),
+        .map((o) => ({ weekday: o.weekday, everyWeeks: o.every_weeks, start: o.start, end: o.end, serviceName: o.service_name, staffName: o.staff_name, cantDo: o.cant_do })),
     })),
   };
 }
 
-function goalSummary(g: ClientGoal, taken: readonly { id: string; name: string }[], rows: readonly { service_id: string; start: string; end: string }[], notes: ProposalRow['notes']): ProposalGoal {
+function goalSummary(g: ClientGoal, taken: readonly { id: string; name: string }[], rows: readonly { service_id: string; every_weeks: RepeatWeeks; start: string; end: string }[], notes: ProposalRow['notes']): ProposalGoal {
   const mine = rows.filter((r) => g.services.some((s) => s.id === r.service_id));
-  const planned = g.unit === 'hours' ? mine.reduce((n, r) => n + (toMin(r.end) - toMin(r.start)) / 60, 0) : mine.length;
+  // For the goal's number of weeks: one every 2 weeks is half of one a week.
+  const planned = mine.reduce((n, r) => n + ((g.unit === 'hours' ? (toMin(r.end) - toMin(r.start)) / 60 : 1) * g.everyWeeks) / r.every_weeks, 0);
   const met = planned >= g.amount - 1e-9;
   return {
     goalId: g.id,
@@ -253,6 +257,7 @@ function goalSummary(g: ClientGoal, taken: readonly { id: string; name: string }
     services: taken.map(({ id, name }) => ({ id, name })),
     unit: g.unit,
     amount: g.amount,
+    everyWeeks: g.everyWeeks,
     sessionMinutes: g.sessionMinutes,
     planned: Math.round(planned * 100) / 100,
     met,
@@ -270,6 +275,7 @@ export interface GoalNote {
 
 export interface RecommendedSession {
   weekday: number;
+  everyWeeks: RepeatWeeks;
   start: string;
   end: string;
   serviceId: string;
@@ -294,6 +300,19 @@ function spread(days: number[], n: number): number[] {
   const out: number[] = [];
   for (let i = 0; i < n; i++) out.push(days[Math.round((i * (days.length - 1)) / Math.max(1, n - 1))]!);
   return [...new Set(out)];
+}
+
+/** The sessions of a goal by how often they come: of a goal that is for 2 weeks, two of the same length are one a week. */
+export function byRepeat(g: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes' | 'everyWeeks'>): { every: RepeatWeeks; lengths: number[] }[] {
+  const lengths = sessionLengths(g);
+  if (g.everyWeeks === 1) return [{ every: 1, lengths }];
+  const weekly: number[] = [];
+  const twoWeeks: number[] = [];
+  for (let i = 0; i < lengths.length; i++) {
+    if (lengths[i] === lengths[i + 1]) weekly.push(lengths[i++]!);
+    else twoWeeks.push(lengths[i]!);
+  }
+  return [{ every: 1 as const, lengths: weekly }, { every: 2 as const, lengths: twoWeeks }].filter((x) => x.lengths.length);
 }
 
 /**
@@ -336,12 +355,12 @@ export async function recommend(
   const holidays = await loadClosedDays(q, weekOf, addDaysIso(weekOf, 7 * SLOT_FINDER_MAX_WEEKS + 6));
   // What everyone has in a window of the client's, as far ahead as sessions can be booked.
   const has = new Map<string, { clashes: Map<string, Booking[]>; sources: WeeklySources }>();
-  const inWindow = async (date: string, start: string, end: string) => {
-    const key = `${date}|${start}|${end}`;
+  const inWindow = async (date: string, start: string, end: string, every: RepeatWeeks) => {
+    const key = `${date}|${start}|${end}|${every}`;
     let w = has.get(key);
     if (!w) {
-      const dates = checkDates(date, weeks);
-      const { clashes } = await evaluateSlot(q, config, { dates: [...dates, ...weeksAfter(dates)], start, end, serviceId: null, location: null, client, ...AS_PICKER });
+      const dates = checkDates(date, weeks, every);
+      const { clashes } = await evaluateSlot(q, config, { dates: [...dates, ...weeksAfter(dates, null, every)], start, end, serviceId: null, location: null, client, ...AS_PICKER });
       w = { clashes, sources: await loadWeeklySources(q, config.timeZone, [...clashes.values()].flat()) };
       has.set(key, w);
     }
@@ -352,7 +371,7 @@ export async function recommend(
    * Place sessions of these lengths, each on a day not in `takenDays`, with who is free every week or
    * who has one single day to sort out. Returns the ones left, and whether there was any time to try.
    */
-  const place = async (service: { id: string; name: string }, lengths: number[], takenDays: Set<number>, who: 'free' | 'oneDay'): Promise<{ left: number[]; times: boolean }> => {
+  const place = async (service: { id: string; name: string }, lengths: number[], takenDays: Set<number>, who: 'free' | 'oneDay', every: RepeatWeeks): Promise<{ left: number[]; times: boolean }> => {
     const setting = sessionSetting(service.name, [], rules);
     const len = lengths[0]!;
 
@@ -366,10 +385,10 @@ export async function recommend(
         const ws = toMin(w.start);
         const we = w.end === '24:00' ? 24 * 60 : toMin(w.end);
         if (ws + len > we) continue;
-        const dates = checkDates(date, weeks);
-        const { clashes, sources } = await inWindow(date, w.start, w.end);
+        const dates = checkDates(date, weeks, every);
+        const { clashes, sources } = await inWindow(date, w.start, w.end, every);
         for (let s = ws; s + len <= we; s += 30) {
-          const key = `${date}|${s}|${len}|${w.location ?? ''}`;
+          const key = `${date}|${s}|${len}|${every}|${w.location ?? ''}`;
           let ev = cache.get(`${service.id}|${key}`);
           if (!ev) {
             ev = await evaluateSlot(q, config, { dates, start: fromMin(s), end: fromMin(s + len), serviceId: service.id, location: w.location, client, ...AS_PICKER });
@@ -439,6 +458,7 @@ export async function recommend(
         const thisLen = lengths[i]!;
         const session: RecommendedSession = {
           weekday: slot.weekday,
+          everyWeeks: every,
           start: fromMin(slot.s),
           end: fromMin(slot.s + thisLen),
           serviceId: service.id,
@@ -456,9 +476,11 @@ export async function recommend(
 
   // Bigger goals first: they have fewer ways to fit.
   const order = [...goals].sort((a, b) => sessionLengths(b).reduce((n, x) => n + x, 0) - sessionLengths(a).reduce((n, x) => n + x, 0));
-  const short: { g: ClientGoal; total: number; left: number[]; services: { id: string; name: string }[]; takenDays: Set<number> }[] = [];
-  for (const g of order) {
-    const lengths = sessionLengths(g);
+  const short: { g: ClientGoal; every: RepeatWeeks; total: number; left: number[]; services: { id: string; name: string }[]; takenDays: Set<number> }[] = [];
+  for (const { g, every, lengths, takenDays } of order.flatMap((g) => {
+    const takenDays = new Set<number>();
+    return byRepeat(g).map((x) => ({ g, ...x, takenDays }));
+  })) {
     if (!lengths.length) continue;
     const services = await goalServices(q, client.id, g, weekOf);
     if (!services.length) {
@@ -466,7 +488,6 @@ export async function recommend(
       continue;
     }
     // As their recurring sessions are split now, the rest to the first service. What doesn't fit is tried with the others.
-    const takenDays = new Set<number>();
     const waiting = [...lengths];
     const share = services.map((s) => ({ s, lengths: waiting.splice(0, s.sessions) }));
     share[0]!.lengths.push(...waiting.splice(0));
@@ -474,25 +495,25 @@ export async function recommend(
     let times = false;
     for (const x of share) {
       if (!x.lengths.length) continue;
-      const r = await place(x.s, x.lengths, takenDays, 'free');
+      const r = await place(x.s, x.lengths, takenDays, 'free', every);
       left.push(...r.left);
       times ||= r.times;
     }
     for (const s of services.length > 1 ? services : []) {
       if (!left.length) break;
-      const r = await place(s, left, takenDays, 'free');
+      const r = await place(s, left, takenDays, 'free', every);
       left = r.left;
       times ||= r.times;
     }
     if (!times) notes.push({ goalId: g.id, note: windows.length ? 'None of the times they can come is for this setting, or long enough.' : 'Add when they can come first.' });
-    else if (left.length) short.push({ g, total: lengths.length, left, services, takenDays });
+    else if (left.length) short.push({ g, every, total: lengths.length, left, services, takenDays });
   }
   // Only once everyone who is free every week has been tried, for every goal.
-  for (const { g, total, services, takenDays, ...x } of short) {
+  for (const { g, every, total, services, takenDays, ...x } of short) {
     let left = x.left;
     for (const s of services) {
       if (!left.length) break;
-      ({ left } = await place(s, left, takenDays, 'oneDay'));
+      ({ left } = await place(s, left, takenDays, 'oneDay', every));
     }
     if (left.length)
       notes.push({

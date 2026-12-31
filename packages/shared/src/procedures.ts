@@ -313,7 +313,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'Getting new clients',
             client: [
-              '**Goals and Services**, **Services and weekly goals**: click the pencil on the service and add them as its therapist.',
+              '**Goals and Services**, **Services and goals**: click the pencil on the service and add them as its therapist.',
             ],
             schedule: [
               'Add the client’s recurring sessions with them.',
@@ -592,7 +592,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Goals and Services**, **Services and weekly goals**: open the **…** menu on the service and click **Pause**. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
+              '**Goals and Services**, **Services and goals**: open the **…** menu on the service and click **Pause**. Pick the first day on hold (it can be ahead) and the day they expect to restart, or leave that empty.',
             ],
             schedule: [
               'Sessions before the first day on hold stay. The pop-up lists the ones planned from then until they’re back. Choose cancel for the client, delete, or keep.',
@@ -627,7 +627,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'The restart date moved',
             client: [
-              '**Goals and Services**, **Services and weekly goals**: click **Change dates** under the service.',
+              '**Goals and Services**, **Services and goals**: click **Change dates** under the service.',
             ],
             app: 'The reminder is set again for the new date.',
           },
@@ -644,7 +644,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'One service',
             client: [
-              '**Goals and Services**, **Services and weekly goals**: open the **…** menu on the service, click **End** and pick its last day.',
+              '**Goals and Services**, **Services and goals**: open the **…** menu on the service, click **End** and pick its last day.',
             ],
             schedule: [
               'The pop-up lists what is planned after that day. Choose cancel, delete or keep.',
@@ -727,7 +727,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'They prefer someone',
             client: [
-              '**Goals and Services**, **Services and weekly goals**: click the pencil on the service and pick the therapist.',
+              '**Goals and Services**, **Services and goals**: click the pencil on the service and pick the therapist.',
             ],
             app: 'That therapist is suggested first.',
           },
@@ -860,6 +860,17 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             app: 'The recurring session changes from that date, so later weeks follow.',
           },
           {
+            when: 'It goes to every 2 weeks',
+            client: [
+              '**Goals and Services**: click the discipline’s goal, then **New goal from a date**, and pick **Every 2 weeks**.',
+              '**Recurring sessions**: open the session, set **Repeats** to **Every 2 weeks** and check **First session** and the next dates.',
+            ],
+            schedule: [
+              'The app lists what is already planned in the weeks off. Untick a session the client is still coming to, then save.',
+            ],
+            app: 'A session you keep in a week off stays booked and is flagged until someone cancels or deletes it.',
+          },
+          {
             when: 'The whole service moves to another clinic',
             therapist: [
               'Check that they work at the new clinic at those times.',
@@ -896,10 +907,21 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'Every week',
             schedule: [
-              'Click **New session** and switch on **Repeats weekly**. Pick the days.',
+              'Click **New session** and switch on **Repeats**. Pick the days.',
               'Already booked once? Open it and click **Add to recurring sessions**.',
             ],
             app: 'The type is Recurring. The first weeks are booked now.',
+          },
+          {
+            when: 'Every 2 weeks',
+            client: [
+              '**Goals and Services**: set the goal to **Every 2 weeks** too, such as 1 session every 2 weeks.',
+            ],
+            schedule: [
+              'Click **New session**, switch on **Repeats** and pick **Every 2 weeks**. It counts from the week of **Starts on**.',
+              'Already booked once? Open it, click **Add to recurring sessions** and pick **Every 2 weeks**.',
+            ],
+            app: 'Nothing is made in the weeks between, and the therapist is free then for another client.',
           },
           {
             when: 'Just this once',
@@ -1073,6 +1095,7 @@ export const PROCEDURE_WARNINGS = [
   { kinds: ['time_off'], says: ['On time off', 'Time off requested for this day'], means: 'The therapist is away, or has asked to be. Approve or decline a request first.', go: 'time-off' },
   { kinds: ['not_time_off'], says: ['Marked as therapist time off, but they aren’t away then'], means: 'The status was copied with a week in Clockify, or the time off was removed. Set the usual status back.', go: 'cover-changes' },
   { kinds: ['coverage_again'], says: ['Coverage again at the same time as last week'], means: 'The same cover two weeks running. Give it back to the usual therapist, unless the cover carries on.', go: 'regular' },
+  { kinds: ['off_week'], says: ['Its recurring session is every 2 weeks, and this is an off week'], means: 'It was made before the recurring session went to every 2 weeks, or the weeks were switched. Cancel or delete it if the client isn’t coming.', go: 'cancel' },
   { kinds: ['outside_hours', 'hours_change', 'no_hours'], says: ['Outside their hours', 'Not working this day', 'No hours set to check against'], means: 'The session is outside the therapist’s weekly hours, or they have none entered.', go: 'hours' },
   { kinds: ['wrong_location', 'other_location'], says: ['Therapist works elsewhere then', 'This client usually has this service at…'], means: 'The therapist works at another location then, or it isn’t where the client usually has this service.', go: 'hours' },
   { kinds: ['travel_gap'], says: ['… min needed to travel', 'Prefers one location a day'], means: 'Their sessions at two locations are too close together. Move one of them.', go: 'regular' },

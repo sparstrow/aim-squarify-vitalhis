@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Repeat } from 'lucide-react';
 import { toast } from 'sonner';
-import { isWarningNote, type AddStandingPreview, type AddStandingResult } from '@vitalhis/shared';
+import { isWarningNote, type AddStandingPreview, type AddStandingResult, type RepeatWeeks } from '@vitalhis/shared';
 import { ErrorState } from '@/components/states';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { dayName, standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import { SCOPE_HELP } from '@/components/standing-scope-help';
+import { RepeatsSelect } from '@/components/schedule/repeats-field';
 import { api, ApiRequestError } from '@/lib/api';
 
 /**
@@ -37,10 +38,11 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const ids = useId();
   const [until, setUntil] = useState('');
-  const body = { endsOn: until || null };
+  const [everyWeeks, setEveryWeeks] = useState<RepeatWeeks>(1);
+  const body = { endsOn: until || null, everyWeeks };
   const preview = useQuery({
     // Not under 'appointments': adding refreshes those, and this must not be asked again then.
-    queryKey: ['standing-preview', id, until],
+    queryKey: ['standing-preview', id, until, everyWeeks],
     queryFn: () => api<AddStandingPreview>(`/appointments/${id}/standing-preview`, { method: 'POST', body }),
     placeholderData: keepPreviousData,
     retry: false,
@@ -70,7 +72,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
           </span>
           Add to recurring sessions?
         </DialogTitle>
-        <DialogDescription>{p?.existing ? 'The client already has this recurring session, so the appointment joins it.' : 'This appointment will repeat every week at the same time.'}</DialogDescription>
+        <DialogDescription>{p?.existing ? 'The client already has this recurring session, so the appointment joins it.' : 'This appointment will repeat at the same time.'}</DialogDescription>
       </DialogHeader>
       <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 text-sm">
         {add.error && (
@@ -98,7 +100,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
           <>
             <div className="rounded-lg border px-3 py-2.5">
               <p className="font-medium">
-                Every {dayName(p.weekday)}, {standingTimeText(p)}
+                {p.everyWeeks === 2 ? 'Every second' : 'Every'} {dayName(p.weekday)}, {standingTimeText(p)}
               </p>
               <p className="text-muted-foreground">{[p.serviceName, p.staffName, p.location, p.room].filter(Boolean).join(' · ')}</p>
               <p className="text-xs text-muted-foreground">
@@ -149,13 +151,21 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
             </div>
           </>
         )}
-        {(p ? !p.existing : !!until) && (
+        {(p ? !p.existing : !!until || everyWeeks === 2) && (
+          <>
+          <div className="space-y-1.5">
+            <HelpTarget help={SCOPE_HELP.repeats} label="Repeats">
+              <Label htmlFor={`${ids}-repeats`}>Repeats</Label>
+            </HelpTarget>
+            <RepeatsSelect id={`${ids}-repeats`} value={everyWeeks} onChange={setEveryWeeks} disabled={add.isPending} />
+          </div>
           <div className="space-y-1.5">
             <HelpTarget help={SCOPE_HELP.until} label="Until">
               <Label htmlFor={`${ids}-until`}>Until (optional)</Label>
             </HelpTarget>
             <Input id={`${ids}-until`} type="date" value={until} onChange={(e) => setUntil(e.target.value)} disabled={add.isPending} />
           </div>
+          </>
         )}
       </div>
       <DialogFooter>

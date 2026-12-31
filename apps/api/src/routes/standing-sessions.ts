@@ -1,12 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { STANDING_WARNING_LABELS, isWarningNote, standingSessionInputSchema, type AgreedSchedule } from '@vitalhis/shared';
+import { STANDING_WARNING_LABELS, isWarningNote, standingSessionInputSchema, type AgreedSchedule, type RepeatWeeks } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
-import { clientTakes, findClient, loadSchedule, type AgreedClient } from '../lib/agreed-schedule.ts';
+import { clientTakes, findClient, loadSchedule, repeatsOf, type AgreedClient } from '../lib/agreed-schedule.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
+import { repeatColumns } from '../lib/repeat.ts';
+import { dropOffWeekDrafts } from '../lib/standing-scope.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
 
@@ -46,10 +49,12 @@ interface Row {
   room: string | null;
   starts_on: string;
   ends_on: string | null;
+  every_weeks: RepeatWeeks;
+  anchor_week: string | null;
 }
 
 const gone = () => new HttpError(404, 'not_found', 'This recurring session no longer exists. Reload the page.');
-const values = (i: Input) => [i.serviceId, i.staffId, i.weekday, i.start, i.minutes, i.location, i.room, i.startsOn, i.endsOn];
+const values = (i: Input) => [i.serviceId, i.staffId, i.weekday, i.start, i.minutes, i.location, i.room, i.startsOn, i.endsOn, i.everyWeeks, i.anchorWeek];
 
 /** A therapist in the client's workspace. An inactive one may stay on the row it was already on. */
 async function checkStaff(tx: DbClient, client: AgreedClient, staffId: string, keep: string | null) {
@@ -89,6 +94,8 @@ const FIELD_NAMES = {
   room: 'room',
   startsOn: 'startsOn',
   endsOn: 'endsOn',
+  everyWeeks: 'everyWeeks',
+  anchorWeek: 'weeksOn',
 } as const;
 
 /**
@@ -106,7 +113,7 @@ export async function updateStandingSession(
 ): Promise<boolean> {
   const { rows } = await tx.query<Row>(
     `SELECT service_id, staff_id, weekday, left(start_time::text, 5) AS start, minutes, location, room,
-            to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+            to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, ${repeatColumns('standing_sessions')}
        FROM standing_sessions WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL FOR UPDATE`,
     [standingId, client.id],
   );
@@ -122,6 +129,7 @@ export async function updateStandingSession(
     room: r.room,
     startsOn: r.starts_on,
     endsOn: r.ends_on,
+    ...repeatsOf(r),
   };
   const input = next(before);
   if (input.serviceId !== before.serviceId && !(await clientTakes(tx, client.id, input.serviceId))) {
@@ -132,7 +140,7 @@ export async function updateStandingSession(
   if (!changed.length) return false;
   await tx.query(
     `UPDATE standing_sessions SET service_id = $2, staff_id = $3, weekday = $4, start_time = $5::time, minutes = $6, location = $7, room = $8,
-            starts_on = $9, ends_on = $10, updated_by = $11
+            starts_on = $9, ends_on = $10, every_weeks = $11, anchor_week = $12, updated_by = $13
       WHERE id = $1`,
     [standingId, ...values(input), req.auth!.user.id],
   );
@@ -145,8 +153,8 @@ export async function createStandingSession(tx: DbClient, req: FastifyRequest, c
   if (!(await clientTakes(tx, client.id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
   await checkStaff(tx, client, input.staffId, null);
   const { rows } = await tx.query<{ id: string }>(
-    `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
+    `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, every_weeks, anchor_week, created_by, updated_by)
+     VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $12, $13, $13) RETURNING id`,
     [client.id, ...values(input), req.auth!.user.id],
   );
   const id = rows[0]!.id;
@@ -196,8 +204,12 @@ export async function standingSessionRoutes(app: FastifyInstance, { config, db }
   app.put('/api/clients/:id/standing-sessions/:standingId', { preHandler: plan }, async (req) => {
     const { id, standingId } = rowParams.parse(req.params);
     const input = standingSessionInputSchema.parse(req.body);
+    const { dropOffWeeks } = z.object({ dropOffWeeks: z.stringbool().default(false) }).parse(req.query);
     return saveOne(req, id, async (tx, client) => {
       await updateStandingSession(tx, req, client, standingId, () => input);
+      // Asked in the pop-up: its drafts in the weeks it's off now go.
+      const draftsDropped = dropOffWeeks ? await dropOffWeekDrafts(tx, req.auth!.user.id, standingId, clinicToday(config.timeZone)) : 0;
+      if (draftsDropped) await audit(req, tx, 'client.standing_session_updated', id, { standingSessionId: standingId, changed: [], draftsDropped });
       return standingId;
     });
   });

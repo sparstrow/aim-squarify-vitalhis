@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import {
   isCancelledSession,
+  isOnWeek,
+  mondayOfWeek,
   standingSessionInputSchema,
+  type Repeats,
+  type RepeatWeeks,
   type AddStandingPreview,
   type AddStandingResult,
   type AppointmentCreate,
@@ -15,12 +19,13 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { loadJobSettings } from '../jobs/settings.ts';
 import { createStandingSession, deleteStandingSession } from '../routes/standing-sessions.ts';
-import { addDaysIso, clientTakes, findClient, loadStanding } from './agreed-schedule.ts';
+import { addDaysIso, clientTakes, findClient, loadStanding, repeatsOf } from './agreed-schedule.ts';
 import { nextMonday } from './auto-sessions.ts';
 import { loadClinicSettings, workSettingsSql } from './clinic-settings.ts';
 import { clinicToday, localSpan } from './clinic-time.ts';
 import { checkDrafts, type DraftToCheck } from './draft-checks.ts';
 import { HttpError } from './errors.ts';
+import { onWeekSql } from './repeat.ts';
 import { clockOf, isoWeekday, serviceByName } from './standing-scope.ts';
 
 /**
@@ -64,14 +69,15 @@ export async function joinStanding(
   );
 }
 
-/** The client's standing session at this weekly time (same service and therapist) with dates in common with from–to, or null. */
-async function sameStanding(q: DbClient, clientId: string, i: Pick<Input, 'serviceId' | 'staffId' | 'weekday' | 'start'>, from: string, to: string | null) {
-  const { rows } = await q.query<{ id: string; starts_on: string; ends_on: string | null }>(
-    `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on FROM standing_sessions
+/** The client's standing session at this weekly time (same service and therapist) with weeks and dates in common with from–to, or null. */
+async function sameStanding(q: DbClient, clientId: string, i: Pick<Input, 'serviceId' | 'staffId' | 'weekday' | 'start' | 'everyWeeks' | 'anchorWeek'>, from: string, to: string | null) {
+  const { rows } = await q.query<{ id: string; starts_on: string; ends_on: string | null; every_weeks: RepeatWeeks; anchor_week: string | null }>(
+    `SELECT id, every_weeks, to_char(anchor_week, 'YYYY-MM-DD') AS anchor_week, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on FROM standing_sessions
       WHERE client_id = $1 AND service_id = $2 AND staff_id = $3 AND weekday = $4 AND start_time = $5::time AND deleted_at IS NULL
         AND coalesce(ends_on, 'infinity'::date) >= $6::date AND starts_on <= coalesce($7::date, 'infinity'::date)
+        AND ($8::int = 1 OR every_weeks = 1 OR ((anchor_week - $9::date) / 7) % 2 = 0)
       ORDER BY starts_on LIMIT 1`,
-    [clientId, i.serviceId, i.staffId, i.weekday, i.start, from, to],
+    [clientId, i.serviceId, i.staffId, i.weekday, i.start, from, to, i.everyWeeks, i.anchorWeek],
   );
   return rows[0] ?? null;
 }
@@ -98,7 +104,7 @@ interface Entry {
 const roundStep = (n: number) => Math.round(n / STEP) * STEP;
 
 /** What adding this appointment does (inside a transaction): the standing session, and the appointments that join it. */
-async function plan(tx: DbClient, config: Config, entryId: string, endsOn: string | null) {
+async function plan(tx: DbClient, config: Config, entryId: string, endsOn: string | null, everyWeeks: RepeatWeeks) {
   const tz = config.timeZone;
   const { rows } = await tx.query<
     Entry & { client_id: string | null; staff_id: string | null; staff_name: string | null; workspace_id: string; clockify_project_id: string | null; clockify_user_id: string; location: string | null; room: string | null; linked: boolean }
@@ -133,6 +139,8 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
   const start = roundStep(span.startMin);
   const minutes = Math.max(STEP, roundStep((e.end_at.getTime() - e.start_at.getTime()) / 60_000));
   const today = clinicToday(tz);
+  // Every 2 weeks: counted from this appointment's week.
+  const repeats = { everyWeeks, anchorWeek: everyWeeks === 2 ? mondayOfWeek(span.date) : null };
 
   // Every upcoming appointment of the same client, therapist and service at this weekly time.
   const { rows: near } = await tx.query<Entry>(
@@ -151,6 +159,7 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
       ({ r, s }) =>
         r.id === e.id ||
         (s.weekday === span.weekday &&
+          isOnWeek(repeats, s.date) &&
           roundStep(s.startMin) === start &&
           Math.max(STEP, roundStep((r.end_at.getTime() - r.start_at.getTime()) / 60_000)) === minutes &&
           !cancelled(r)),
@@ -158,10 +167,12 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
   const firstDate = sameSlot.map(({ s }) => s.date).filter((d) => d >= today).sort()[0] ?? today;
   if (endsOn && endsOn < firstDate) throw new HttpError(400, 'ends_before_start', 'The last date is before the first session.');
 
-  const slot = { serviceId, staffId: e.staff_id, weekday: span.weekday, start: clockOf(start), minutes, location: e.location, room: e.location ? e.room : null };
+  const slot = { serviceId, staffId: e.staff_id, weekday: span.weekday, start: clockOf(start), minutes, location: e.location, room: e.location ? e.room : null, ...repeats };
   const existing = await sameStanding(tx, client.id, slot, firstDate, endsOn);
-  const input = parseInput({ ...slot, startsOn: existing?.starts_on ?? firstDate, endsOn: existing ? existing.ends_on : endsOn });
-  const joined = sameSlot.filter(({ r, s }) => r.id === e.id || ((!input.endsOn || s.date <= input.endsOn) && s.date >= input.startsOn));
+  // The one they have already may come on other weeks.
+  const kept = existing ? repeatsOf(existing) : repeats;
+  const input = parseInput({ ...slot, ...kept, startsOn: existing?.starts_on ?? firstDate, endsOn: existing ? existing.ends_on : endsOn });
+  const joined = sameSlot.filter(({ r, s }) => r.id === e.id || ((!input.endsOn || s.date <= input.endsOn) && s.date >= input.startsOn && isOnWeek(kept, s.date)));
   // One appointment per day: a second at the same time is a duplicate, not part of the series.
   const days = new Set<string>([span.date]);
   const list = joined.filter(({ r, s }) => r.id === e.id || (!days.has(s.date) && !!days.add(s.date)));
@@ -186,17 +197,18 @@ class RolledBack<T> extends Error {
 }
 
 /** What "Add to standing sessions" would do, with its warnings. Tried for real and rolled back, so the checks see it. */
-export async function previewAddStanding(db: Db, config: Config, req: FastifyRequest, entryId: string, endsOn: string | null): Promise<AddStandingPreview> {
+export async function previewAddStanding(db: Db, config: Config, req: FastifyRequest, entryId: string, { endsOn, everyWeeks }: { endsOn: string | null; everyWeeks: RepeatWeeks }): Promise<AddStandingPreview> {
   let body: AddStandingPreview;
   try {
     body = await withTransaction<AddStandingPreview>(db, async (tx) => {
-      const p = await plan(tx, config, entryId, endsOn);
+      const p = await plan(tx, config, entryId, endsOn, everyWeeks);
       const standingId = await carryOut(tx, req, p);
       const saved = (await loadStanding(tx, config, [p.client])).find((s) => s.id === standingId)!;
       throw new RolledBack<AddStandingPreview>({
         serviceName: saved.serviceName,
         staffName: saved.staffName,
         weekday: saved.weekday,
+        everyWeeks: saved.everyWeeks,
         start: saved.start,
         minutes: saved.minutes,
         location: saved.location,
@@ -225,9 +237,9 @@ export async function previewAddStanding(db: Db, config: Config, req: FastifyReq
   return body;
 }
 
-export async function addStanding(db: Db, config: Config, req: FastifyRequest, entryId: string, endsOn: string | null): Promise<AddStandingResult> {
+export async function addStanding(db: Db, config: Config, req: FastifyRequest, entryId: string, { endsOn, everyWeeks }: { endsOn: string | null; everyWeeks: RepeatWeeks }): Promise<AddStandingResult> {
   return withTransaction(db, async (tx) => {
-    const p = await plan(tx, config, entryId, endsOn);
+    const p = await plan(tx, config, entryId, endsOn, everyWeeks);
     const standingSessionId = await carryOut(tx, req, p);
     await writeAudit(tx, {
       ...auditContext(req),
@@ -278,7 +290,7 @@ async function upcomingDates(q: DbClient, config: Config, standingId: string, we
        JOIN services sv ON sv.id = ss.service_id
        LEFT JOIN disciplines dp ON dp.id = sv.discipline_id AND dp.deleted_at IS NULL
        JOIN staff st ON st.id = ss.staff_id
-      WHERE ss.id = $1 AND x.d >= ss.starts_on AND (ss.ends_on IS NULL OR x.d <= ss.ends_on)
+      WHERE ss.id = $1 AND x.d >= ss.starts_on AND (ss.ends_on IS NULL OR x.d <= ss.ends_on) AND ${onWeekSql('ss', 'x.d')}
         AND (c.start_date IS NULL OR c.start_date <= x.d) AND (c.last_day IS NULL OR c.last_day >= x.d)
         AND NOT EXISTS (SELECT 1 FROM draft_sessions d WHERE d.standing_session_id = ss.id AND d.on_date BETWEEN x.d - (ss.weekday - 1) AND x.d + (7 - ss.weekday))
       ORDER BY x.d`,
@@ -338,8 +350,9 @@ export async function startBookedStanding(
   const spans = c.sessions.map((s) => localSpan(new Date(s.start), new Date(s.end), tz));
   const start = clockOf(spans[0]!.startMin);
   const minutes = Math.round((new Date(c.sessions[0]!.end).getTime() - new Date(c.sessions[0]!.start).getTime()) / 60_000);
-  const { startsOn, endsOn } = c.standing;
-  const bad = spans.some((s) => clockOf(s.startMin) !== start || !weekdays.includes(s.weekday) || s.date < startsOn || (endsOn && s.date > endsOn));
+  const { startsOn, endsOn, everyWeeks } = c.standing;
+  const repeats: Repeats = { everyWeeks: everyWeeks ?? 1, anchorWeek: everyWeeks === 2 ? mondayOfWeek(startsOn) : null };
+  const bad = spans.some((s) => clockOf(s.startMin) !== start || !weekdays.includes(s.weekday) || s.date < startsOn || (endsOn && s.date > endsOn) || !isOnWeek(repeats, s.date));
   if (bad) throw new HttpError(400, 'bad_series', 'The sessions don’t match the weekly days and dates. Reload the page and try again.');
 
   const byDay = new Map<number, string>();
@@ -353,7 +366,7 @@ export async function startBookedStanding(
       throw new HttpError(400, 'service_not_taken', 'This service isn’t one the client takes. Add it to the client’s services first, or book a single session.');
     }
     for (const weekday of weekdays) {
-      input = parseInput({ serviceId, staffId: c.staffId, weekday, start, minutes, location: c.location, room: c.location ? c.room : null, startsOn, endsOn });
+      input = parseInput({ serviceId, staffId: c.staffId, weekday, start, minutes, location: c.location, room: c.location ? c.room : null, startsOn, endsOn, ...repeats });
       if (await sameStanding(tx, client.id, input, startsOn, endsOn)) {
         throw new HttpError(409, 'already_standing', 'This client already has this recurring session. Change it on Recurring sessions, or book a single session.');
       }
@@ -362,7 +375,7 @@ export async function startBookedStanding(
     // Dates left out: remembered as removed, so the job doesn't make them.
     for (const date of new Set(c.standing.skip)) {
       const standingId = byDay.get(isoWeekday(date));
-      if (!standingId || date < startsOn || (endsOn && date > endsOn)) continue;
+      if (!standingId || date < startsOn || (endsOn && date > endsOn) || !isOnWeek(repeats, date)) continue;
       await tx.query(
         `INSERT INTO draft_sessions (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by, deleted_at)
          VALUES ($1, $2, $3, $4, $5::date, $6::time, $7, $8, $9, $10, $10, now())`,

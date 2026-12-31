@@ -4,19 +4,19 @@ import type { HelpMap } from '@/components/help/types';
 export const STANDING_HELP = {
   page: {
     title: 'Weekly recurring sessions',
-    body: 'Every client’s regular weekly sessions: the day, time, therapist and place they’re normally booked. Each week’s draft starts from these.',
+    body: 'Every client’s regular sessions, every week or every 2 weeks: the day, time, therapist and place they’re normally booked. Each week’s draft starts from these.',
     note: 'Kept in VitalHIS only; nothing is booked in Clockify from this page.',
   },
   ownPage: {
     title: 'Weekly recurring sessions',
-    body: 'The sessions you have every week, with each client’s day, time, service, location and room. What is booked on a certain date is in the Calendar.',
+    body: 'The sessions you have every week or every 2 weeks, with each client’s day, time, service, location and room. What is booked on a certain date is in the Calendar.',
     note: 'You see only your own. The scheduling team changes them.',
   },
   tabs: {
     title: 'Current, To check, Ended, All',
     body: 'Current ones still have a date to come. To check are current ones with a warning. Ended ones have passed their Until date.',
   },
-  day: { title: 'Day', body: 'The weekday it repeats on, every week.' },
+  day: { title: 'Day', body: 'The weekday it repeats on. The Repeats column says if that’s every week or every 2 weeks.' },
   checks: {
     title: 'Warnings',
     body: 'How many problems it has, then what they are; OK means nothing was found. It checks what may not work on the next date it falls on: the therapist’s hours, location and last day, clashes (Dyad means two clients who can share the therapist in a service that allows dyads, such as ABA Direct), the client’s time off and times, and whether an assistant is needed.',

@@ -28,6 +28,7 @@ import {
   dyadRefusedText,
   travelGapText,
   type SessionType,
+  isOnWeek, type RepeatWeeks,
 } from '@vitalhis/shared';
 import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -57,6 +58,7 @@ import { formatDuration } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SessionTypeField } from '@/components/session-type';
 import { TherapistPicker, pickerTimes } from '@/components/therapist-picker/therapist-picker';
+import { RepeatsSelect } from '@/components/schedule/repeats-field';
 import { narrowServices } from '@/lib/service-therapists';
 import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
@@ -106,6 +108,7 @@ interface Form {
   /** Null while blank. */
   durationMinutes: number | null;
   repeat: boolean;
+  everyWeeks: RepeatWeeks;
   weekdays: number[];
   endMode: 'never' | 'count' | 'date';
   count: number;
@@ -135,6 +138,7 @@ function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
     startTime: d.startTime ?? nextHour(),
     durationMinutes: d.durationMinutes ?? 60,
     repeat: canRepeat && (d.repeatWeeks ?? 1) > 1,
+    everyWeeks: 1,
     weekdays: [fromInputDate(date)?.getDay() ?? 1],
     endMode: (d.repeatWeeks ?? 1) > 1 ? 'count' : 'never',
     count: d.repeatWeeks && d.repeatWeeks > 1 ? d.repeatWeeks : 10,
@@ -151,7 +155,7 @@ function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
 /** Sessions then that don't make a dyad with this client. */
 const doubleBooked = (c: { booked: number; dyad: unknown }) => c.booked > 0 && c.dyad !== 'ok';
 
-export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'weekdays' | 'endMode' | 'count' | 'until'>): Date[] {
+export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'everyWeeks' | 'weekdays' | 'endMode' | 'count' | 'until'>): Date[] {
   const day = fromInputDate(f.date);
   const m = /^(\d{2}):(\d{2})$/.exec(f.startTime);
   if (!day || !m) return [];
@@ -162,7 +166,7 @@ export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'wee
   const out: Date[] = [];
   for (let i = 0, d = day; i < MAX_SPAN_DAYS && out.length < limit; i++, d = addDays(day, i)) {
     if (until && d > until) break;
-    if (f.weekdays.includes(d.getDay())) out.push(at(d));
+    if (f.weekdays.includes(d.getDay()) && isOnWeek({ everyWeeks: f.everyWeeks, anchorWeek: f.date }, toInputDate(d))) out.push(at(d));
   }
   return out;
 }
@@ -459,6 +463,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                   weekdays: form.weekdays.map((d) => d || 7),
                   startsOn: form.date,
                   endsOn,
+                  everyWeeks: form.everyWeeks,
                   skip: all.filter((d) => skipped.has(key(d))).map(toInputDate),
                 },
               }
@@ -894,13 +899,13 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
               </span>
               <span className="flex-1">
                 <HelpTarget help={APPOINTMENTS_HELP.repeats}>
-                  <span className="text-sm font-medium">Repeats weekly</span>
+                  <span className="text-sm font-medium">Repeats</span>
                 </HelpTarget>
                 {!canRepeat && <span className="block text-xs text-muted-foreground">Needs the “Plan schedules” permission</span>}
               </span>
               <Switch
                 id={`${ids}-repeat`}
-                aria-label="Repeats weekly"
+                aria-label="Repeats"
                 checked={form.repeat}
                 disabled={!canRepeat}
                 onCheckedChange={(repeat) => set({ repeat, ...(repeat && !form.weekdays.length ? { weekdays: [fromInputDate(form.date)?.getDay() ?? 1] } : {}) })}
@@ -909,6 +914,10 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
 
             {form.repeat && (
               <div className="space-y-3 border-t pt-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-every`}>How often</Label>
+                  <RepeatsSelect id={`${ids}-every`} value={form.everyWeeks} onChange={(everyWeeks) => set({ everyWeeks })} disabled={locked} />
+                </div>
                 <div className="space-y-1.5">
                   <HelpTarget help={APPOINTMENTS_HELP.repeatDays} label="Repeat days">
                     <span className="text-sm font-medium" id={`${ids}-days`}>
@@ -976,7 +985,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                     <span>
                       Sessions up to {rowDate.format(all[all.length - 1])} are booked now.{' '}
                       {jobOn
-                        ? 'Make sessions ahead adds the later ones every week, with the default status and no tags.'
+                        ? 'Make sessions ahead adds the later ones, with the default status and no tags.'
                         : 'Later ones won’t be made: Make sessions ahead is switched off in Settings, Scheduled jobs.'}
                     </span>
                   </p>

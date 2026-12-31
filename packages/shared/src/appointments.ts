@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BULK_EDIT_MAX } from './limits.ts';
+import { repeatWeeksSchema } from './repeat.ts';
 import { usualLocationSchema } from './service-locations.ts';
 import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
@@ -441,6 +442,8 @@ export const appointmentCreateSchema = z
         weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
         startsOn: z.iso.date(),
         endsOn: z.iso.date().nullable(),
+        /** Every 2 weeks: counted from the week of `startsOn`. */
+        everyWeeks: repeatWeeksSchema.default(1),
         /** Dates left out on purpose: never made later either. */
         skip: z.array(z.iso.date()).max(APPOINTMENT_CREATE_MAX),
       })

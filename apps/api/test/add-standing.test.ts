@@ -252,6 +252,22 @@ describe('repeats weekly', () => {
     expect((await sessionsOf('REPEAT')).filter((s) => s.date === day(2, 1))).toMatchObject([{ start: '17:00' }]);
   });
 
+  it('books and makes only its own weeks when it is every 2 weeks, and refuses a date in a week it is off', async () => {
+    const book = async (...weeks: number[]) => post('CHOSEN', await Promise.all(weeks.map((w) => spanOf(day(w, 4), '08:00'))), { standing: standing({ weekdays: [4], startsOn: day(0, 4), everyWeeks: 2 }) });
+    expect((await book(0, 1)).json().error.code).toBe('bad_series');
+    expect((await book(0, 2)).statusCode).toBeLessThan(300);
+    const { rows } = await t.db.query(`SELECT every_weeks, to_char(anchor_week, 'YYYY-MM-DD') AS anchor FROM standing_sessions s JOIN clients c ON c.id = s.client_id WHERE c.clockify_project_id = $1 AND s.weekday = 4 AND s.deleted_at IS NULL`, [project('CHOSEN')]);
+    expect(rows).toEqual([{ every_weeks: 2, anchor: W1 }]);
+    await runJob();
+    const thursdays = async () => (await sessionsOf('CHOSEN')).filter((s) => s.start === '08:00').map((s) => s.date);
+    expect(await thursdays()).not.toContain(day(1, 4));
+    expect(await thursdays()).toEqual(expect.arrayContaining([day(0, 4), day(2, 4)]));
+    // Taken away again: the tests after this one look at this client's Tuesdays.
+    await t.db.query(`DELETE FROM draft_sessions WHERE standing_session_id IN (SELECT s.id FROM standing_sessions s JOIN clients c ON c.id = s.client_id WHERE c.clockify_project_id = $1)`, [project('CHOSEN')]);
+    await t.db.query(`DELETE FROM standing_sessions s USING clients c WHERE c.id = s.client_id AND c.clockify_project_id = $1`, [project('CHOSEN')]);
+    await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_project_id = $1`, [project('CHOSEN')]);
+  });
+
   it('selected appointments: a new time and therapist on the ticked dates only', async () => {
     const dates = [day(0, 2), day(1, 2), day(2, 2)];
     await post('CHOSEN', await Promise.all(dates.map((d) => spanOf(d, '14:00'))), { standing: { weekdays: [2], startsOn: day(0, 2), endsOn: day(2, 2), skip: [] } });

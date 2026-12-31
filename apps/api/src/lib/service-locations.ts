@@ -4,6 +4,7 @@ import { cancelledSql, loadClinicSettings, loadNameRules } from './clinic-settin
 import { currentStandingSql } from './client-missing.ts';
 import { clinicToday } from './clinic-time.ts';
 import type { DbClient } from '../db/pool.ts';
+import { nextRepeatSql } from './repeat.ts';
 
 /** Where a client has each service. Callers check permissions and audit. */
 
@@ -99,7 +100,7 @@ export async function previewServiceLocation(
   const span = (date: string, start: string, minutes: string) =>
     `to_char(${date}, 'YYYY-MM-DD') AS date, extract(isodow FROM ${date})::int AS weekday, (extract(epoch FROM ${start}) / 60)::int AS start, ${minutes} AS minutes`;
   const from = `GREATEST(ss.starts_on, $4::date)`;
-  const next = `(${from} + (ss.weekday - extract(isodow FROM ${from})::int + 7) % 7)`;
+  const next = nextRepeatSql('ss', from);
   const standing = await q.query<Row>(`SELECT ss.staff_id, ${span(next, 'ss.start_time', 'ss.minutes')} FROM ${standingElsewhere(today)}`, [clientId, serviceId, value, today]);
   const drafts = await q.query<Row>(`SELECT d.staff_id, ${span('d.on_date', 'd.start_time', 'd.minutes')} FROM ${DRAFTS_ELSEWHERE}`, [clientId, serviceId, value, today]);
   const local = `(e.start_at AT TIME ZONE $5)`;

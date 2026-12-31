@@ -2,6 +2,7 @@ import { CLIENT_MISSING, PLAN_ONLY_MISSING, isAssistantService, isFeeService, se
 import type { DbClient } from '../db/pool.ts';
 import { staffRowOnSql } from './client-flags.ts';
 import { loadNameRules } from './clinic-settings.ts';
+import { nextRepeatSql } from './repeat.ts';
 
 /**
  * What scheduling needs and a client doesn't have yet (packages/shared/src/client-missing.ts), as SQL
@@ -18,7 +19,7 @@ export const currentSql = (alias: string, today: string) => `${alias}.deleted_at
 /** A recurring session with a date still to come: the same rule as `checkedOn` (agreed-schedule.ts). */
 export const currentStandingSql = (alias: string, today: string) => {
   const from = `GREATEST(${alias}.starts_on, ${day(today)})`;
-  return `${alias}.deleted_at IS NULL AND (${alias}.ends_on IS NULL OR ${alias}.ends_on >= ${from} + (${alias}.weekday - EXTRACT(ISODOW FROM ${from})::int + 7) % 7)`;
+  return `${alias}.deleted_at IS NULL AND (${alias}.ends_on IS NULL OR ${alias}.ends_on >= ${nextRepeatSql(alias, from)})`;
 };
 
 export const hasGoalSql = (today: string) => `EXISTS (SELECT 1 FROM client_goals cg WHERE cg.client_id = c.id AND ${currentSql('cg', today)})`;

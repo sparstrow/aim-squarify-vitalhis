@@ -33,7 +33,7 @@ describe('client summary', () => {
     thisWeek: [{ serviceName: 'ABA Direct - Clinic', minutes: 180, cancelled: false }, { serviceName: 'aba direct -  clinic', minutes: 180, cancelled: true }],
   };
   const standing = (weekday: number, x: Partial<StandingSession> = {}): StandingSession => ({
-    id: `s${weekday}`, clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', staffId: 'alex', staffName: 'Alex Rivera', weekday, start: '09:00', minutes: 180, location: 'Main Clinic', room: null, startsOn: '2026-01-05', endsOn: null, checkedOn: '2026-12-28', warnings: [], ...x,
+    id: `s${weekday}`, clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', staffId: 'alex', staffName: 'Alex Rivera', weekday, start: '09:00', minutes: 180, location: 'Main Clinic', room: null, startsOn: '2026-01-05', endsOn: null, everyWeeks: 1, anchorWeek: null, checkedOn: '2026-12-28', warnings: [], ...x,
   });
   const agreed = {
     goals: [{ id: 'g', clientId: 'c', disciplineId: 'd-aba', serviceId: null, name: 'ABA', services: [{ id: 'aba', name: 'ABA Direct - Clinic' }], unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
@@ -66,6 +66,15 @@ describe('client summary', () => {
   it('groups days, and says when a recurring session starts or ends', () => {
     const lines = run({ agreed: { ...agreed, standing: [standing(1), standing(2), standing(3), standing(4), standing(5, { startsOn: '2027-01-08', start: '13:30', minutes: 60, location: null }), standing(6, { endsOn: '2026-11-30', checkedOn: null }), standing(3, { id: 'over', start: '14:00', endsOn: '2026-12-29', checkedOn: null })] } });
     expect(text(lines).plan).toBe('ABA Direct - Clinic with Alex Rivera on Monday to Thursday, 9 AM to 12 PM, at Main Clinic. ABA Direct - Clinic with Alex Rivera on Friday, 1:30 PM to 2:30 PM, from Fri, Jan 8, 2027.');
+  });
+
+  it('says when a recurring session is every 2 weeks, and counts both weeks of a goal for 2 weeks', () => {
+    const two = { everyWeeks: 2 as const, anchorWeek: '2026-12-28' };
+    const lines = run({ agreed: { ...agreed, goals: [{ ...agreed.goals[0]!, everyWeeks: 2, amount: 9, otherWeek: [180] }], standing: [standing(1, two), standing(3), standing(4, { ...two, anchorWeek: '2026-12-21' })] } });
+    expect(text(lines).plan).toBe(
+      'ABA Direct - Clinic with Alex Rivera on Monday, 9 AM to 12 PM, every 2 weeks (next on Mon, Dec 28), at Main Clinic. ABA Direct - Clinic with Alex Rivera on Wednesday, 9 AM to 12 PM, at Main Clinic. ABA Direct - Clinic with Alex Rivera on Thursday, 9 AM to 12 PM, every 2 weeks (next on Thu, Dec 24), at Main Clinic.',
+    );
+    expect(text(lines).week).toContain('ABA has all 9 hours agreed for these 2 weeks, counting the cancelled one.');
   });
 
   it('says which services are paused now or later, and until when', () => {
@@ -185,12 +194,14 @@ describe('staff summary', () => {
   });
 
   it('counts their usual week, later ones apart and ended ones not at all', () => {
-    const rec = (weekday: number, x: Partial<StandingSession> = {}) => ({ id: `r${weekday}`, weekday, minutes: 90, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [], ...x }) as unknown as StandingSession;
+    const rec = (weekday: number, x: Partial<StandingSession> = {}) => ({ id: `r${weekday}`, weekday, minutes: 90, everyWeeks: 1, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [], ...x }) as unknown as StandingSession;
     const recurring = [rec(1), rec(2, { warnings: [{ kind: 'client_excluded' }] }), rec(3, { warnings: [{ kind: 'no_hours' }] }), rec(4, { startsOn: '2027-01-07' }), rec(5, { checkedOn: null, warnings: [{ kind: 'client_excluded' }] })];
     const lines = run({ recurring });
     expect(text(lines).plan).toBe('3 recurring sessions a week, 4.5 h in all, on Monday to Wednesday. 1 more starts later.');
     expect(text(lines).look).toBe('1 recurring session needs checking.');
     expect(lines.find((l) => l.key === 'plan')!.tab).toBe('recurring');
+    // One that is every 2 weeks counts for half.
+    expect(text(run({ recurring: [rec(1), rec(2, { everyWeeks: 2 })] })).plan).toBe('2 recurring sessions (1 of them every 2 weeks), about 2.3 h a week, on Monday and Tuesday.');
   });
 
   it('leaves out what the reader can’t see', () => {
@@ -223,7 +234,7 @@ describe('staff summary', () => {
       member: { ...member, lastDay: '2027-01-29', services: [service('aba', 'ABA Direct - Clinic', { needsReview: true })] },
       availability: { ...availability, requests: [{}] as Availability['requests'] },
       timeOff: [off({ bookedSessions: 3 }), off({ id: 'd', status: 'declined', bookedSessions: 2 }), off({ id: 'o', startsOn: '2026-12-01', endsOn: '2026-12-02', bookedSessions: 1 })],
-      recurring: [{ id: 'r', weekday: 2, minutes: 90, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [{ kind: 'client_excluded' }] }] as unknown as StandingSession[],
+      recurring: [{ id: 'r', weekday: 2, minutes: 90, everyWeeks: 1, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [{ kind: 'client_excluded' }] }] as unknown as StandingSession[],
     };
     const caseload = { rows: [row('c', 'Chloe Nguyen (CN)'), row('c', 'Chloe Nguyen (CN)', { serviceId: 'sup' }), row('k', 'Kai Bennett (KB)')] };
     expect(staffToCheck({ ...input, caseload, today: TODAY })).toEqual({ orphans: 2, undecided: 3, recurring: 1, requests: 1, review: 1 });

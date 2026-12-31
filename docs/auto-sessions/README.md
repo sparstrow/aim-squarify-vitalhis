@@ -24,7 +24,9 @@ It is safe to run again: a second run on the same day adds and publishes nothing
 
 The result of a run: weeks looked at, new draft weeks, sessions added, published, linked, failed, published sessions with warnings now, weeks skipped, and whether Clockify was off.
 
-Weeks booked by **Repeats weekly**, joined by **Add to recurring sessions**, or left out when booking already have a row for their recurring session, so the job doesn't make them again ([recurring-appointments](../recurring-appointments/README.md)).
+A recurring session that is [every 2 weeks](../every-two-weeks/README.md) is made in its own weeks only.
+
+Weeks booked by **Repeats**, joined by **Add to recurring sessions**, or left out when booking already have a row for their recurring session, so the job doesn't make them again ([recurring-appointments](../recurring-appointments/README.md)).
 
 Sessions the job made stay linked to their recurring session (`draft_sessions.standing_session_id` and `clockify_entry_id`), which is what lets them be changed together later: editing one in Appointments or a calendar can change the recurring session from that date and every session already made from it ("This and following"), or only the ticked ones ([appointments](../appointments/README.md)); and editing a recurring session can offer to change the sessions already made ([standing-sessions](../standing-sessions/README.md)).
 

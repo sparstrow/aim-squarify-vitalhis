@@ -1,7 +1,6 @@
-import { availabilityChecks, availabilityConflict, toMinutes, type AvailabilitySchedule, type HoursPreview, type HoursRequest } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, nextRepeat, toMinutes, type AvailabilitySchedule, type HoursPreview, type HoursRequest } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
-import { nextWeekday } from './agreed-schedule.ts';
 import { loadClinicSettings } from './clinic-settings.ts';
 import { localSpan } from './clinic-time.ts';
 import { byKindAndDate, clock, countOutside, plannedSessions } from './planned-sessions.ts';
@@ -221,7 +220,7 @@ export async function sessionsOutside(
   const turns = [from, ...[...before, ...after].map((s) => s.startsOn).filter((d): d is string => !!d && d > from)].sort();
   for (const r of planned.standing)
     for (const d of turns) {
-      const date = nextWeekday(d > r.startsOn ? d : r.startsOn, r.weekday);
+      const date = nextRepeat(r, r.weekday, d > r.startsOn ? d : r.startsOn);
       if ((to && date > to) || (r.endsOn && date > r.endsOn)) continue;
       if (add('standing', date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r)) break;
     }

@@ -44,7 +44,7 @@ export const APPOINTMENTS_HELP = {
   sessionType: {
     title: 'Session type',
     body: 'Recurring: a weekly session, from the client’s recurring sessions. One-time: just for that day; add a note to say why. Coverage: a therapist standing in for someone else that day. The app fills it in, and it’s saved in Clockify.',
-    note: 'A session that belongs to a recurring session gets its type by itself: Recurring, or Coverage when someone else has it that day. To make a session repeat every week, use Add to recurring sessions.',
+    note: 'A session that belongs to a recurring session gets its type by itself: Recurring, or Coverage when someone else has it that day. To make a session repeat, use Add to recurring sessions.',
   },
   coveringFor: {
     title: 'Covering for',
@@ -97,22 +97,22 @@ export const APPOINTMENTS_HELP = {
     note: 'Warning only. Book a therapist assistant session for the same client covering the same time to clear it.',
   },
   recurring: {
-    title: 'Repeats every week',
-    body: 'The repeat symbol after a client’s name means the session repeats every week: it is part of the client’s recurring session.',
+    title: 'Repeats',
+    body: 'The repeat symbol after a client’s name means the session repeats, every week or every 2 weeks: it is part of the client’s recurring session.',
     note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, all events, or the dates you select. Sessions that already happened are never changed that way.',
   },
   addStanding: {
     title: 'Add to recurring sessions',
-    body: 'Makes this appointment repeat every week as one of the client’s recurring sessions. You see what will happen and confirm first.',
+    body: 'Makes this appointment repeat, every week or every 2 weeks, as one of the client’s recurring sessions. You see what will happen and confirm first.',
     note: 'Appointments already booked at the same weekly time join it. The weekly job books the weeks after that.',
   },
   repeats: {
-    title: 'Repeats weekly',
-    body: 'Makes a recurring session for the client on each day you pick.',
+    title: 'Repeats',
+    body: 'Makes a recurring session for the client on each day you pick, every week or every 2 weeks. Every 2 weeks is counted from the week of Starts on.',
     note: 'Needs the “Plan schedules” permission.',
   },
   repeatDays: {
-    title: 'Repeats weekly: days',
+    title: 'Repeats: days',
     body: 'Each day becomes a recurring session for the client, from the date above. The first weeks are listed below and booked now; any one can be left out, for example a holiday.',
     note: 'Make sessions ahead books the later weeks. The client must have the service on their profile.',
   },

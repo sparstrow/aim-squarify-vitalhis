@@ -443,6 +443,20 @@ describe('planning', () => {
     expect(fake.updates).toHaveLength(0);
   });
 
+  it('adds one every 2 weeks, and changes a weekly one to it only after saying what is in the weeks off', async () => {
+    const two = async () => (await standing()) as unknown as { id: string; start: string; everyWeeks: number; anchorWeek: string | null }[];
+    expect(await use('add_standing_session', { ...base(), everyWeeks: 2 })).toEqual({ saved: true });
+    const [s] = await two();
+    expect(s).toMatchObject({ everyWeeks: 2, anchorWeek: expect.any(String) });
+    // Another change keeps how often it comes, and its weeks.
+    expect(await use('change_standing_session', { clientId, standingSessionId: s!.id, start: '13:00' })).toEqual({ saved: true });
+    expect((await two())[0]).toMatchObject({ start: '13:00', everyWeeks: 2, anchorWeek: s!.anchorWeek });
+    expect(await use('change_standing_session', { clientId, standingSessionId: s!.id, everyWeeks: 1 })).toEqual({ saved: true });
+    expect((await two())[0]).toMatchObject({ everyWeeks: 1, anchorWeek: null });
+    expect(await use('change_standing_session', { clientId, standingSessionId: s!.id, everyWeeks: 2 })).toEqual({ saved: true });
+    expect((await two())[0]).toMatchObject({ everyWeeks: 2 });
+  });
+
   it('adds a client’s time off, says which sessions are booked then, and changes it', async () => {
     const list = async () => (await use('view', { what: 'client_schedule', id: clientId })).timeOff as { id: string; startsOn: string; endsOn: string; start: string | null }[];
     await t.db.query(`UPDATE client_time_off SET deleted_at = now() WHERE deleted_at IS NULL`);
@@ -475,6 +489,8 @@ describe('weekly goals and when a client can come', () => {
     const changed = await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 3, endsOn: dayAt(60) });
     expect(changed.goal).toMatchObject({ goalId: renewed.goal.goalId, startsOn: dayAt(5), endsOn: dayAt(60) });
     expect((await schedule()).goals).toHaveLength(2);
+    const two = await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, unit: 'sessions', amount: 1, everyWeeks: 2 });
+    expect(two.goal.goal).toBe('1 session every 2 weeks · 45 min each');
 
     expect((await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 1.1 })).error).toBe('Check these fields: amount.');
     expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already a goal/);

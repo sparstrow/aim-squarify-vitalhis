@@ -11,6 +11,8 @@ import {
   standingExportSchema,
   standingQuerySchema,
   standingSessionInputSchema,
+  REPEAT_LABELS,
+  weekMinutes,
   type BookingStatus,
   type StandingBulkResult,
   type StandingExportColumn,
@@ -232,6 +234,7 @@ function exportColumns(keys: readonly StandingExportColumn[]): XlsxColumn<Standi
   const columns: Record<StandingExportColumn, XlsxColumn<StandingListRow>> = {
     client: { header: 'Client', width: 28, cell: (r) => textCell(r.clientName) },
     day: { header: 'Day', width: 12, cell: (r) => textCell(WEEKDAY_NAMES[r.weekday - 1]) },
+    repeats: { header: 'Repeats', width: 14, cell: (r) => textCell(REPEAT_LABELS[r.everyWeeks]) },
     start: { header: 'Start', width: 10, cell: (r) => textCell(r.start) },
     end: { header: 'End', width: 10, cell: (r) => textCell(clock(startMinutes(r) + r.minutes)) },
     duration: { header: 'Duration', width: 12, cell: (r) => numberCell(r.minutes / 1440, '[h]:mm') },
@@ -277,7 +280,7 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
         const id = key === null ? '' : `v:${key.toLowerCase()}`;
         const g = byKey.get(id) ?? { key, count: 0, minutes: 0 };
         g.count++;
-        g.minutes += s.minutes;
+        g.minutes += weekMinutes([s]);
         byKey.set(id, g);
       }
       groups = [...byKey.values()];
@@ -290,7 +293,7 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
       rows: page,
       page: q.page,
       pageSize: q.pageSize,
-      summary: { count: rows.length, minutes: rows.reduce((sum, s) => sum + s.minutes, 0), withWarnings: rows.filter(needsCheck).length },
+      summary: { count: rows.length, minutes: weekMinutes(rows), withWarnings: rows.filter(needsCheck).length },
       tabCounts: { current: count('current'), to_check: count('to_check'), ended: count('ended'), all: matches.length },
       ...(groups ? { groups } : {}),
       disciplines,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BULK_EDIT_MAX, SERIES_KINDS } from './appointments.ts';
+import { repeatWeeksSchema } from './repeat.ts';
 import { draftWarningSchema, standingWarningSchema } from './schedule.ts';
 
 /**
@@ -141,12 +142,31 @@ export const standingApplyMadeSchema = z.object({
 });
 export type StandingApplyMade = z.input<typeof standingApplyMadeSchema>;
 
+/**
+ * Before a recurring session becomes every 2 weeks (or changes weeks): `POST /api/standing-sessions/off-weeks` answers what is
+ * booked or drafted from it, from today, in the weeks it would be off. Saves nothing.
+ */
+export const offWeeksQuerySchema = z.object({ standingSessionId: z.string().uuid(), anchorWeek: z.iso.date() });
+export type OffWeeksQuery = z.input<typeof offWeeksQuerySchema>;
+export const offWeeksSchema = z.object({
+  /** Booked ones, soonest first; `late` is inside the notice hours. */
+  sessions: z.array(madeSessionSchema),
+  /** Draft sessions not in Clockify yet. */
+  drafts: z.number().int(),
+  noticeHours: z.number().int(),
+  /** May this person delete booked sessions? */
+  canDelete: z.boolean(),
+});
+export type OffWeeks = z.infer<typeof offWeeksSchema>;
+
 // ─── "Add to standing sessions": an appointment that isn't part of one ───
 
 /** `POST /api/appointments/:id/standing-preview` and `POST /api/appointments/:id/standing`. */
 export const addStandingSchema = z.object({
   /** Last date it repeats (YYYY-MM-DD), or null to keep going. Not used when the standing session already exists. */
   endsOn: z.iso.date().nullable(),
+  /** Every 2 weeks: counted from this appointment's week. */
+  everyWeeks: repeatWeeksSchema.default(1),
 });
 export type AddStanding = z.input<typeof addStandingSchema>;
 
@@ -155,6 +175,7 @@ export const addStandingPreviewSchema = z.object({
   staffName: z.string(),
   /** ISO weekday, 1 = Monday. */
   weekday: z.number().int(),
+  everyWeeks: repeatWeeksSchema,
   start: z.string(),
   minutes: z.number().int(),
   location: z.string().nullable(),

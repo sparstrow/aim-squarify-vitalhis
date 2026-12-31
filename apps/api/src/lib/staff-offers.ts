@@ -1,7 +1,6 @@
-import { isFeeService, notOffered, toMinutes, type NameRules, type NotOffered, type OfferedService, type ServicesPreview } from '@vitalhis/shared';
+import { isFeeService, nextRepeat, notOffered, toMinutes, type NameRules, type NotOffered, type OfferedService, type ServicesPreview } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
-import { nextWeekday } from './agreed-schedule.ts';
 import { loadNameRules } from './clinic-settings.ts';
 import { localSpan } from './clinic-time.ts';
 import { byKindAndDate, clock, plannedSessions } from './planned-sessions.ts';
@@ -79,7 +78,7 @@ export async function sessionsNotOffered(
   const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const turns = [...(before ?? []), ...after].flatMap((o) => [o.startsOn, o.endsOn && nextDay(o.endsOn)]).filter((d): d is string => !!d && d > from);
   for (const r of planned.standing) {
-    const dates = [from, ...turns].map((d) => nextWeekday(d > r.startsOn ? d : r.startsOn, r.weekday)).sort();
+    const dates = [from, ...turns].map((d) => nextRepeat(r, r.weekday, d > r.startsOn ? d : r.startsOn)).sort();
     const date = dates.find((d) => (!r.endsOn || d <= r.endsOn) && lost(r, d));
     if (date) add('standing', date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r);
   }

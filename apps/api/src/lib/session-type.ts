@@ -1,8 +1,9 @@
-import { normName, SESSION_TYPES, type NameRules, type SessionType, type SessionTypeInfo } from '@vitalhis/shared';
+import { isOnWeek, normName, SESSION_TYPES, type NameRules, type RepeatWeeks, type SessionType, type SessionTypeInfo } from '@vitalhis/shared';
 import type { ClockifyClient } from '../clockify/client.ts';
 import type { DbClient } from '../db/pool.ts';
 import { loadNameRules, nameLiteral, normNameSql } from './clinic-settings.ts';
 import { HttpError } from './errors.ts';
+import { repeatColumns } from './repeat.ts';
 
 /**
  * What kind of session a Clockify entry is, and who was covered (packages/shared/src/session-type.ts).
@@ -85,14 +86,14 @@ export async function standingStaffAtSpans(
   spans: readonly { date: string; weekday: number; startMin: number; endMin: number }[],
 ): Promise<(string | null)[]> {
   if (!projectId || !serviceName || !spans.length) return spans.map(() => null);
-  const { rows } = await q.query<{ staff_id: string; weekday: number; from: number; to: number; starts_on: string; ends_on: string | null }>(
-    `SELECT s.staff_id, s.weekday::int AS weekday, (extract(epoch FROM s.start_time) / 60)::int AS "from", (extract(epoch FROM s.start_time) / 60)::int + s.minutes AS "to",
+  const { rows } = await q.query<{ staff_id: string; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null; from: number; to: number; starts_on: string; ends_on: string | null }>(
+    `SELECT s.staff_id, s.weekday::int AS weekday, ${repeatColumns('s')}, (extract(epoch FROM s.start_time) / 60)::int AS "from", (extract(epoch FROM s.start_time) / 60)::int + s.minutes AS "to",
             to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on
        FROM standing_sessions s JOIN clients c ON c.id = s.client_id AND c.deleted_at IS NULL JOIN services sv ON sv.id = s.service_id
       WHERE c.workspace_id = $1 AND c.clockify_project_id = $2 AND sv.name = $3 AND s.deleted_at IS NULL ORDER BY s.start_time, s.id`,
     [workspaceId, projectId, serviceName],
   );
-  return spans.map((x) => rows.find((r) => r.weekday === x.weekday && r.from < x.endMin && x.startMin < r.to && r.starts_on <= x.date && (!r.ends_on || x.date <= r.ends_on))?.staff_id ?? null);
+  return spans.map((x) => rows.find((r) => r.weekday === x.weekday && isOnWeek({ everyWeeks: r.every_weeks, anchorWeek: r.anchor_week }, x.date) && r.from < x.endMin && x.startMin < r.to && r.starts_on <= x.date && (!r.ends_on || x.date <= r.ends_on))?.staff_id ?? null);
 }
 
 /** Keep who was covered (null = nobody, or not known) for a session. */

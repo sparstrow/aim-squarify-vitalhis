@@ -1074,8 +1074,8 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen, onDuplicat
           {a.recurring && (
             <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
               <Repeat className="size-3.5" aria-hidden="true" />
-              <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Repeats every week">
-                {a.recurring === 'standing' ? 'Part of a weekly recurring session' : 'Part of a weekly series booked together'}
+              <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Repeats">
+                {a.recurring === 'standing' ? 'Part of a recurring session' : 'Part of a weekly series booked together'}
               </HelpTarget>
             </p>
           )}

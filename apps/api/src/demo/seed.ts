@@ -8,6 +8,7 @@
  * same password as the dev app even after it was changed there.
  */
 import pg from 'pg';
+import { isOnWeek } from '@vitalhis/shared';
 import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { migrate } from '../db/migrate.ts';
@@ -246,7 +247,10 @@ for (const [i, [c, name, relationship, email]] of PARENTS.entries())
     [C(c).id, name, relationship, email, `(555) 010-${String(i + 101).padStart(4, '0')}`, ownerId, PARENTS.length - i]);
 
 // ---------------------------------------------------------------- standing sessions (the agreed weekly plan)
-type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null];
+type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null, everyTwoWeeks?: 'this' | 'next'];
+/** Every 2 weeks: a Monday of a week it's on. */
+const anchorOf = (r: Standing) => (r[8] ? (r[8] === 'this' ? thisMonday : nextMonday) : null);
+const isOn = (r: Standing, monday: string) => !r[8] || isOnWeek({ everyWeeks: 2, anchorWeek: anchorOf(r) }, monday);
 const STANDING: Standing[] = [
   ['AT', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3, 5], '09:00', 180, 'Main Clinic', 'Room 1'],
   ['BC', 'ABA Direct - Clinic', 'Alex Rivera', [2, 4], '09:00', 180, 'Main Clinic', 'Room 1'],
@@ -268,6 +272,9 @@ const STANDING: Standing[] = [
   ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
   // Fridays Mason shares Leo with Hana: a dyad.
   ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],
+  // Every 2 weeks, on opposite weeks: Jordan has one hour on Wednesdays for the two of them.
+  ['DB', 'Speech Therapy - Clinic', 'Jordan Lee', [3], '14:00', 60, 'West Clinic', 'Speech Room', 'next'],
+  ['EF', 'Speech Therapy - Clinic', 'Jordan Lee', [3], '14:00', 60, 'West Clinic', 'Speech Room', 'this'],
   // Mondays: three clients at once in the social skills group, under the shared account.
   ['AT', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
   ['KB', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
@@ -281,11 +288,12 @@ const addClientService = async (c: string, s: string) => {
 };
 await q(`UPDATE clinic_settings SET group_staff_ids = ARRAY[$1::uuid] WHERE id RETURNING id::text AS id`, [staff['Group Programs']!.id]);
 const startsOn = addDays(lastMonday, -56);
-for (const [c, s, st, days, start, minutes, l, room] of STANDING) {
+for (const row of STANDING) {
+  const [c, s, st, days, start, minutes, l, room] = row;
   await addClientService(c, s);
   for (const wd of days)
-    await q(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING id`, [C(c).id, svc[s], staff[st]!.id, wd, start, minutes, l, room, startsOn, ownerId]);
+    await q(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, created_by, updated_by, every_weeks, anchor_week)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12) RETURNING id`, [C(c).id, svc[s], staff[st]!.id, wd, start, minutes, l, room, startsOn, ownerId, row[8] ? 2 : 1, anchorOf(row)]);
 }
 await addClientService('LC', 'Assessment - OT');
 await addClientService('NP', 'ABA Direct - Clinic');
@@ -326,6 +334,9 @@ await addClientService('MS', 'ABA Direct - Clinic');
 await addClientService('MS', 'Speech Therapy - Clinic');
 await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'hours', 6, 120, $3, $4, $4) RETURNING id`, [C('MS').id, disc['ABA'], lastMonday, ownerId]);
 await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, disc['Speech'], lastMonday, ownerId]);
+// One session every 2 weeks.
+for (const c of ['DB', 'EF'])
+  await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, every_weeks, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 2, 60, $3, $4, $4) RETURNING id`, [C(c).id, disc['Speech'], startsOn, ownerId]);
 for (const [wd, from, to] of [[1, '15:00', '19:00'], [2, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
   await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
 await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, note, created_by) VALUES ($1, $2, $3, 'Family met him at the intake', $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], staff['Leo Martin']!.id, ownerId]);
@@ -373,7 +384,7 @@ async function entry(c: string | null, service: string, st: string, date: string
 }
 // Last week and this week follow the standing plan, with a few real-life changes.
 for (const monday of [lastMonday, thisMonday]) {
-  for (const [c, s, st, days, start, minutes, l, room] of STANDING)
+  for (const [c, s, st, days, start, minutes, l, room] of STANDING.filter((r) => isOn(r, monday)))
     for (const wd of days) {
       const date = dayOf(monday, wd);
       if (monday === thisMonday && c === 'KB' && wd === 4) {
@@ -501,7 +512,8 @@ await q(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason, note,
 // ---------------------------------------------------------------- next week's draft, from the standing plan
 const week = await one(`INSERT INTO schedule_weeks (week_start, status, source, created_by, updated_by) VALUES ($1, 'draft', 'standing', $2, $2) RETURNING id`, [nextMonday, ownerId]);
 const standingRows = await q<{ id: string; client_id: string; service_id: string; staff_id: string; weekday: number; start_time: string; minutes: number; location: string | null; room: string | null }>(
-  `SELECT id, client_id, service_id, staff_id, weekday, start_time::text, minutes, location, room FROM standing_sessions WHERE deleted_at IS NULL`,
+  `SELECT id, client_id, service_id, staff_id, weekday, start_time::text, minutes, location, room FROM standing_sessions WHERE deleted_at IS NULL AND (every_weeks = 1 OR ((anchor_week - $1::date) / 7) % 2 = 0)`,
+  [nextMonday],
 );
 const away = new Set([2, 3, 4].map((wd) => `${C('FW').id}|${dayOf(nextMonday, wd)}`));
 for (const r of standingRows) {

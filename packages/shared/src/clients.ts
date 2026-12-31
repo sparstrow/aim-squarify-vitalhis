@@ -7,6 +7,7 @@ import { SESSION_DAYS, clientGroupingSchema } from './grouping.ts';
 import { therapistLeftSchema } from './caseload.ts';
 import { CLIENT_MISSING } from './client-missing.ts';
 import type { GoalUnit } from './schedule.ts';
+import { repeatWeeksSchema } from './repeat.ts';
 import { filterTreeSchema } from './table-filter.ts';
 
 /**
@@ -252,9 +253,10 @@ export const clientListRowSchema = clientSchema.extend({
   /** Not ended; null without schedule.plan. */
   plan: z
     .object({
-      goals: z.array(z.object({ name: z.string(), unit: z.enum(['hours', 'sessions'] satisfies GoalUnit[]), amount: z.number() })),
-      /** Standing sessions a week, running or starting later. */
+      goals: z.array(z.object({ name: z.string(), unit: z.enum(['hours', 'sessions'] satisfies GoalUnit[]), amount: z.number(), everyWeeks: repeatWeeksSchema })),
+      /** Recurring sessions, running or starting later, and how many of them are every 2 weeks. */
       standing: z.number().int(),
+      standingEveryTwo: z.number().int(),
       /** ISO weekdays they can come, 1 = Monday. */
       availability: z.array(z.number().int()),
     })

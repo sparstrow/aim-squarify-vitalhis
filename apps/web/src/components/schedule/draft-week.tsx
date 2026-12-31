@@ -145,6 +145,8 @@ export function draftWarningText(w: DraftWarning): string {
       return OUTSIDE_AVAILABILITY_TEXT;
     case 'coverage_again':
       return 'Coverage again at the same time as last week: check it wasn’t copied';
+    case 'off_week':
+      return 'Its recurring session is every 2 weeks, and this is an off week';
     case 'time_off_undecided':
       return w.therapistCancelled ? 'Therapist cancelled: decide who covers it' : 'Therapist time off: decide who covers it';
     case 'not_time_off':
@@ -326,11 +328,12 @@ export function DraftBar({
   const fill = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/fill`, { method: 'POST', body: person ? { person } : {} }),
     onSuccess: (next) => {
-      settle({ ...next, added: undefined, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined });
+      settle({ ...next, added: undefined, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined, offWeek: undefined });
       const leftOut = [
         next.linked && `${next.linked} already in Clockify`,
         next.clientAway && `${next.clientAway} during a client’s time off`,
         next.holiday && `${next.holiday} on a day the clinic is closed`,
+        next.offWeek && `${next.offWeek} left out: every 2 weeks, and this is an off week`,
         next.away && `${next.away} left out: client away or stopped, or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
       ].filter(Boolean);

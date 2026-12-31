@@ -14,6 +14,7 @@ import { loadClientsNotReceiving } from './client-left.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadServiceHolds, serviceOffAt } from './service-hold.ts';
 import { loadOffers } from './staff-offers.ts';
+import { onWeekSql } from './repeat.ts';
 import { loadGenderBlocked } from './gender-rule.ts';
 
 /**
@@ -297,6 +298,15 @@ export async function prepareDraftChecks(
     [drafts.map((d) => d.id)],
   );
   const changed = new Set(movedRows.map((m) => m.id));
+  // Its recurring session is every 2 weeks, and the week it was made for is one it's off. A session moved by hand to another week keeps the week it was made for.
+  const { rows: offRows } = await q.query<{ id: string }>(
+    `SELECT coalesce(e.id, d.id) AS id FROM draft_sessions d
+       JOIN standing_sessions s ON s.id = d.standing_session_id AND s.deleted_at IS NULL AND s.every_weeks = 2
+       LEFT JOIN clockify_time_entries e ON e.clockify_id = d.clockify_entry_id AND e.workspace_id = ANY($3::text[])
+      WHERE d.deleted_at IS NULL AND (d.id = ANY($1::uuid[]) OR e.id = ANY($2::uuid[])) AND NOT ${onWeekSql('s', 'd.on_date')}`,
+    [drafts.map((d) => d.id), drafts.flatMap((d) => (d.entryId ? [d.entryId] : [])), ws],
+  );
+  const offWeek = new Set(offRows.map((r) => r.id));
   const { siblings, issues: groupingWarnings } = await prepareGrouping(q, ws, timeZone, clientIds, dates[0]!, dates[dates.length - 1]!, [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))], wontHappen);
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
@@ -374,6 +384,7 @@ export async function prepareDraftChecks(
     const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules, d.date);
     if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
     if (flag?.notice && moved) warnings.push({ kind: 'tell_family' });
+    if (offWeek.has(d.id) && ahead) warnings.push({ kind: 'off_week' });
     warnings.push(...groupingWarnings(d, drafts));
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);

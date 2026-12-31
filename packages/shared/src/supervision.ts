@@ -43,8 +43,8 @@ export const supervisionNeeded = (rule: SupervisionHours, weekHours: number): nu
   rule.bands.find((b) => (b.limit === 'under' ? weekHours < b.weekHours : weekHours <= b.weekHours))?.monthHours ?? rule.above;
 
 /** A goal in hours a week; null when it's in sessions of no agreed length. */
-export const goalWeekHours = (g: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>): number | null =>
-  g.unit === 'hours' ? g.amount : g.sessionMinutes === null ? null : (g.amount * g.sessionMinutes) / 60;
+export const goalWeekHours = (g: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes' | 'everyWeeks'>): number | null =>
+  g.unit === 'hours' ? g.amount / g.everyWeeks : g.sessionMinutes === null ? null : (g.amount * g.sessionMinutes) / 60 / g.everyWeeks;
 
 /** One discipline's supervision in the current month, on a client's agreed schedule. */
 export const clientSupervisionSchema = z.object({

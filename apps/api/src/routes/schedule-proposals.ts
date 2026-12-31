@@ -13,13 +13,14 @@ import {
   type ProposalList,
   type ProposalListStatus,
   type ScheduleProposal,
+  mondayOfWeek,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
-import { addDaysIso, clientTakes, findClient, type AgreedClient } from '../lib/agreed-schedule.ts';
+import { addDaysIso, clientTakes, findClient, nextWeekday, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
@@ -133,9 +134,9 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       await tx.query(`UPDATE schedule_proposal_sessions SET deleted_at = now() WHERE version_id = $1 AND deleted_at IS NULL`, [p.version_id]);
       for (const s of sessions) {
         await tx.query(
-          `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, s.setting, s.location],
+          `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, every_weeks)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, s.setting, s.location, s.everyWeeks],
         );
       }
       await tx.query(`UPDATE schedule_proposal_versions SET notes = $2 WHERE id = $1`, [p.version_id, JSON.stringify(notes)]);
@@ -159,9 +160,9 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location],
+        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, every_weeks)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location, s.everyWeeks],
       );
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'added', sessionId: rows[0]!.id });
       return { proposal: await loadProposalView(tx, config, client, p) };
@@ -177,9 +178,9 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rowCount } = await tx.query(
-        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, location = $9, cant_do = false
+        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, location = $9, every_weeks = $10, cant_do = false
           WHERE id = $1 AND version_id = $2 AND deleted_at IS NULL`,
-        [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location],
+        [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location, s.everyWeeks],
       );
       if (!rowCount) throw new HttpError(404, 'not_found', 'This session is no longer in the proposal. Reload the page.');
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'updated', sessionId });
@@ -269,8 +270,8 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       );
       // Sessions they couldn't do keep the flag until they're changed.
       await tx.query(
-        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, cant_do)
-         SELECT $2, weekday, start_time, end_time, service_id, staff_id, setting, location, cant_do
+        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, cant_do, every_weeks)
+         SELECT $2, weekday, start_time, end_time, service_id, staff_id, setting, location, cant_do, every_weeks
            FROM schedule_proposal_sessions WHERE version_id = $1 AND deleted_at IS NULL`,
         [p.version_id, v!.id],
       );
@@ -415,9 +416,9 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       for (const s of view.sessions) {
         const minutes = toMin(s.end) - toMin(s.start);
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, starts_on, created_by, updated_by)
-           VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $9) RETURNING id`,
-          [client.id, s.serviceId, s.staffId, s.weekday, s.start, minutes, s.location, startDate, req.auth!.user.id],
+          `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, starts_on, created_by, updated_by, every_weeks, anchor_week)
+           VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $9, $10, $11) RETURNING id`,
+          [client.id, s.serviceId, s.staffId, s.weekday, s.start, minutes, s.location, startDate, req.auth!.user.id, s.everyWeeks, s.everyWeeks === 2 ? mondayOfWeek(nextWeekday(startDate, s.weekday)) : null],
         );
         await writeAudit(tx, {
           ...auditContext(req),

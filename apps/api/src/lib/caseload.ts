@@ -102,7 +102,7 @@ async function withSessions(q: DbClient, staff: CaseloadStaff, today: string, ti
   );
   const { rows: standing } = await q.query<Pick<CaseloadRow, 'clientId' | 'clientName' | 'careStatus' | 'serviceId' | 'serviceName' | 'standing'>>(
     `SELECT c.id AS "clientId", c.name AS "clientName", c.care_status AS "careStatus", sv.id AS "serviceId", sv.name AS "serviceName",
-            json_agg(json_build_object('weekday', s.weekday, 'start', left(s.start_time::text, 5), 'minutes', s.minutes) ORDER BY s.weekday, s.start_time) AS standing
+            json_agg(json_build_object('weekday', s.weekday, 'start', left(s.start_time::text, 5), 'minutes', s.minutes, 'everyWeeks', s.every_weeks) ORDER BY s.weekday, s.start_time) AS standing
        FROM standing_sessions s
        JOIN clients c ON c.id = s.client_id AND c.deleted_at IS NULL AND NOT c.archived AND c.care_status <> 'discharged'
        JOIN services sv ON sv.id = s.service_id

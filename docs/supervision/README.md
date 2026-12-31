@@ -7,7 +7,7 @@ How many hours of supervision a client should get a month, next to what they hav
 
 It isn't booked, isn't part of the weekly goal, and there is **no warning** when it's short. Auto scheduling and proposals never add supervision for a goal ([scenario 8](../auto-scheduling/README.md)).
 
-**Where it shows:** in **Services and weekly goals** (a client's Goals and Services tab), under the discipline: "Supervision in December: 0.75 of 4 h recorded". A goal in sessions of no agreed length has no hours to go by, so only the recorded hours show. A discipline with no supervision service, or no goal now, has no line.
+**Where it shows:** in **Services and goals** (a client's Goals and Services tab), under the discipline: "Supervision in December: 0.75 of 4 h recorded". A goal in sessions of no agreed length has no hours to go by, so only the recorded hours show. A discipline with no supervision service, or no goal now, has no line.
 
 **The table** is under **Settings → Configuration → Scheduling rules**. Each row is "under" or "up to" a number of weekly hours, from few to many; the first that fits counts, and the last line is for more than all of them. Which services are supervision is a [name rule](../name-rules/README.md).
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { WORK_SETTINGS } from './staff.ts';
 import { GOAL_UNITS } from './schedule.ts';
+import { repeatWeeksSchema } from './repeat.ts';
 import { pickSessionSchema, slotProblemSchema, WEEKLY_FITS } from './slot-finder.ts';
 
 /**
@@ -27,6 +28,8 @@ const quarterTime = z
 export const proposalSessionSchema = z.object({
   id: z.string().uuid(),
   weekday: z.number().int().min(1).max(7),
+  /** Every 2 weeks: from its first day on or after the start. */
+  everyWeeks: repeatWeeksSchema,
   start: z.string(),
   end: z.string(),
   serviceId: z.string().uuid(),
@@ -65,8 +68,10 @@ export const proposalGoalSchema = z.object({
   services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   unit: z.enum(GOAL_UNITS),
   amount: z.number(),
+  /** The amount is for this many weeks. */
+  everyWeeks: repeatWeeksSchema,
   sessionMinutes: z.number().int().nullable(),
-  /** Hours or sessions in this schedule, in the goal's unit. */
+  /** Hours or sessions in this schedule, in the goal's unit, for its number of weeks. */
   planned: z.number(),
   met: z.boolean(),
   /** Why Recommend schedule couldn't place it all, when it couldn't. */
@@ -105,7 +110,7 @@ export const scheduleProposalSchema = z.object({
       /** What the family asked for (team only). */
       replyNote: z.string().nullable(),
       sessions: z.array(
-        z.object({ weekday: z.number().int(), start: z.string(), end: z.string(), serviceName: z.string(), staffName: z.string().nullable(), cantDo: z.boolean() }),
+        z.object({ weekday: z.number().int(), everyWeeks: repeatWeeksSchema, start: z.string(), end: z.string(), serviceName: z.string(), staffName: z.string().nullable(), cantDo: z.boolean() }),
       ),
     }),
   ),
@@ -173,6 +178,7 @@ export const proposalCreateSchema = z.object({
 export const proposalSessionInputSchema = z
   .object({
     weekday: z.number().int().min(1).max(7),
+    everyWeeks: repeatWeeksSchema.default(1),
     start: quarterTime,
     end: z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use a time on the quarter hour.'),
     serviceId: z.string().uuid(),
@@ -197,7 +203,8 @@ export function nextMonday(date: string): string {
 }
 
 /** "6 of 6 h", "1 of 2 sessions". */
-export function proposalGoalText(g: Pick<ProposalGoal, 'unit' | 'amount' | 'planned'>): string {
+export function proposalGoalText(g: Pick<ProposalGoal, 'unit' | 'amount' | 'planned' | 'everyWeeks'>): string {
+  const often = g.everyWeeks === 2 ? ' every 2 weeks' : '';
   const n = (x: number) => +x.toFixed(2);
-  return g.unit === 'hours' ? `${n(g.planned)} of ${n(g.amount)} h` : `${g.planned} of ${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`;
+  return g.unit === 'hours' ? `${n(g.planned)} of ${n(g.amount)} h${often}` : `${n(g.planned)} of ${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}${often}`;
 }

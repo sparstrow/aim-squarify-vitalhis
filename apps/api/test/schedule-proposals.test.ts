@@ -355,6 +355,17 @@ describe('schedule proposals: accept', () => {
     expect(proposal.status).toBe('proposed');
   });
 
+  it('keeps how often a session comes, and counts it for the goal', async () => {
+    const s = proposal.sessions[proposal.sessions.length - 1]!;
+    // Changing a proposed one starts from a new version, so look at the saved row.
+    await t.db.query(`UPDATE schedule_proposal_sessions SET every_weeks = 2 WHERE id = $1`, [s.id]);
+    const view = ((await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse).proposal!;
+    expect(view.sessions.find((x) => x.id === s.id)!.everyWeeks).toBe(2);
+    const goal = (p: typeof proposal) => p.goals.find((g) => g.services.some((x) => x.id === s.serviceId))!;
+    const share = goal(view).unit === 'hours' ? (Number(s.end.slice(0, 2)) - Number(s.start.slice(0, 2))) / 2 : 0.5;
+    expect(goal(proposal).planned - goal(view).planned).toBeCloseTo(share);
+  });
+
   it('checks again from the start date without saving', async () => {
     expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.staff!, { startDate: WEEK })).statusCode).toBe(403);
     expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.scheduler!, { startDate: '2020-01-06' })).statusCode).toBe(400);
@@ -377,13 +388,15 @@ describe('schedule proposals: accept', () => {
     expect(res.statusCode).toBe(200);
     const n = proposal.sessions.length;
     expect(res.json() as ProposalAccepted).toEqual({ standingSessions: n, startDate: WEEK });
-    const { rows } = await t.db.query<{ staff_id: string; weekday: number; start: string; minutes: number; starts_on: string }>(
-      `SELECT staff_id, weekday, left(start_time::text, 5) AS start, minutes, to_char(starts_on, 'YYYY-MM-DD') AS starts_on
+    const { rows } = await t.db.query<{ staff_id: string; weekday: number; start: string; minutes: number; starts_on: string; every_weeks: number; anchor: string | null }>(
+      `SELECT staff_id, every_weeks, to_char(anchor_week, 'YYYY-MM-DD') AS anchor, weekday, left(start_time::text, 5) AS start, minutes, to_char(starts_on, 'YYYY-MM-DD') AS starts_on
          FROM standing_sessions WHERE client_id = $1 AND deleted_at IS NULL ORDER BY weekday, start_time`,
       [client],
     );
     expect(rows).toHaveLength(n);
     expect(rows.every((r) => r.starts_on === WEEK)).toBe(true);
+    // The one that is every 2 weeks is on from its first week; the rest are every week.
+    expect(rows.map((r) => [r.every_weeks, r.anchor])).toEqual([...rows.slice(1).map(() => [1, null]), [2, WEEK]]);
     const ot = rows.find((r) => r.weekday === 1 && r.staff_id === id.Ann)!;
     expect(ot).toMatchObject({ start: '15:00', minutes: 120 });
     expect(await lastAudit('proposal.accepted')).toEqual({ version: 1, standingSessions: n, startDate: WEEK });
