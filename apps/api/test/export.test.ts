@@ -62,7 +62,6 @@ class FakeClockify implements ClockifyClient {
   };
   listProjects = async () => [];
   listTasks = async () => [];
-  listTags = async () => [];
 }
 
 function entry(id: string, userId: string, userName: string, projectId: string, startIso: string, seconds = 3600) {
@@ -80,7 +79,6 @@ function entry(id: string, userId: string, userName: string, projectId: string, 
     timeInterval: { start: start.toISOString(), end: new Date(start.getTime() + seconds * 1000).toISOString(), duration: seconds },
     rate: 0,
     amount: 0,
-    tags: [],
   };
 }
 

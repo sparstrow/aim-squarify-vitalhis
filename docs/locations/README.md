@@ -84,7 +84,7 @@ In the session edit form (Calendar, Appointments), **Location** is a dropdown of
 
 The API checks the same thing on save:
 - Saving a session into a full room is refused with 409 `room_full`, audited as a failed `appointment.updated`. This covers bulk edit too.
-- The check only runs when the time, client, location or room changes, so a session already over capacity can still have its tags edited.
+- The check only runs when the time, client, location or room changes, so a session already over capacity can still have its status edited.
 
 Accounts without `locations.read` keep the free-text Location and Room fields.
 

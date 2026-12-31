@@ -17,7 +17,7 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { tagWithoutBilling } from '../lib/billing-tags.ts';
+import { withoutBillingWords } from '../lib/billing-words.ts';
 import { forbidden } from '../lib/errors.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldMap } from '../lib/filter-sql.ts';
 
@@ -134,11 +134,12 @@ export async function recordChangeRoutes(app: FastifyInstance, { config, db }: {
       const at = new Date(value);
       if (!Number.isNaN(at.getTime())) return localTime.format(at).replace(',', '');
     }
+    // Older changes, from when the app kept Clockify's tags.
     if (field === 'tags') {
       const tags = JSON.parse(value) as string[];
-      return (billable ? tags : tags.map(tagWithoutBilling).filter((t) => t !== null)).join(', ');
+      return (billable ? tags : tags.map(withoutBillingWords).filter((t) => t !== null)).join(', ');
     }
-    if (field === 'session_status' && !billable) return tagWithoutBilling(value) ?? 'Hidden';
+    if (field === 'session_status' && !billable) return withoutBillingWords(value) ?? 'Hidden';
     return value;
   }
 

@@ -13,7 +13,6 @@ import type {
   StatusPreviewResponse,
   SessionType,
 } from '@vitalhis/shared';
-import { TAG_MODES } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,7 +24,7 @@ import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
+import { Combobox, NO_SERVICE } from '@/components/appointment-panel';
 import { FreeCancellationTick, showCancellations } from '@/components/free-cancellation';
 import { StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { TherapistCancelHint } from '@/components/time-off-sessions/cancelled-hint';
@@ -37,9 +36,8 @@ import { useCan } from '@/lib/session';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
-type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'type' | 'tags';
-const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', type: 'Session type', tags: 'Tags' };
-const TAG_MODE_LABELS: Record<(typeof TAG_MODES)[number], string> = { remove: 'Remove these tags', add: 'Add these tags', replace: 'Replace all tags with' };
+type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'type';
+const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', type: 'Session type' };
 
 interface FormState {
   on: Record<Field, boolean>;
@@ -52,12 +50,10 @@ interface FormState {
   useFree: boolean;
   type: SessionType | null;
   coveringFor: string | null;
-  tagMode: (typeof TAG_MODES)[number];
-  tagIds: string[];
 }
 
 const EMPTY: FormState = {
-  on: { billable: false, client: false, location: false, room: false, status: false, type: false, tags: false },
+  on: { billable: false, client: false, location: false, room: false, status: false, type: false },
   billable: false,
   clientId: '',
   serviceId: null,
@@ -67,8 +63,6 @@ const EMPTY: FormState = {
   useFree: true,
   type: 'one_time',
   coveringFor: null,
-  tagMode: 'remove',
-  tagIds: [],
 };
 
 /** The changes to send, or a reason the form isn't ready. */
@@ -90,10 +84,6 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
     c.type = f.type;
     c.coveringFor = f.type === 'coverage' ? f.coveringFor : null;
   }
-  if (f.on.tags) {
-    if (f.tagMode !== 'replace' && !f.tagIds.length) return { missing: 'Pick tags' };
-    c.tags = { mode: f.tagMode, tagIds: f.tagIds };
-  }
   if (!Object.keys(c).length) return { missing: 'Turn on a field to change' };
   return { changes: c };
 }
@@ -105,7 +95,6 @@ const BULK_FIELD_HELP: Partial<Record<Field, HelpEntry>> = {
   room: APPOINTMENTS_HELP.room,
   status: APPOINTMENTS_HELP.statusBulk,
   type: APPOINTMENTS_HELP.sessionType,
-  tags: APPOINTMENTS_HELP.bulkTags,
 };
 
 function FieldBlock(props: { id: string; field: Field; on: boolean; onToggle: (on: boolean) => void; disabledReason?: string; children: ReactNode }) {
@@ -425,32 +414,6 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   <SessionTypeField type={form.type} coveringFor={form.coveringFor} therapists={options.data.therapists} therapistId={null} onChange={set} hideLabel />
                 </FieldBlock>
               )}
-
-              <FieldBlock id={ids} field="tags" on={form.on.tags} onToggle={(on) => toggle('tags', on)} disabledReason={wsReason}>
-                <Label htmlFor={`${ids}-tagmode`} className="sr-only">
-                  How to change tags
-                </Label>
-                <Select value={form.tagMode} onValueChange={(v) => set({ tagMode: v as FormState['tagMode'], tagIds: [] })}>
-                  <SelectTrigger id={`${ids}-tagmode`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(TAG_MODE_LABELS) as FormState['tagMode'][]).map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {TAG_MODE_LABELS[m]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {options.isPending ? (
-                  <Skeleton className="h-9 w-full" />
-                ) : options.isError ? (
-                  <p className="text-sm text-destructive">{options.error.message}</p>
-                ) : (
-                  <TagPicker id={`${ids}-tags`} value={form.tagIds} options={(options.data?.tags ?? []).filter((t) => t.canAdd || form.tagMode === 'remove')} placeholder={form.tagMode === 'add' ? undefined : 'Pick tags'} onChange={(tagIds) => set({ tagIds })} />
-                )}
-                {form.tagMode === 'replace' && !form.tagIds.length && <p className="text-xs text-muted-foreground">No tags picked: removes all tags.</p>}
-              </FieldBlock>
             </>
           )}
         </div>

@@ -82,7 +82,6 @@ interface Snapshot {
   location: string | null;
   room: string | null;
   status: string | null;
-  tags: string[];
 }
 export type StoredPlace = Pick<Snapshot, 'start' | 'end' | 'projectId' | 'service' | 'location' | 'room'>;
 export interface StoredSession {
@@ -99,7 +98,7 @@ const samePlace = (a: StoredPlace, b: StoredPlace) =>
 
 /** What a therapist needs to hear about one session, or null. */
 export function sessionNews(id: string, before: Snapshot | null, after: Snapshot | null, rules: NameRules, now = Date.now()): StoredSession | null {
-  const active = (s: Snapshot | null) => (s && !isCancelledSession(s.service, s.tags, rules, s.status) && !isTherapistOff(s.status, rules) ? s : null);
+  const active = (s: Snapshot | null) => (s && !isCancelledSession(s.service, rules, s.status) && !isTherapistOff(s.status, rules) ? s : null);
   const [from, to] = [active(before), active(after)];
   const ahead = (s: Snapshot) => Date.parse(s.start) > now;
   if (from && to) {

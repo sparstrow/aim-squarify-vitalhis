@@ -210,7 +210,6 @@ const shownSession = (config: Config, a: Appointment) => ({
   location: a.location,
   room: a.room,
   status: a.status?.label ?? null,
-  tags: a.tags,
   ...(a.billable === null ? {} : { billable: a.billable }),
   ...(a.amountCents === null ? {} : { amount: a.amountCents / 100 }),
   ...(a.recurring ? { recurring: true } : {}),
@@ -379,10 +378,7 @@ const servicesOf = (ctx: ToolContext, workspaceId: string, projectId: string, st
 /** A session that isn't where the client usually has the service. */
 const placeReasons = (location: string | null | undefined, usual: UsualLocation | null | undefined) => (usual && isOtherLocation(location, usual.value) ? [usualLocationText(usual.name)] : []);
 
-async function settingOf(ctx: ToolContext, workspaceId: string, service: string | null, tagIds: string[]) {
-  const [rules, options] = await Promise.all([loadNameRules(ctx.db), tagIds.length ? optionsOf(ctx, workspaceId) : null]);
-  return sessionSetting(service, options?.tags.filter((t) => tagIds.includes(t.id)).map((t) => t.name) ?? [], rules);
-}
+const settingOf = async (ctx: ToolContext, service: string | null) => sessionSetting(service, await loadNameRules(ctx.db));
 
 async function otherServiceName({ db, config }: ToolContext, serviceId: string): Promise<string> {
   const { rows } = await db.query<{ name: string }>(`SELECT name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [serviceId, config.clockify.workspaceIds]);
@@ -533,7 +529,7 @@ const VIEWS = {
   draft_weeks: { about: 'the draft weeks there are', get: page('/api/schedule/weeks') },
   draft_week: {
     about:
-      'one week’s draft schedule, with counts per day; a busy week is listed in parts: narrow it with from and to (the same date twice for one day), or with id for one client or therapist. state says draft (not booked yet) or published (booked: listed as it was when published, so use find_sessions for its status and tags now). statusWhenPublished shows only when it won’t be the usual status',
+      'one week’s draft schedule, with counts per day; a busy week is listed in parts: narrow it with from and to (the same date twice for one day), or with id for one client or therapist. state says draft (not booked yet) or published (booked: listed as it was when published, so use find_sessions for its status now). statusWhenPublished shows only when it won’t be the usual status',
     week: true,
     get: draftWeek,
   },
@@ -667,8 +663,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   }),
   tool({
     name: 'get_booking_options',
-    title: 'Services, tags and statuses',
-    description: 'The services (serviceId), tags (tagId), session statuses and session types that can be picked for a client. usualLocation is where the client has the service (null = no fixed location, left out = not filled in yet). Call it before booking a session or changing a service, tag, status or type.',
+    title: 'Services and statuses',
+    description: 'The services (serviceId), session statuses and session types that can be picked for a client. usualLocation is where the client has the service (null = no fixed location, left out = not filled in yet). Call it before booking a session or changing a service, status or type.',
     needs: ['clients.read', 'appointments.read'],
     readOnly: true,
     input: z.object({ clientId: id }),
@@ -677,7 +673,6 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const [o, s] = await Promise.all([optionsOf(ctx, workspaceId), servicesOf(ctx, workspaceId, projectId)]);
       return {
         services: s.services.map((x) => ({ serviceId: x.id, name: x.name, clientTakesIt: s.clientTakes ? s.clientTakes.includes(x.id) : null, ...(x.usualLocation === undefined ? {} : { usualLocation: x.usualLocation?.value ?? null }) })),
-        tags: o.tags.filter((t) => t.canAdd).map((t) => ({ tagId: t.id, name: t.name })),
         statuses: o.statuses,
         defaultStatus: o.defaultStatus,
         sessionTypes: o.typesOn ? PICKABLE_SESSION_TYPES : [],
@@ -743,7 +738,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'add_sessions',
     title: 'Add sessions',
     description:
-      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. On a day the clinic is closed, only a session with the clinic’s holiday status can be booked: send that status. It gets the holiday tag and is never billed.',
+      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. On a day the clinic is closed, only a session with the clinic’s holiday status can be booked: send that status. It is never billed.',
     needs: ['appointments.read', 'appointments.create', 'clients.read'],
     readOnly: false,
     input: z.object({
@@ -753,7 +748,6 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       sessions: z.array(z.object({ date: day, start: clock, end: clock })).min(1).max(MAX_SESSIONS_PER_BOOKING),
       location: place.optional().describe('Leave out for the service’s usualLocation in get_booking_options'),
       room: place.optional(),
-      tagIds: z.array(optionId).max(20).optional().describe('Only tags from get_booking_options'),
       billable: z.boolean().optional().describe('Leave out for billable. Needs access to billable.'),
       status: z.string().trim().min(1).max(100).optional().describe('From get_booking_options. Leave out for the usual one.'),
       ...typeInput,
@@ -762,12 +756,11 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     run: async (ctx, a) => {
       const asHoliday = isHolidayStatus(a.status, await loadNameRules(ctx.db));
       const { workspaceId, projectId } = await projectOf(ctx, a.clientId);
-      const tagIds = a.tagIds ?? [];
       const { services } = await servicesOf(ctx, workspaceId, projectId, a.staffId);
       const picked = services.find((s) => s.id === a.serviceId);
       const service = picked?.name;
       if (!service) throw new ToolError('Pick a service for this client from get_booking_options.');
-      const setting = await settingOf(ctx, workspaceId, service, tagIds);
+      const setting = await settingOf(ctx, service);
       const sessions = await Promise.all(a.sessions.map((s) => times(ctx, s.date, s.start, s.end)));
       const location = a.location ?? picked!.usualLocation?.value ?? null;
       const check = await call<AvailabilityCheckMany>(ctx, 'POST', '/api/staff-availability/check-many', {
@@ -801,7 +794,6 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         staffId: a.staffId,
         projectId,
         taskId: a.serviceId,
-        tagIds,
         location,
         room: a.room ?? null,
         ...(a.billable === undefined ? {} : { billable: a.billable }),
@@ -824,7 +816,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_session',
     title: 'Change or cancel a session',
     description:
-      'Changes one session: its date, time, service, place, tags, status, billable or session type. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. When the answer has freeCancellation, tell them: used = the client’s free emergency cancellation for that month was used, charged = the cancellation fee applies, and how many free ones are left. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. It can’t change the therapist or client, or a whole series. When the therapist is on time off, use decide_time_off_session instead.',
+      'Changes one session: its date, time, service, place, status, billable or session type. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. When the answer has freeCancellation, tell them: used = the client’s free emergency cancellation for that month was used, charged = the cancellation fee applies, and how many free ones are left. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. It can’t change the therapist or client, or a whole series. When the therapist is on time off, use decide_time_off_session instead.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
@@ -835,7 +827,6 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       serviceId: optionId.optional(),
       location: place.nullable().optional(),
       room: place.nullable().optional(),
-      tagIds: z.array(optionId).max(50).optional().describe('The full list of tags it should have. Old tags can be taken off, never added: only tags from get_booking_options can be'),
       status: z.string().trim().min(1).max(100).optional(),
       useFreeCancellation: z.boolean().optional().describe('Only with a late cancellation or no-show status. false = charge the fee and keep the client’s free emergency cancellation for later that month: only when the person asks for it. Left out, the free one is used when there is one.'),
       billable: z.boolean().optional(),
@@ -857,7 +848,6 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           : { start: now.startAt, end: now.endAt };
       const taskId = a.serviceId ?? now.taskId;
       const location = a.location === undefined ? now.location : a.location;
-      const tagIds = a.tagIds ?? now.tagIds;
 
       let warnings: string[] = [];
       const moves = ['date', 'start', 'end', 'serviceId', 'location'].some((k) => changes[k as keyof typeof changes] !== undefined);
@@ -875,7 +865,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           appointmentId: sessionId,
           ...span,
           location,
-          setting: await settingOf(ctx, now.workspaceId, service, tagIds),
+          setting: await settingOf(ctx, service),
           projectId: now.projectId,
           service,
         });
@@ -887,7 +877,6 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         projectId: now.projectId,
         taskId,
         ...span,
-        tagIds,
         location,
         room: a.room === undefined ? now.room : a.room,
         ...(a.status === undefined ? {} : { status: a.status }),
@@ -1000,7 +989,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'decide_time_off_session',
     title: 'Decide about a session its therapist is away for or cancelled',
     description:
-      'For one session marked as therapist time off, or cancelled by its therapist (status Therapist Cancellation) (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. With serviceId (from otherWays in find_cover) the family has the same therapy somewhere else that day; they agree to that first. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service (unless serviceId says otherwise), tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
+      'For one session marked as therapist time off, or cancelled by its therapist (status Therapist Cancellation) (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. With serviceId (from otherWays in find_cover) the family has the same therapy somewhere else that day; they agree to that first. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service (unless serviceId says otherwise) and billing; this one stays on the calendar. If the new session has any warning, nothing is saved yet: tell the person the warnings, and if they want it anyway, call again with the saveAnyway code. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
@@ -1038,7 +1027,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const location = a.location === undefined ? now.location : a.location;
       const room = a.room !== undefined ? a.room : location === now.location ? now.room : null;
       const service = a.serviceId ? await otherServiceName(ctx, a.serviceId) : now.serviceName;
-      const setting = await settingOf(ctx, now.workspaceId, service, now.tagIds);
+      const setting = await settingOf(ctx, service);
       const takenBy = a.staffId ?? now.timeOff.staffId;
       if (!takenBy) throw new ToolError('This session’s therapist isn’t in VitalHIS, so it can’t be moved here.');
       const [check, more] = await Promise.all([

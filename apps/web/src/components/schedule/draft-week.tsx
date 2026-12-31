@@ -199,7 +199,7 @@ const draftToCalendar = (d: DraftSession, rules: NameRules, gets: ReturnType<typ
   // A holiday, or somebody is away: shown as it will be once published.
   status: gets && { label: gets.by === 'client' ? CANCELLED_LABEL : gets.status, kind: 'cancelled' },
   ...(gets?.by === 'therapist' ? { timeOff: { state: 'undecided', staffId: d.staffId } } : {}),
-  setting: sessionSetting(d.serviceName, [], rules),
+  setting: sessionSetting(d.serviceName, rules),
   ...(d.standingSessionId ? { type: 'standing' as const } : {}),
   draft: true,
   warnings: draftIssues(d),
@@ -864,7 +864,7 @@ export function DraftSessionForm({
     : [];
 
   // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
-  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, [], rules), staff.find((x) => x.id === staffId)?.workSettings);
+  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, rules), staff.find((x) => x.id === staffId)?.workSettings);
   // The same for the services they offer on that day.
   const therapist = staff.find((x) => x.id === staffId);
   const liveOffer =

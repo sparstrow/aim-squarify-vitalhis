@@ -28,9 +28,6 @@ class FakeClockify {
   async listTasks() {
     return [{ id: 'tot', name: 'OT - Clinic' }];
   }
-  async listTags() {
-    return [];
-  }
   async listCustomFields() {
     return [];
   }
@@ -44,7 +41,7 @@ class FakeClockify {
     const e = this.entries.get(id);
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
     const b = e.body;
-    return { id, description: '', projectId: b.projectId!, taskId: b.taskId, billable: b.billable, tagIds: [], isLocked: false, timeInterval: { start: b.start, end: b.end }, customFieldValues: [] };
+    return { id, description: '', projectId: b.projectId!, taskId: b.taskId, billable: b.billable, isLocked: false, timeInterval: { start: b.start, end: b.end }, customFieldValues: [] };
   }
   async updateEntry(_ws: string, id: string, body: EntryUpdate) {
     this.entries.get(id)!.body = body;
@@ -75,7 +72,7 @@ const spanOf = async (date: string, start: string, minutes = 60) => {
 /** The date in week `w` (0 = next week) on an ISO weekday. */
 const day = (w: number, weekday: number) => addDaysIso(W1, w * 7 + weekday - 1);
 const post = (key: string, sessions: unknown[], extra: object = {}, h = owner) =>
-  send(h, 'POST', '/api/appointments', { staffId: ann, projectId: project(key), taskId: 'tot', tagIds: [], location: null, room: null, sessions, ...extra });
+  send(h, 'POST', '/api/appointments', { staffId: ann, projectId: project(key), taskId: 'tot', location: null, room: null, sessions, ...extra });
 const bookOne = async (key: string, date: string, start: string, minutes = 60) => {
   const res = await post(key, [await spanOf(date, start, minutes)]);
   expect(res.statusCode).toBe(200);
@@ -163,7 +160,7 @@ describe('add to standing sessions', () => {
     expect((await add(b, day(1, 5))).statusCode).toBe(200);
     // Moved to Friday by itself: Wednesday isn't made again.
     const moved = await spanOf(day(1, 5), '09:00');
-    expect((await send(owner, 'PATCH', `/api/appointments/${b}`, { projectId: project('BATCH'), taskId: 'tot', ...moved, tagIds: [], location: null, room: null, scope: 'one' })).statusCode).toBe(200);
+    expect((await send(owner, 'PATCH', `/api/appointments/${b}`, { projectId: project('BATCH'), taskId: 'tot', ...moved, location: null, room: null, scope: 'one' })).statusCode).toBe(200);
     await runJob();
     expect((await sessionsOf('BATCH')).map((s) => `${s.date} ${s.start}`)).toEqual([`${day(0, 3)} 09:00`, `${day(1, 4)} 09:00`, `${day(1, 5)} 09:00`, `${day(2, 3)} 13:00`]);
   });
@@ -242,7 +239,7 @@ describe('repeats weekly', () => {
   it('this and following changes the standing session too', async () => {
     const monday = (await sessionsOf('REPEAT')).find((s) => s.date === day(1, 1))!;
     const to = await spanOf(day(1, 1), '17:00');
-    const res = await send(owner, 'PATCH', `/api/appointments/${monday.id}`, { projectId: project('REPEAT'), taskId: 'tot', ...to, tagIds: [], location: null, room: null, scope: 'following' });
+    const res = await send(owner, 'PATCH', `/api/appointments/${monday.id}`, { projectId: project('REPEAT'), taskId: 'tot', ...to, location: null, room: null, scope: 'following' });
     expect((res.json() as { series: ScopeResult }).series.failed).toBe(0);
     expect((await standingOf('REPEAT')).filter((s) => s.weekday === 1).map((s) => [s.start, s.starts_on])).toEqual([
       ['16:00', W1],
@@ -274,7 +271,7 @@ describe('repeats weekly', () => {
     const [a, , c] = await sessionsOf('CHOSEN');
     expect(((await send(owner, 'GET', `/api/appointments/${a!.id}/series`)).json() as AppointmentSeries).sessions.map((s) => s.date)).toEqual(dates);
     const res = await send(owner, 'PATCH', `/api/appointments/${a!.id}`, {
-      projectId: project('CHOSEN'), taskId: 'tot', ...(await spanOf(day(0, 2), '15:00')), tagIds: [], location: null, room: null, staffId: ben, scope: 'chosen', ids: [a!.id, c!.id],
+      projectId: project('CHOSEN'), taskId: 'tot', ...(await spanOf(day(0, 2), '15:00')), location: null, room: null, staffId: ben, scope: 'chosen', ids: [a!.id, c!.id],
     });
     expect((res.json() as { series: ScopeResult }).series).toMatchObject({ changed: 2, failed: 0 });
     const { rows } = await t.db.query<{ user_name: string; start: string }>(

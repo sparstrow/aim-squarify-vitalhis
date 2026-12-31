@@ -101,8 +101,8 @@ export interface ProgramBookOutcome {
 
 /**
  * Book the unbooked rows of a program to Clockify:
- * - program_day_staff -> billable entry on program's project + service + tag
- * - program_day_clients (billing = 'session' ONLY) -> billable entry on client's project + service, NO tag
+ * - program_day_staff -> billable entry on program's project + service
+ * - program_day_clients (billing = 'session' ONLY) -> billable entry on client's project + service
  * - prepaid clients NEVER create, link or touch anything in Clockify.
  *
  * By hand it refuses a program that isn't complete, and books again a session deleted in Clockify.
@@ -124,15 +124,13 @@ export async function bookProgram(
       version: string;
       client_id: string | null;
       service_id: string | null;
-      clockify_tag_id: string | null;
-      clockify_tag_name: string | null;
       location: string | null;
       room: string | null;
       weekly: boolean;
       booking_running: boolean;
     }>(
       `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version,
-              client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, weekday IS NOT NULL AS weekly,
+              client_id, service_id, location, room, weekday IS NOT NULL AS weekly,
               ${LIVE_BOOKING_CLAIM_SQL} AS booking_running
          FROM programs
         WHERE id = $1 AND deleted_at IS NULL
@@ -166,7 +164,7 @@ export async function bookProgram(
     if (prog.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: prog.room });
 
     const staffRows =
-      prog.client_id && prog.service_id && (!auto || prog.clockify_tag_id)
+      prog.client_id && prog.service_id
         ? (
             await db.query<BookStaffRow>(
               `SELECT pds.id, pds.day_id, pds.staff_id, pds.clockify_entry_id AS old_clockify_entry_id,
@@ -318,7 +316,6 @@ export async function bookProgram(
         staff: { clockifyUserId: t.clockify_user_id, name: t.staff_name },
         project,
         task: clockifyTask,
-        tags: t.kind === 'staff' && prog.clockify_tag_id ? [{ id: prog.clockify_tag_id, name: prog.clockify_tag_name ?? '' }] : [],
         billable: !away,
         start: t.start_at,
         end: t.end_at,
@@ -404,7 +401,7 @@ export async function bookProgram(
 async function assertBookable(
   tx: DbClient,
   id: string,
-  p: { client_id: string | null; service_id: string | null; clockify_tag_id: string | null },
+  p: { client_id: string | null; service_id: string | null },
   from: string | null,
 ): Promise<void> {
   const days = `d.program_id = $1 AND d.deleted_at IS NULL AND ($2::date IS NULL OR d.on_date >= $2::date)`;
@@ -421,12 +418,12 @@ async function assertBookable(
   );
   if (unsetBilling) throw new HttpError(400, 'billing_not_set', 'Choose Prepaid or Regular session for every client before booking.');
 
-  if (!p.client_id || !p.service_id || !p.clockify_tag_id) {
+  if (!p.client_id || !p.service_id) {
     const { rowCount: anyStaff } = await tx.query(
       `SELECT 1 FROM program_day_staff pds JOIN program_days d ON d.id = pds.day_id WHERE pds.deleted_at IS NULL AND ${days} LIMIT 1`,
       [id, from],
     );
-    if (anyStaff) throw new HttpError(400, 'details_missing', 'Choose a project, service and tag before booking therapists.');
+    if (anyStaff) throw new HttpError(400, 'details_missing', 'Choose a project and service before booking therapists.');
   }
 
   const { rowCount: incomplete } = await tx.query(

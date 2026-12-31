@@ -38,7 +38,6 @@ import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { cancelledSql } from '../lib/clinic-settings.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
-import { rawTags } from '../lib/clockify-entry.ts';
 import { followProgramRow } from '../lib/program-booking.ts';
 import { moveSessionRecords } from '../lib/session-records.ts';
 import { bookedOfEntry, loadBooked, relinkBooked } from '../lib/booked-series.ts';
@@ -116,9 +115,6 @@ export interface EditKit {
   tasks(workspaceId: string, projectId: string): Promise<{ id: string; name: string }[]>;
   queueSync(req: FastifyRequest, delaySeconds?: number): Promise<unknown> | undefined;
   clockify(): ClockifyClient;
-  tags(workspaceId: string): Promise<{ id: string; name: string }[]>;
-  /** Refuses a tag the app doesn't add any more. */
-  checkNewTag(name: string): Promise<void>;
   /** The clinic's Session Type options in Clockify. */
   typeLabels(workspaceId: string): Promise<TypeLabels>;
   /** The status new sessions get. */
@@ -169,7 +165,6 @@ const madeOfEntry = (r: EntryRow): MadeRow => ({
   user_name: r.user_name,
   clockify_user_id: r.clockify_user_id,
   session_status: r.session_status,
-  tags: r.tags,
   location: r.location,
   room: r.room,
   start_at: r.start_at,
@@ -247,7 +242,7 @@ export function createStandingScope(kit: EditKit) {
 
   /**
    * Changes a session's therapist: Clockify can't move an entry to another user, so the session is created
-   * for the new therapist (same client, service, times, tags, billing and custom fields, with `target`'s
+   * for the new therapist (same client, service, times, billing and custom fields, with `target`'s
    * changes) and then the old one is deleted. A failed create deletes nothing. The draft row follows the new
    * entry the moment it exists, so the job never remakes the session; a failed delete is reported
    * (`oldKept`) and the new session stays.
@@ -271,14 +266,6 @@ export function createStandingScope(kit: EditKit) {
     const taskName =
       target.taskId === row.clockify_task_id ? row.task_name : ((await kit.tasks(row.workspace_id, target.projectId)).find((t) => t.id === target.taskId)?.name ?? null);
     if (!taskName) throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');
-    const had = new Map(rawTags(row.raw).map((t) => [t.id, t.name]));
-    if (target.tagIds.some((id) => !had.has(id)))
-      for (const t of await kit.tags(row.workspace_id)) {
-        if (had.has(t.id) || !target.tagIds.includes(t.id)) continue;
-        await kit.checkNewTag(t.name);
-        had.set(t.id, t.name);
-      }
-    const tagList = target.tagIds.flatMap((id) => (had.has(id) ? [{ id, name: had.get(id)! }] : []));
 
     // Every custom field as it is, except the ones the session changes.
     const fields = new Map<string, unknown>();
@@ -310,7 +297,6 @@ export function createStandingScope(kit: EditKit) {
       staff: { clockifyUserId: st.clockify_user_id, name: st.name },
       project: { id: target.projectId, name: row.project_name },
       task: { id: target.taskId, name: taskName },
-      tags: tagList,
       billable: target.billable,
       start: new Date(target.start),
       end: new Date(target.end),
@@ -369,7 +355,6 @@ export function createStandingScope(kit: EditKit) {
       start: from.toISOString(),
       end: new Date(from.getTime() + minutes * 60_000).toISOString(),
       billable: row.billable,
-      tagIds: rawTags(row.raw).map((t) => t.id),
       location: ch.location !== undefined ? ch.location : row.location,
       room: ch.room !== undefined ? ch.room : row.room,
       status: ch.status !== undefined ? ch.status : row.session_status,

@@ -38,11 +38,6 @@ export const invoicingSchema = z
     /** Days after the draft is made that it's due. */
     dueDays: z.number().int().min(0).max(90),
     roundMinutes: z.union(ROUND_MINUTES.map((m) => z.literal(m)) as [z.ZodLiteral<3>, z.ZodLiteral<6>, z.ZodLiteral<15>, z.ZodLiteral<30>]),
-    /**
-     * Sessions without a Session Status that have one of these tags (exact name) are left off. With a
-     * status, the status decides: a tag that disagrees holds the session back for a look.
-     */
-    skipTags: names,
     /** Services left off (exact names). */
     skipServices: names,
     groups: z
@@ -63,7 +58,6 @@ export const DEFAULT_INVOICING: Invoicing = {
   feeTitle: 'Aim Pediatric Therapy - Late Cancellation Fees Week of {date}',
   dueDays: 0,
   roundMinutes: 15,
-  skipTags: ['Booked off', 'Cancellation - 24hr Notice (Non-Billable)', 'Free Emergency Cancellation', 'Holiday', 'Therapist Cancellation', 'Waive off', 'Invoice: Non-Billable', 'Paid'],
   skipServices: ['Floater Session'],
   groups: [
     {
@@ -151,18 +145,17 @@ export const INVOICE_PROBLEM_LABELS: Record<InvoiceProblem, string> = {
 };
 
 /** Why a session isn't on an invoice. */
-export const LEFT_OFF_REASONS = ['unconfirmed', 'mismatch', 'unknown_status', 'no_client', 'late_not_billable', 'status', 'tag', 'service', 'upcoming', 'too_short'] as const;
+export const LEFT_OFF_REASONS = ['unconfirmed', 'mismatch', 'unknown_status', 'no_client', 'late_not_billable', 'status', 'service', 'upcoming', 'too_short'] as const;
 export type LeftOffReason = (typeof LEFT_OFF_REASONS)[number];
 /** Someone has to decide before these can be billed. The others are left off for good reason. */
 export const REVIEW_REASONS = ['unconfirmed', 'mismatch', 'unknown_status'] as const satisfies readonly LeftOffReason[];
 export const isReviewReason = (r: LeftOffReason) => (REVIEW_REASONS as readonly string[]).includes(r);
 export const LEFT_OFF_LABELS: Record<LeftOffReason, string> = {
   unconfirmed: 'To be confirmed',
-  mismatch: 'The status doesn’t match the tag or service',
+  mismatch: 'The status doesn’t match the service',
   unknown_status: 'The status isn’t set up',
   no_client: 'It has no client',
   late_not_billable: 'Late or no-show, but marked non-billable: no fee',
-  tag: 'It has no status, and its tag says not to bill it',
   status: 'Its status says not to bill it',
   service: 'This service isn’t invoiced',
   upcoming: 'It hasn’t ended yet',
@@ -265,8 +258,6 @@ export const invoiceWeekSchema = z.object({
       durationSeconds: z.number().int(),
       status: z.string().nullable(),
       reason: z.enum(LEFT_OFF_REASONS),
-      /** The tag that disagrees with the status, or that says not to bill it. */
-      tag: z.string().nullable(),
     }),
   ),
   /** Clients of this week set to never be invoiced. */

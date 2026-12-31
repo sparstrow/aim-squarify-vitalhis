@@ -14,7 +14,7 @@ export const INVOICES_HELP = {
   },
   review: {
     title: 'Review first',
-    body: 'Billable sessions someone has to decide about: not confirmed yet, a status that doesn’t match the tag or service, or a status VitalHIS doesn’t know. Open one, press Edit and set the right status, or take off the old tag. It then moves to the right list.',
+    body: 'Billable sessions someone has to decide about: not confirmed yet, a status that doesn’t match the service, or a status VitalHIS doesn’t know. Open one, press Edit and set the right status or service. It then moves to the right list.',
     note: 'The client’s other sessions can be invoiced meanwhile. Once decided, this one needs a second invoice if the first is already made.',
   },
   problems: {
@@ -29,7 +29,7 @@ export const INVOICES_HELP = {
   },
   leftOff: {
     title: 'Not on an invoice',
-    body: 'Sessions marked billable that VitalHIS left out, and why. If one should be billed, fix its status, service or billable switch. Tags only count for older sessions without a status.',
+    body: 'Sessions marked billable that VitalHIS left out, and why. If one should be billed, fix its status, service or billable switch.',
   },
   notInvoiced: {
     title: 'Clients that are never invoiced',

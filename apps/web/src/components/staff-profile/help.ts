@@ -95,7 +95,7 @@ export const STAFF_HELP = {
   },
   workSettings: {
     title: 'Settings',
-    body: 'Clinic, In-home, Online, Community or School. A session’s setting comes from its service name (for example “ABA Direct - In home”) or a Community or School tag. A session in a setting that isn’t ticked here gets a warning and a red outline.',
+    body: 'Clinic, In-home, Online, Community or School. A session’s setting comes from its service name (for example “ABA Direct - In home”). A session in a setting that isn’t ticked here gets a warning and a red outline.',
     note: 'With none ticked, nothing is checked. It’s a warning only: booking is never blocked.',
   },
   weekHours: {

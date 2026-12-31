@@ -22,7 +22,7 @@ export const STATUS_NOTE_MAX = 200;
 
 /**
  * Where they work (scheduling plan step 5): the settings a therapist works in. None set = not
- * checked. A session's setting comes from its service name and tags (`sessionSetting`, name-rules.ts).
+ * checked. A session's setting comes from its service name (`sessionSetting`, name-rules.ts).
  */
 export const WORK_SETTINGS = ['clinic', 'in_home', 'online', 'community', 'school'] as const;
 export type WorkSetting = (typeof WORK_SETTINGS)[number];

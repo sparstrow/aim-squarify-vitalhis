@@ -272,7 +272,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
     const ways = await loadOtherWays(db, rules, found.flatMap((s) => (s.service_id ? [{ clientId: s.client_id, serviceId: s.service_id }] : [])), date);
     const prices = ways.size && seesMoney(req) ? await loadPriceList(db, tz, [therapist.workspace_id]) : null;
     const hourly = (list: PriceList, s: Found, service: string) =>
-      priceSession({ workspace_id: s.workspace_id, clockify_project_id: s.project_id, task_name: service, billable: true, session_status: null, tags: [], start_at: clinicInstant(tz, date, toMin(s.start)), duration_seconds: 3600 }, list).rateCents;
+      priceSession({ workspace_id: s.workspace_id, clockify_project_id: s.project_id, task_name: service, billable: true, session_status: null, start_at: clinicInstant(tz, date, toMin(s.start)), duration_seconds: 3600 }, list).rateCents;
     /** The same therapy somewhere else, when somebody is free for it then. */
     async function otherWaysFor(s: Found): Promise<CoverSession['otherWays']> {
       const out: CoverSession['otherWays'] = [];

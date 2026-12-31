@@ -116,7 +116,7 @@ Without `billing.status` (by default only Admin (no billing)):
 - **Sessions:** `billable` is null and the tab counts are 0. The Billable column, badge, tabs, filter, group-by, switch and bulk-edit field are hidden.
 - Asking for a billable tab, filter, group or export column, or sending `billable` when booking or editing, returns 403 `billing_only`. Sorting by it falls back to newest first.
 - **Booking** makes a billable session. **Editing** keeps what the session had.
-- **Tag names** lose the words: "Cancellation - 24hr Notice (Non-Billable)" shows as "Cancellation - 24hr Notice". A tag that says nothing else ("Invoice: Non-Billable") is hidden and stays on the session when it's edited. Filters, counts and exports use the shown names (`apps/api/src/lib/billing-tags.ts`).
+- **Status names** lose the words: "Cancellation - Less than 24hr Notice (Billable)" shows as "Cancellation - Less than 24hr Notice". Filters, counts and exports use the shown names (`apps/api/src/lib/billing-words.ts`).
 - The audit log still lists `billable` among the fields an edit changed, never its value.
 
 ### Dollar values

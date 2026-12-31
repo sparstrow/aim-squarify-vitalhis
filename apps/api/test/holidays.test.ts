@@ -104,7 +104,7 @@ describe('clinic holidays API and scheduling rules', () => {
 
   let statusChoices: string[] = ['Completed', 'Holiday', 'Cancellation', 'To Be Confirmed'];
   let failCustomFields = false;
-  let clockifyCreates: { userId: string; start: string; end: string; billable: boolean; tagIds: string[]; status: unknown }[] = [];
+  let clockifyCreates: { userId: string; start: string; end: string; billable: boolean; status: unknown }[] = [];
   let clockifyUpdates: { entryId: string; update: EntryUpdate }[] = [];
   let nextClockifyId = 1;
   const fakeEntries = new Map<string, ApiEntry>();
@@ -122,7 +122,6 @@ describe('clinic holidays API and scheduling rules', () => {
     taskName?: string;
     location?: string | null;
     status?: string | null;
-    tags?: string[];
   }) {
     seq += 1;
     const cid = `ce${seq}`;
@@ -131,7 +130,6 @@ describe('clinic holidays API and scheduling rules', () => {
     const taskName = opts.taskName ?? 'ABA Direct - Clinic';
     const location = opts.location ?? null;
     const status = opts.status ?? null;
-    const tags = opts.tags ?? [];
     const { rows: bounds } = await t.db.query<{ s: Date; e: Date }>(
       `SELECT ($1 || ' ' || $2)::timestamp AT TIME ZONE $4 AS s, ($1 || ' ' || $3)::timestamp AT TIME ZONE $4 AS e`,
       [opts.day, opts.start, opts.end, TZ],
@@ -146,7 +144,6 @@ describe('clinic holidays API and scheduling rules', () => {
       taskId: 'ct1',
       billable: true,
       description: '',
-      tags: tags.map((name, i) => ({ _id: `tg${i}`, name })),
       timeInterval: { start: s.toISOString(), end: e.toISOString(), duration: Math.round((e.getTime() - s.getTime()) / 1000) },
       customFields,
     };
@@ -157,17 +154,16 @@ describe('clinic holidays API and scheduling rules', () => {
       taskId: 'ct1',
       billable: true,
       isLocked: false,
-      tagIds: tags.map((_, i) => `tg${i}`),
       timeInterval: { start: s.toISOString(), end: e.toISOString() },
       customFieldValues: customFields,
     });
     const { rows } = await t.db.query<{ id: string }>(
       `INSERT INTO clockify_time_entries
          (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
-          start_at, end_at, duration_seconds, billable, location, session_status, tags, raw, source_hash)
-       VALUES ($1, $2, $3, 'Staff A', $4, 'Client One', 'ct1', $5, $6, $7, $8, true, $9, $10, $11, $12::jsonb, $2)
+          start_at, end_at, duration_seconds, billable, location, session_status, raw, source_hash)
+       VALUES ($1, $2, $3, 'Staff A', $4, 'Client One', 'ct1', $5, $6, $7, $8, true, $9, $10, $11::jsonb, $2)
        RETURNING id`,
-      [WS, cid, userId, projectId, taskName, s, e, Math.round((e.getTime() - s.getTime()) / 1000), location, status, tags, JSON.stringify(raw)],
+      [WS, cid, userId, projectId, taskName, s, e, Math.round((e.getTime() - s.getTime()) / 1000), location, status, JSON.stringify(raw)],
     );
     return { id: rows[0]!.id, clockifyId: cid, startAt: s, endAt: e };
   }
@@ -176,7 +172,6 @@ describe('clinic holidays API and scheduling rules', () => {
     const fakeClockify: ClockifyClient = {
       listProjects: async () => [{ id: 'cp1', name: 'Client One' }],
       listTasks: async () => [{ id: 'ct1', name: 'ABA Direct - Clinic' }],
-      listTags: async () => [{ id: 'tag-hol', name: 'Holiday' }],
       listCustomFields: async () => {
         if (failCustomFields) throw new Error('clockify down');
         return [{ id: STATUS_FIELD, name: 'Session Status', allowedValues: statusChoices, defaultValue: 'Completed' }];
@@ -186,7 +181,7 @@ describe('clinic holidays API and scheduling rules', () => {
         if (!hit) throw new Error(`missing fake entry ${entryId}`);
         return hit;
       },
-      updateEntry: async (_ws: string, entryId: string, update: EntryUpdate) => {
+      updateEntry: async (_ws: string, entryId: string, update: EntryUpdate & { tagIds: string[] }) => {
         clockifyUpdates.push({ entryId, update });
         const cur = fakeEntries.get(entryId)!;
         const next: ApiEntry = {
@@ -203,7 +198,7 @@ describe('clinic holidays API and scheduling rules', () => {
         return next;
       },
       createEntry: async (_ws: string, userId: string, entry: EntryUpdate) => {
-        clockifyCreates.push({ userId, start: entry.start, end: entry.end, billable: entry.billable, tagIds: entry.tagIds, status: entry.customFields.find((f) => f.customFieldId === STATUS_FIELD)?.value });
+        clockifyCreates.push({ userId, start: entry.start, end: entry.end, billable: entry.billable, status: entry.customFields.find((f) => f.customFieldId === STATUS_FIELD)?.value });
         const id = `created-${nextClockifyId++}`;
         const created: ApiEntry = {
           id,
@@ -212,7 +207,7 @@ describe('clinic holidays API and scheduling rules', () => {
           taskId: entry.taskId,
           billable: entry.billable,
           isLocked: false,
-          tagIds: entry.tagIds,
+          tagIds: [],
           timeInterval: { start: entry.start, end: entry.end },
           customFieldValues: entry.customFields,
         };
@@ -599,7 +594,6 @@ describe('clinic holidays API and scheduling rules', () => {
         staffId: staffAId,
         projectId: 'cp1',
         taskId: 'ct1',
-        tagIds: [],
         location: 'Brampton',
         room: null,
         sessions: [{ start: est(TUE, '10:00'), end: est(TUE, '11:00') }],
@@ -619,7 +613,6 @@ describe('clinic holidays API and scheduling rules', () => {
         staffId: staffAId,
         projectId: 'cp1',
         taskId: 'ct1',
-        tagIds: [],
         location: 'Brampton',
         room: null,
         sessions: [
@@ -644,7 +637,6 @@ describe('clinic holidays API and scheduling rules', () => {
           staffId: staffAId,
           projectId: 'cp1',
           taskId: 'ct1',
-          tagIds: [],
           location: 'Brampton',
           room: null,
           sessions: [{ start: est(WED, '14:00'), end: est(WED, '15:00') }],
@@ -658,7 +650,6 @@ describe('clinic holidays API and scheduling rules', () => {
           staffId: staffAId,
           projectId: 'cp1',
           taskId: 'ct1',
-          tagIds: [],
           location: 'Mississauga',
           room: null,
           sessions: [{ start: est(WED, '14:00'), end: est(WED, '15:00') }],
@@ -670,12 +661,12 @@ describe('clinic holidays API and scheduling rules', () => {
 
     it('books a session with the holiday status on a closed day, never billed, and the closed dates of a weekly one', async () => {
       clockifyCreates = [];
-      const book = async (body: object) => (await req('POST', '/api/appointments', owner, { staffId: staffBId, projectId: 'cp1', taskId: 'ct1', tagIds: [], location: 'Brampton', room: null, ...body })).json<AppointmentCreateResult>();
+      const book = async (body: object) => (await req('POST', '/api/appointments', owner, { staffId: staffBId, projectId: 'cp1', taskId: 'ct1', location: 'Brampton', room: null, ...body })).json<AppointmentCreateResult>();
       const hand = await book({ status: 'Holiday', billable: true, sessions: [{ start: est(TUE, '12:00'), end: est(TUE, '13:00') }] });
       expect(hand).toMatchObject({ created: 1, failed: 0 });
-      expect(clockifyCreates).toMatchObject([{ billable: false, tagIds: [], status: 'Holiday' }]);
-      const { rows } = await t.db.query(`SELECT session_status, billable, tags, status_undo FROM clockify_time_entries WHERE id = $1`, [hand.results[0]!.id]);
-      expect(rows[0]).toMatchObject({ session_status: 'Holiday', billable: false, tags: [], status_undo: { before: { taskId: 'ct1', billable: true } } });
+      expect(clockifyCreates).toMatchObject([{ billable: false, status: 'Holiday' }]);
+      const { rows } = await t.db.query(`SELECT session_status, billable, status_undo FROM clockify_time_entries WHERE id = $1`, [hand.results[0]!.id]);
+      expect(rows[0]).toMatchObject({ session_status: 'Holiday', billable: false, status_undo: { before: { taskId: 'ct1', billable: true } } });
       // Another cancelled status isn't a holiday.
       expect((await book({ status: 'Cancellation', sessions: [{ start: est(TUE, '14:00'), end: est(TUE, '15:00') }] })).results[0]).toMatchObject({ status: 'failed', code: 'clinic_closed' });
 
@@ -686,8 +677,8 @@ describe('clinic holidays API and scheduling rules', () => {
       });
       expect(weekly).toMatchObject({ created: 2, skipped: 0, failed: 0 });
       expect([...clockifyCreates].sort((a, b) => a.start.localeCompare(b.start))).toMatchObject([
-        { billable: false, tagIds: [], status: 'Holiday' },
-        { billable: true, tagIds: [], status: 'Completed' },
+        { billable: false, status: 'Holiday' },
+        { billable: true, status: 'Completed' },
       ]);
       // Without the status in Clockify nothing can be saved then.
       await t.db.query(`UPDATE clinic_settings SET name_rules = name_rules || '{"holidayStatus": "Stat day"}'`);
@@ -709,7 +700,6 @@ describe('clinic holidays API and scheduling rules', () => {
         taskId: 'ct1',
         start: est(TUE, '10:00'),
         end: est(TUE, '11:00'),
-        tagIds: [],
         location: 'Mississauga',
         room: null,
       });
@@ -740,7 +730,6 @@ describe('clinic holidays API and scheduling rules', () => {
         taskId: 'ct1',
         start: est(TUE, '14:00'),
         end: est(TUE, '15:00'),
-        tagIds: [],
         location: 'Brampton',
         room: null,
       });

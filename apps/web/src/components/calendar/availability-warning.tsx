@@ -29,7 +29,7 @@ export function AvailabilityWarning({
   start: Date | null;
   end: Date | null;
   location: string;
-  /** The form's setting (from its service and tags); undefined = the session's own. */
+  /** The form's setting (from its service); undefined = the session's own. */
   setting?: WorkSetting | null;
   /** The form's client (Clockify project); undefined = the session's own. */
   projectId?: string | null;

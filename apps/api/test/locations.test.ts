@@ -318,7 +318,6 @@ describe('rooms for a session being edited', () => {
       start: at('10:00'),
       end: at('11:00'),
       billable: false,
-      tagIds: [],
       location: 'Mississauga',
       room: 'Little Learners',
     });

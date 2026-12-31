@@ -411,7 +411,7 @@ export async function recommend(
    * who has one single day to sort out. Returns the ones left, and whether there was any time to try.
    */
   const place = async (service: { id: string; name: string }, lengths: number[], takenDays: Set<number>, who: 'free' | 'oneDay', every: RepeatWeeks): Promise<{ left: number[]; times: boolean }> => {
-    const setting = sessionSetting(service.name, [], rules);
+    const setting = sessionSetting(service.name, rules);
     const len = lengths[0]!;
     // Where they have the service; with no answer yet, where the client can come then.
     const usual = byService.get(service.name.trim().toLowerCase());

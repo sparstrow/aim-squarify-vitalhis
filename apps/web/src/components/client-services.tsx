@@ -660,7 +660,7 @@ function ServiceDialog({
                   onChange={(v) => {
                     setServiceId(v);
                     // Named for the home, online or the community: nowhere fixed, unless they pick a place.
-                    const setting = sessionSetting(choices.find((s) => s.id === v)?.name ?? null, [], rules);
+                    const setting = sessionSetting(choices.find((s) => s.id === v)?.name ?? null, rules);
                     setLocation(setting && setting !== 'clinic' ? null : undefined);
                     // Therapists are per service: start again for another one.
                     setTeam([]);

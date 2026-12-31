@@ -271,7 +271,6 @@ export interface MadeRow {
   user_name: string | null;
   clockify_user_id: string | null;
   session_status: string | null;
-  tags: string[] | null;
   location: string | null;
   room: string | null;
   start_at: Date;
@@ -283,7 +282,7 @@ export interface MadeRow {
 /** The MadeRow columns of an entry `e` (with `standing` the standing session id expression). */
 export const madeColumns = (standing: string, clientNames?: boolean) =>
   `e.id, e.clockify_id, e.workspace_id, ${standing} AS standing_session_id, ${clientNames ? 'e.project_name' : 'NULL::text'} AS client_name,
-   e.task_name, e.user_name, e.clockify_user_id, e.session_status, e.tags, e.location, e.room, e.start_at, e.end_at,
+   e.task_name, e.user_name, e.clockify_user_id, e.session_status, e.location, e.room, e.start_at, e.end_at,
    coalesce((e.raw->>'isLocked')::boolean, false) AS locked`;
 
 /**
@@ -320,5 +319,5 @@ export function toMadeSession(r: MadeRow, timeZone: string, status: string | nul
   };
 }
 
-/** Cancelled in Clockify, by status, service or tag as the clinic's name rules say. */
-export const madeCancelled = (r: MadeRow, rules: NameRules) => isCancelledSession(r.task_name, r.tags ?? [], rules, r.session_status);
+/** Cancelled in Clockify, by status or service, as the clinic's name rules say. */
+export const madeCancelled = (r: MadeRow, rules: NameRules) => isCancelledSession(r.task_name, rules, r.session_status);

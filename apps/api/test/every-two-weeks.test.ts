@@ -44,9 +44,6 @@ class FakeClockify {
   async listTasks() {
     return [{ id: 'tot', name: 'OT - Clinic' }];
   }
-  async listTags() {
-    return [];
-  }
   async listCustomFields() {
     return [{ id: 'f-status', name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Completed'], defaultValue: 'Completed' }];
   }
@@ -62,7 +59,7 @@ class FakeClockify {
   async getEntry(_ws: string, id: string): Promise<ApiEntry> {
     const e = this.entries.get(id);
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
-    return { id, description: '', projectId: e.body.projectId, taskId: e.body.taskId, billable: e.body.billable, tagIds: [], isLocked: false, timeInterval: { start: e.body.start, end: e.body.end }, customFieldValues: [] };
+    return { id, description: '', projectId: e.body.projectId, taskId: e.body.taskId, billable: e.body.billable, isLocked: false, timeInterval: { start: e.body.start, end: e.body.end }, customFieldValues: [] };
   }
   async deleteEntry(_ws: string, id: string) {
     if (!this.entries.delete(id)) throw new ClockifyError('This session no longer exists in Clockify.', 404);

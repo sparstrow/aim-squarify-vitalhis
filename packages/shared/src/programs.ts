@@ -46,8 +46,6 @@ const programDetailFields = {
   name: z.string().trim().min(1).max(PROGRAM_NAME_MAX),
   clientId: z.string().uuid().nullable(),
   serviceId: z.string().uuid().nullable(),
-  tagId: optText(PROGRAM_PLACE_MAX),
-  tagName: optText(PROGRAM_PLACE_MAX),
   location: optText(PROGRAM_PLACE_MAX),
   room: optText(PROGRAM_PLACE_MAX),
 };
@@ -106,8 +104,6 @@ export const programInputSchema = z
     name: programDetailFields.name,
     clientId: programDetailFields.clientId.optional().transform((v) => v ?? null),
     serviceId: programDetailFields.serviceId.optional().transform((v) => v ?? null),
-    tagId: programDetailFields.tagId.optional().transform((v) => v ?? null),
-    tagName: programDetailFields.tagName.optional().transform((v) => v ?? null),
     location: programDetailFields.location.optional().transform((v) => v ?? null),
     room: programDetailFields.room.optional().transform((v) => v ?? null),
     /** Repeats every week. Left out or null: runs on the dates added by hand. */
@@ -248,7 +244,6 @@ export const programDayStaffSchema = z.object({
   booked: z.boolean(),
   entryId: z.string().uuid().nullable().optional(),
   bookError: z.string().nullable().optional(),
-  tagMissing: z.boolean().optional(),
   warnings: z.array(programWarningSchema).optional(),
 });
 export type ProgramDayStaff = z.infer<typeof programDayStaffSchema>;
@@ -308,7 +303,6 @@ export const programDetailSchema = z.object({
   canEdit: z.boolean(),
   project: z.object({ clientId: z.string().uuid(), name: z.string() }).nullable(),
   service: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
-  tag: z.object({ id: z.string(), name: z.string() }).nullable(),
   location: z.string().nullable(),
   room: z.string().nullable(),
   /** Set when it repeats every week. */

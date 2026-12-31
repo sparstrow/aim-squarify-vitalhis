@@ -20,7 +20,7 @@ const SECTIONS = [
 
 
 /**
- * Settings → Name rules: how the app reads Clockify service and tag names (the assistant's service,
+ * Settings → Name rules: how the app reads Clockify service, status and type names (the assistant's service,
  * cancellations, fees, session settings). Saved together with Save changes.
  */
 export function NameRulesCard({
@@ -72,7 +72,6 @@ function NameRulesForm({ saved, disabled, onSave }: { saved: NameRules; disabled
               [
                 ['supervisionServices', 'Supervision: services starting with'],
                 ['cancellationServices', 'Cancelled: services starting with'],
-                ['cancellationTags', 'Cancelled: tags starting with'],
                 ['feeServices', 'Other fees: services starting with'],
               ] as const
             ).map(([key, label]) => (
@@ -98,9 +97,6 @@ function NameRulesForm({ saved, disabled, onSave }: { saved: NameRules; disabled
                   </Fragment>
                 ))}
               </div>
-              <Row id="rule-coverageTags" label="Coverage: tags" help={SETTINGS_HELP.coverageTags}>
-                <ListField id="rule-coverageTags" value={rules.coverageTags} disabled={disabled} onEdit={draft.edit('coverageTags')} />
-              </Row>
           </SettingsCard>
           <SettingsCard id="name-therapies" title="Therapies" help={SETTINGS_HELP.therapyRules}>
               <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
@@ -175,10 +171,9 @@ function NameRulesForm({ saved, disabled, onSave }: { saved: NameRules; disabled
             ))}
           </SettingsCard>
           <SettingsCard id="name-settings" title="Session settings" help={SETTINGS_HELP.settingRules}>
-              <div className="grid grid-cols-[6rem_1fr_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
+              <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
                 <span className="max-sm:hidden" />
                 <span className="text-xs text-muted-foreground max-sm:hidden">Words in the service name</span>
-                <span className="text-xs text-muted-foreground max-sm:hidden">Tags</span>
                 {WORK_SETTINGS.map((s: WorkSetting) => (
                   <SettingRow key={s} setting={s} draft={draft} disabled={disabled} />
                 ))}
@@ -202,13 +197,6 @@ function SettingRow({ setting, draft, disabled }: { setting: WorkSetting; draft:
         value={rules.settingWords[setting]}
         disabled={disabled}
         onEdit={(v) => draft.put(`settingWords.${setting}`, v && { settingWords: { ...rules.settingWords, [setting]: v } })}
-      />
-      <ListField
-        id={`rule-tags-${setting}`}
-        ariaLabel={`${label}: tags`}
-        value={rules.settingTags[setting]}
-        disabled={disabled}
-        onEdit={(v) => draft.put(`settingTags.${setting}`, v && { settingTags: { ...rules.settingTags, [setting]: v } })}
       />
     </>
   );

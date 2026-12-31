@@ -604,12 +604,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       last_day: string | null;
       location: string | null;
       task_name: string | null;
-      tags: string[] | null;
       work_settings: WorkSetting[] | null;
       start_at: Date;
       end_at: Date | null;
     }>(
-      `SELECT st.id AS staff_id, e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.location, e.task_name, e.tags, ${workSettingsSql('st.work_settings')} AS work_settings,
+      `SELECT st.id AS staff_id, e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.location, e.task_name, ${workSettingsSql('st.work_settings')} AS work_settings,
               to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day
          FROM clockify_time_entries e
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -662,7 +661,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
     if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, notOffered: null, excluded, genderRule, standingStaffId } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
-    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
+    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rules);
 
     const [schedules, off] = await Promise.all([
       loadScheduleHours(db, [staffId]),

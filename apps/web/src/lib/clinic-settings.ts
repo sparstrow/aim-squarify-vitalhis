@@ -10,7 +10,7 @@ export function useClinicSettings() {
 }
 
 /**
- * How the clinic reads Clockify service and tag names (Settings → Name rules). The defaults stand in
+ * How the clinic reads Clockify service and status names (Settings → Name rules). The defaults stand in
  * until settings load, so a check never waits; the server applies the saved rules either way.
  */
 export function useNameRules(): NameRules {

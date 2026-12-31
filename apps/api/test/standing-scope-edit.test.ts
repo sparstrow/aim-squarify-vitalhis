@@ -49,9 +49,6 @@ class FakeClockify {
   async listTasks() {
     return TASKS;
   }
-  async listTags() {
-    return [];
-  }
   async listCustomFields() {
     return [{ id: STATUS_FIELD, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: STATUS_OPTIONS, defaultValue: 'Completed' }];
   }
@@ -71,7 +68,6 @@ class FakeClockify {
       projectId: e.projectId,
       taskId: e.taskId,
       billable: e.billable,
-      tagIds: [],
       isLocked: false,
       timeInterval: { start: e.start, end: e.end },
       customFieldValues: e.custom.map((c) => ({ ...c, name: 'x', type: 'TXT' })),
@@ -161,7 +157,6 @@ const patchBody = async (key: string, p: { date: string; start: string; minutes?
     taskId: 'tot',
     start: s.toISOString(),
     end: new Date(s.getTime() + (p.minutes ?? 60) * 60_000).toISOString(),
-    tagIds: [],
     location: null,
     room: null,
     ...extra,

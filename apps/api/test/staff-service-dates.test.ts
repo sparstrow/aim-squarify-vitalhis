@@ -30,7 +30,6 @@ const fake = {
   listProjectsForSync: async () => [{ id: 'p1', name: 'Client One', archived: false, tasks: TASKS }],
   listProjects: async () => [],
   listTasks: async () => TASKS.map((x) => ({ id: x.name, name: x.name })),
-  listTags: async () => [],
 } as unknown as ClockifyClient;
 
 let t: TestCtx;
@@ -51,7 +50,7 @@ const book = async (id: string, date: string, time: string, taskName: string, us
   const start = await at(date, time);
   return {
     _id: id, description: '', userId, userName: userId === 'u-ann' ? 'Ann' : 'Ben', projectId: 'p1', projectName: 'Client One', taskId: taskName, taskName, billable: true,
-    timeInterval: { start: start.toISOString(), end: new Date(start.getTime() + 3_600_000).toISOString(), duration: 3600 }, rate: 0, amount: 0, tags: [],
+    timeInterval: { start: start.toISOString(), end: new Date(start.getTime() + 3_600_000).toISOString(), duration: 3600 }, rate: 0, amount: 0,
   };
 };
 const sync = async () => {
@@ -69,7 +68,7 @@ const upcoming = async () => (await req('POST', '/api/appointments/warnings/upco
 const agreed = async () => (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
 
 beforeAll(async () => {
-  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_SYNC_LOOKBACK_DAYS: '30' }, null, fake);
+  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_TYPE_FIELD_ID: 'f-type', CLOCKIFY_SYNC_LOOKBACK_DAYS: '30' }, null, fake);
   for (const role of ['admin', 'scheduler', 'staff'] as const) {
     await createUser(t.db, { email: `${role}@example.test`, name: role, role, password: pw }, { userId: null, via: 'cli' });
     h[role] = await signIn(t, `${role}@example.test`, pw);
@@ -260,7 +259,7 @@ describe('a session for a service that isn’t on their list', () => {
 
   it('coverage doesn’t open one', async () => {
     const e = await book('cov', addDays(W, 3), '13:00', 'ABA - In home');
-    entries.push({ ...e, tags: [{ _id: 'g', name: 'Coverage' }] });
+    entries.push({ ...e, customFields: [{ customFieldId: 'f-type', value: 'Coverage' }] });
     await sync();
     expect((await open())[0]!.notOffered!.sessions).toBe(1); // e4 only.
     entries.pop();

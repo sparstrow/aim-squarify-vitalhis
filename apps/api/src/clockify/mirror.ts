@@ -17,7 +17,6 @@ export async function mirrorCreatedEntry(
     staff: { clockifyUserId: string; name: string };
     project: { id: string; name: string };
     task: { id: string; name: string };
-    tags: { id: string; name: string }[];
     billable: boolean;
     /** What was asked for, used when Clockify's answer leaves it out. */
     end: string;
@@ -38,9 +37,9 @@ export async function mirrorCreatedEntry(
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO clockify_time_entries
         (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name,
-         clockify_task_id, task_name, start_at, end_at, duration_seconds, billable, tags,
+         clockify_task_id, task_name, start_at, end_at, duration_seconds, billable,
          location, room, session_status, raw, source_hash, last_changed_at, session_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, '', now(), $18)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, '', now(), $17)
      ON CONFLICT (workspace_id, clockify_id) DO UPDATE SET last_changed_at = clockify_time_entries.last_changed_at
      RETURNING id`,
     [
@@ -56,7 +55,6 @@ export async function mirrorCreatedEntry(
       cEnd,
       duration,
       billable,
-      a.tags.map((t) => t.name),
       a.location,
       a.room,
       a.status,
@@ -72,7 +70,6 @@ export async function mirrorCreatedEntry(
         taskName: a.task.name,
         billable,
         isLocked: created.isLocked ?? false,
-        tags: a.tags.map((t) => ({ _id: t.id, name: t.name })),
         timeInterval: { start: cStart, end: cEnd, duration },
         customFields: fields.map((f) => ({ customFieldId: f.customFieldId, value: f.value })),
       }),

@@ -723,7 +723,7 @@ export const availabilityCheckQuerySchema = z
     end: z.iso.datetime({ offset: true }),
     /** The form's location, to check it against where their hours are. */
     location: z.string().trim().max(120).nullish(),
-    /** The form's setting (from its service and tags); left out = the session's own. */
+    /** The form's setting (from its service); left out = the session's own. */
     setting: z.enum(WORK_SETTINGS).nullish(),
     /** The form's client (Clockify project); left out = the session's own. */
     projectId: z.string().trim().min(1).max(64).nullish(),
@@ -800,7 +800,7 @@ export const availabilityCheckManyQuerySchema = z.object({
   location: z.string().trim().max(120).nullish(),
   /** The form's client (Clockify project), for "No new clients". */
   projectId: z.string().trim().min(1).max(64).nullish(),
-  /** The form's setting (from its service and tags), to check against where they work. */
+  /** The form's setting (from its service), to check against where they work. */
   setting: z.enum(WORK_SETTINGS).nullish(),
   /** The form's service name, for "keep this therapist". */
   service: z.string().trim().max(200).nullish(),

@@ -1,14 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import type {
-  CreateOptions,
-  EditOptions,
   ProgramClientServices,
   ProgramDetail,
   ProgramListResponse,
   ProgramOptions,
 } from '@vitalhis/shared';
 import { api } from '@/lib/api';
-import { useCan } from '@/lib/session';
 
 export const programsListKey = ['programs'] as const;
 export const programDetailKey = (programId: string) => ['programs', 'detail', programId] as const;
@@ -47,36 +44,6 @@ export function useProgramOptions(enabled: boolean) {
     enabled,
     staleTime: 5 * 60_000,
   });
-}
-
-/**
- * Clockify tags for the program's optional tag picker. Reuses the appointment booking options
- * endpoints; gracefully returns an empty list if the user lacks appointments.create or Clockify
- * isn't connected.
- */
-export function useProgramTags(enabled: boolean) {
-  const canCreate = useCan('appointments.create');
-  const createOpts = useQuery({
-    queryKey: ['appointment-create-options'],
-    queryFn: () => api<CreateOptions>('/appointments/create-options'),
-    enabled: enabled && canCreate,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const workspaceId = createOpts.data?.workspaceIds[0] ?? null;
-  const editOpts = useQuery({
-    queryKey: ['appointment-edit-options', workspaceId],
-    queryFn: () => api<EditOptions>(`/appointments/edit-options?workspaceId=${encodeURIComponent(workspaceId!)}`),
-    enabled: enabled && canCreate && !!workspaceId,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-
-  return {
-    tags: editOpts.data?.tags ?? [],
-    isLoading: canCreate && (createOpts.isLoading || (!!workspaceId && editOpts.isLoading)),
-    unavailable: !canCreate || createOpts.isError || editOpts.isError,
-  };
 }
 
 export function useProgramClientServices(clientId: string, enabled: boolean) {

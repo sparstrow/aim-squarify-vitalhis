@@ -12,7 +12,7 @@ Its own page, **Sick-day cover** (`/cover`, menu under Planning and in the comma
 - How many cancelled sessions were left out, and how many of their recurring sessions that weekday are neither booked nor drafted (not those of clients who have stopped).
 
 **The sessions listed:**
-- Client sessions in Clockify starting that day (clinic time), except cancelled ones (by their status, a cancellation fee, or without a status a tag starting "Cancel…") and late pick-up fees.
+- Client sessions in Clockify starting that day (clinic time), except cancelled ones (by their status or a cancellation fee) and late pick-up fees.
 - Sessions for them in an unpublished week's draft, marked **Draft**.
 - Marked **Client away** when the client has time off then, and **Room full** when the session's room has no space for another therapist (somebody else no longer shares it with what this therapist has there), and **Outside their time off** when the therapist's recorded part-day time off is for other hours. Neither counts as needing cover. When the clinic is closed for a [holiday](../holidays/README.md), `closed` gives the holiday's name and there is nothing to cover.
 

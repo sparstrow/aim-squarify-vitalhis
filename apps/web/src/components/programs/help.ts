@@ -75,8 +75,8 @@ export const PROGRAMS_HELP = {
   },
   details: {
     title: 'Details',
-    body: 'The shared Clockify project, service, tag and place used when booking therapists’ camp hours. Location and room also go on regular client sessions.',
-    note: 'Once any therapist is booked, project, service and tag are locked until those sessions are deleted in Appointments.',
+    body: 'The shared Clockify project, service and place used when booking therapists’ camp hours. Location and room also go on regular client sessions.',
+    note: 'Once any therapist is booked, project and service are locked until those sessions are deleted in Appointments.',
   },
   project: {
     title: 'Clockify project',
@@ -85,10 +85,6 @@ export const PROGRAMS_HELP = {
   service: {
     title: 'Service',
     body: 'The Clockify task/service put on each therapist’s camp hour entry.',
-  },
-  tag: {
-    title: 'Tag',
-    body: 'The Clockify tag added to each therapist’s camp hour entry. Regular client sessions do not get this tag.',
   },
   location: {
     title: 'Location',

@@ -35,11 +35,11 @@ async function staff(name: string, services: string[] = [aba]) {
   await t.db.query(`INSERT INTO staff_availability (staff_id, schedule_id, weekday, start_time, end_time) VALUES ($1, $2, 2, '08:00', '19:00')`, [sid, sch]);
   return sid;
 }
-const entry = async (who: string, who2: string, start: string, end: string, opts: { task?: string; tags?: string[] } = {}) =>
+const entry = async (who: string, who2: string, start: string, end: string, opts: { task?: string; status?: string } = {}) =>
   t.db.query(
-    `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, tags, raw, source_hash)
+    `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, session_status, raw, source_hash)
      VALUES ($1, gen_random_uuid()::text, $2, $3, $4, $5, $6, $7, '{}', 'h')`,
-    [WS, `p-${who2}`, `u-${who}`, opts.task ?? 'ABA Direct - Clinic', at(start), at(end), opts.tags ?? []],
+    [WS, `p-${who2}`, `u-${who}`, opts.task ?? 'ABA Direct - Clinic', at(start), at(end), opts.status ?? null],
   );
 const standing = async (who: string, who2: string, start: string) =>
   t.db.query(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 2, $4, 60, '2027-01-01')`, [
@@ -67,7 +67,7 @@ beforeAll(async () => {
   await staff('Sam', [aba, assist]);
   await entry('Sam', 'one', '09:00', '10:00');
   await entry('Sam', 'two', '13:00', '14:00');
-  await entry('Sam', 'three', '15:00', '16:00', { tags: ['Cancellation - 24hr Notice (Non-Billable)'] });
+  await entry('Sam', 'three', '15:00', '16:00', { status: 'Cancellation - More than 24hr Notice (Non-Billable)' });
   await entry('Sam', 'four', '17:00', '18:00', { task: 'Therapy Assistance' });
   await t.db.query(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason) VALUES ($1, $2, $2, 'sick')`, [client.two, TUE]);
   await standing('Sam', 'gone', '11:00'); // neither booked nor drafted
@@ -79,7 +79,7 @@ beforeAll(async () => {
   await staff('Cal'); // already booked at 9
   await entry('Cal', 'other', '09:00', '10:00');
   await staff('Dan'); // their 9:00 was cancelled, so they're free
-  await entry('Dan', 'other', '09:00', '10:00', { tags: ['Cancellation - 24hr Notice (Non-Billable)'] });
+  await entry('Dan', 'other', '09:00', '10:00', { status: 'Cancellation - More than 24hr Notice (Non-Billable)' });
   await staff('Eli'); // on One's avoid list
   await t.db.query(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason) VALUES ($1, $2, 'other')`, [id.Eli, client.one]);
   await staff('Fay'); // also off today

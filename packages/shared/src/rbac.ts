@@ -160,7 +160,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'billing.status': {
     group: 'billing',
     label: 'See billable or non-billable',
-    hint: 'On sessions and their tags. Setting it also needs Book or Edit sessions. Without it, it’s left out.',
+    hint: 'On sessions. Setting it also needs Book or Edit sessions. Without it, it’s left out.',
   },
   'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
   'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },

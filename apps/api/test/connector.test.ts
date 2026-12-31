@@ -98,7 +98,7 @@ class FakeClockify implements ClockifyClient {
       customFieldValues: e.custom.map((c) => ({ ...c, name: 'x', type: 'TXT' })),
     };
   }
-  async updateEntry(_ws: string, id: string, body: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, body: EntryUpdate & { tagIds: string[] }) {
     if (this.failWrite) throw this.failWrite;
     this.updates.push({ id, body });
     const e = this.entries.get(id)!;
@@ -108,7 +108,7 @@ class FakeClockify implements ClockifyClient {
     this.creates.push({ userId, body });
     if (this.failCreate && this.creates.length === this.failCreate.nth) throw this.failCreate.err;
     const id = `new${++this.seq}`;
-    this.entries.set(id, { id, description: body.description, projectId: body.projectId!, taskId: body.taskId, billable: body.billable, tagIds: body.tagIds, start: body.start, end: body.end, custom: body.customFields });
+    this.entries.set(id, { id, description: body.description, projectId: body.projectId!, taskId: body.taskId, billable: body.billable, tagIds: [], start: body.start, end: body.end, custom: body.customFields });
     return this.getEntry(_ws, id);
   }
   async listProjects() {
@@ -121,9 +121,6 @@ class FakeClockify implements ClockifyClient {
     if (this.failWrite) throw this.failWrite;
     if (!this.entries.delete(id)) throw new ClockifyError('This session no longer exists in Clockify.', 404);
     this.deleted.push(id);
-  }
-  async listTags() {
-    return TAGS;
   }
   async listProjectsForSync() {
     return [];

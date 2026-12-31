@@ -40,7 +40,7 @@ export async function loadMissingOn(q: DbClient, today: string): Promise<Missing
   const rules = await loadNameRules(q);
   const { rows } = await q.query<{ id: string; name: string; kind: string }>(`SELECT id, name, kind FROM services`);
   const none = (s: (typeof rows)[number]) => s.kind !== 'client' || isAssistantService(s.name, rules) || isFeeService(s.name, rules);
-  const away = (s: (typeof rows)[number]) => !['clinic', null].includes(sessionSetting(s.name, [], rules));
+  const away = (s: (typeof rows)[number]) => !['clinic', null].includes(sessionSetting(s.name, rules));
   return { today, noTherapist: rows.filter(none).map((s) => s.id), noPlace: rows.filter((s) => none(s) || away(s)).map((s) => s.id) };
 }
 

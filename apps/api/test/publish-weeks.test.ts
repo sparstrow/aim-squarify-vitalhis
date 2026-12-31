@@ -30,7 +30,7 @@ class FakeClockify {
     const id = `c${++this.seq}`;
     const u = this.unconfirmed.get(body.start);
     if (u) throw new ClockifyError('Clockify didn’t answer.', null, 'unknown_outcome');
-    return { id, description: '', projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: [], isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: body.customFields.map((c) => ({ ...c, name: 'x', type: 'TXT' })) };
+    return { id, description: '', projectId: body.projectId, taskId: body.taskId, billable: body.billable, isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: body.customFields.map((c) => ({ ...c, name: 'x', type: 'TXT' })) };
   }
 }
 

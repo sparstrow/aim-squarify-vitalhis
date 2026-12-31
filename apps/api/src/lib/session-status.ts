@@ -1,7 +1,7 @@
 import { CANCELLED_LABEL, normName, SCHEDULED_LABEL, shownStatus, type NameRules, type SessionStatusKind } from '@vitalhis/shared';
 import type { ClockifyClient } from '../clockify/client.ts';
 import { cancelledSql, nameLiteral, normNameSql } from './clinic-settings.ts';
-import { tagWithoutBilling } from './billing-tags.ts';
+import { withoutBillingWords } from './billing-words.ts';
 
 export interface StatusFieldOptions {
   values: string[];
@@ -20,16 +20,16 @@ export async function fetchStatusOptions(
 }
 
 /** "(Billable)" / "(Non-Billable)" in a status name is for people with billing.status only. */
-export const statusFor = (name: string, billable: boolean): string => (billable ? name : (tagWithoutBilling(name) ?? name.replace(/\s*\(?\s*(?:non[\s-]*|un)?billable\s*\)?/gi, '').trim()));
+export const statusFor = (name: string, billable: boolean): string => (billable ? name : (withoutBillingWords(name) ?? name.replace(/\s*\(?\s*(?:non[\s-]*|un)?billable\s*\)?/gi, '').trim()));
 
 /** A clockify_time_entries row's status as this person sees it. */
 export function rowStatus(
-  r: { session_status: string | null; task_name: string | null; tags: string[] | null; end_at: Date | null },
+  r: { session_status: string | null; task_name: string | null; end_at: Date | null },
   rules: NameRules,
   billable: boolean,
-): { label: string; kind: SessionStatusKind } | null {
-  const s = shownStatus({ status: r.session_status, serviceName: r.task_name, tags: r.tags ?? [], ended: !!r.end_at && r.end_at.getTime() <= Date.now() }, rules);
-  return s && { label: statusFor(s.label, billable), kind: s.kind };
+): { label: string; kind: SessionStatusKind } {
+  const s = shownStatus({ status: r.session_status, serviceName: r.task_name, ended: !!r.end_at && r.end_at.getTime() <= Date.now() }, rules);
+  return { label: statusFor(s.label, billable), kind: s.kind };
 }
 
 /** SQL text: the label `rowStatus` shows, for filters, sorting, grouping and counts. */
@@ -41,7 +41,6 @@ export function shownStatusSql(alias: string, rules: NameRules, billable: boolea
   return `(CASE WHEN NOT ${completed} THEN ${words}
                 WHEN ${saved} IS NULL AND ${cancelledSql(alias, rules)} THEN '${CANCELLED_LABEL}'
                 WHEN ${alias}.end_at IS NULL OR ${alias}.end_at > now() THEN '${SCHEDULED_LABEL}'
-                WHEN ${saved} IS NULL AND cardinality(${alias}.tags) > 0 THEN NULL
                 ELSE coalesce(${words}, ${completedText}) END)`;
 }
 

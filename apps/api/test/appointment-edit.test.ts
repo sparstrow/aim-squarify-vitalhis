@@ -48,7 +48,7 @@ class FakeClockify implements ClockifyClient {
     throw new Error('not used');
   };
   entries = new Map<string, Stored>();
-  updates: { id: string; body: EntryUpdate }[] = [];
+  updates: { id: string; body: EntryUpdate & { tagIds: string[] } }[] = [];
   failWrite: ClockifyError | null = null;
   deleted: string[] = [];
   creates: { userId: string; body: EntryUpdate }[] = [];
@@ -97,7 +97,7 @@ class FakeClockify implements ClockifyClient {
       customFieldValues: e.custom.map((c) => ({ ...c, name: 'x', type: 'TXT' })),
     };
   }
-  async updateEntry(_ws: string, id: string, body: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, body: EntryUpdate & { tagIds: string[] }) {
     if (this.failWrite) throw this.failWrite;
     this.updates.push({ id, body });
     const e = this.entries.get(id)!;
@@ -107,7 +107,7 @@ class FakeClockify implements ClockifyClient {
     this.creates.push({ userId, body });
     if (this.failCreate && this.creates.length === this.failCreate.nth) throw this.failCreate.err;
     const id = `new${++this.seq}`;
-    this.entries.set(id, { id, description: body.description, projectId: body.projectId!, taskId: body.taskId, billable: body.billable, tagIds: body.tagIds, start: body.start, end: body.end, custom: body.customFields });
+    this.entries.set(id, { id, description: body.description, projectId: body.projectId!, taskId: body.taskId, billable: body.billable, tagIds: [], start: body.start, end: body.end, custom: body.customFields });
     return this.getEntry(_ws, id);
   }
   async listProjects() {
@@ -120,9 +120,6 @@ class FakeClockify implements ClockifyClient {
     if (this.failWrite) throw this.failWrite;
     if (!this.entries.delete(id)) throw new ClockifyError('This session no longer exists in Clockify.', 404);
     this.deleted.push(id);
-  }
-  async listTags() {
-    return TAGS;
   }
   async listProjectsForSync() {
     return [];
@@ -171,7 +168,6 @@ const base = {
   start: at(0),
   end: at(1),
   billable: true,
-  tagIds: ['g1'],
   location: 'Brampton',
   room: null,
 };
@@ -182,8 +178,6 @@ beforeAll(async () => {
     { requestClockifySync: async (userId, opts) => void syncRequests.push({ userId, ...opts }) },
     fake,
   );
-  // The tags these tests add: only setting tags can be added.
-  await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["in-person", "Cancellation"]')`);
   await createUser(t.db, OWNER, { userId: null, via: 'cli' });
   await createUser(t.db, STAFF, { userId: null, via: 'cli' });
   owner = await signIn(t, OWNER.email, OWNER.password);
@@ -212,13 +206,11 @@ describe('viewing one session', () => {
       clientName: 'Client Alpha (CA)',
       projectId: 'p1',
       taskId: 't1',
-      tagIds: ['g1'],
-      tags: ['in-person'],
       location: 'Brampton',
       room: null,
       locked: false,
     });
-    expect(res.json()).not.toHaveProperty('description');
+    for (const key of ['description', 'tags', 'tagIds']) expect(res.json()).not.toHaveProperty(key);
     const { rows } = await t.db.query(`SELECT entity_id FROM audit_log WHERE action = 'appointment.viewed' ORDER BY id DESC LIMIT 1`);
     expect(rows[0].entity_id).toBe(id);
   });
@@ -230,11 +222,11 @@ describe('viewing one session', () => {
 });
 
 describe('edit options', () => {
-  it('lists clients and tags (audited, counts only), and services per client', async () => {
+  it('lists clients (audited, counts only), and services per client', async () => {
     const res = await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options?workspaceId=${WS}`, headers: owner });
-    expect(res.json()).toEqual({ clients: PROJECTS, tags: TAGS.map((x) => ({ ...x, canAdd: true })), statuses: [], defaultStatus: null, typesOn: false, therapists: expect.any(Array) });
+    expect(res.json()).toEqual({ clients: PROJECTS, statuses: [], defaultStatus: null, typesOn: false, therapists: expect.any(Array) });
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'appointments.edit_options.viewed' ORDER BY id DESC LIMIT 1`);
-    expect(rows[0].metadata).toEqual({ clients: 2, tags: 2 });
+    expect(rows[0].metadata).toEqual({ clients: 2 });
     const s = await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p2`, headers: owner });
     expect(s.json().services.map((x: { id: string }) => x.id)).toEqual(['t2', 't3']);
     expect((await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options?workspaceId=other`, headers: owner })).statusCode).toBe(404);
@@ -262,14 +254,14 @@ describe('editing', () => {
     await t.db.query(`DELETE FROM clients WHERE clockify_project_id IN ('p1', 'p2')`);
   });
 
-  it('writes the change to Clockify, keeping notes and other custom fields, and updates our copy', async () => {
+  it('writes the change to Clockify, keeping notes, tags and other custom fields, and updates our copy', async () => {
     const id = await rowId();
-    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', start: at(1), end: at(2.5), billable: false, tagIds: ['g2'], location: '  Mississauga ', room: 'Room 2' });
+    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', start: at(1), end: at(2.5), billable: false, location: '  Mississauga ', room: 'Room 2' });
     expect(res.statusCode).toBe(200);
 
     expect(fake.updates).toHaveLength(1);
     const body = fake.updates[0]!.body;
-    expect(body).toMatchObject({ projectId: 'p2', taskId: 't3', billable: false, tagIds: ['g2'], start: at(1), end: at(2.5), description: 'Private session notes' });
+    expect(body).toMatchObject({ projectId: 'p2', taskId: 't3', billable: false, tagIds: ['g1'], start: at(1), end: at(2.5), description: 'Private session notes' });
     expect(body.customFields).toEqual(
       expect.arrayContaining([
         { customFieldId: LOC, value: 'Mississauga' },
@@ -278,13 +270,13 @@ describe('editing', () => {
       ]),
     );
 
-    expect(res.json()).toMatchObject({ clientName: 'Client Beta (CB)', serviceName: 'OT - In home', billable: false, amountCents: 0, location: 'Mississauga', room: 'Room 2', tags: ['Cancellation'], durationSeconds: 5400 });
+    expect(res.json()).toMatchObject({ clientName: 'Client Beta (CB)', serviceName: 'OT - In home', billable: false, amountCents: 0, location: 'Mississauga', room: 'Room 2', durationSeconds: 5400 });
     const { rows } = await t.db.query(`SELECT source_hash FROM clockify_time_entries WHERE id = $1`, [id]);
     expect(rows[0].source_hash).toBe(''); // the next sync rewrites it from Clockify
 
     const a = await lastAudit();
     expect(a).toMatchObject({ outcome: 'success', entity_id: id });
-    expect(a.metadata.changed.sort()).toEqual(['billable', 'client', 'end', 'location', 'room', 'service', 'start', 'tags']);
+    expect(a.metadata.changed.sort()).toEqual(['billable', 'client', 'end', 'location', 'room', 'service', 'start']);
     expect(JSON.stringify(a.metadata)).not.toMatch(/Beta|Mississauga|Room 2|notes/i);
     expect(syncRequests).toEqual([{ userId: expect.any(String), delaySeconds: 20 }]);
   });
@@ -348,7 +340,6 @@ describe('editing', () => {
     const id = await rowId();
     expect((await patch(id, { ...base, projectId: 'p9' })).json().error.code).toBe('bad_choice');
     expect((await patch(id, { ...base, taskId: 't2' })).json().error.code).toBe('bad_choice'); // t2 belongs to p2
-    expect((await patch(id, { ...base, tagIds: ['g9'] })).json().error.code).toBe('bad_choice');
     const bad = await patch(id, { ...base, start: at(2), end: at(1) });
     expect(bad.statusCode).toBe(400);
     expect(bad.body).not.toContain(at(2));
@@ -394,39 +385,12 @@ describe('bulk editing', () => {
     expect(syncRequests).toEqual([{ userId: expect.any(String), delaySeconds: 20 }]); // one sync for the batch
   });
 
-  it('old tags can be taken off, never added', async () => {
+  it('never changes Clockify’s tags: what it has now goes back, even when that isn’t what was synced', async () => {
     const [a] = await ids('e1');
-    await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["Community"]')`);
-    try {
-      const { tags } = (await t.app.inject({ url: `/api/appointments/edit-options?workspaceId=${WS}`, headers: owner })).json();
-      expect(tags.map((x: { canAdd: boolean }) => x.canAdd)).toEqual([false, false]);
-      const code = async (r: Promise<{ json: () => { error: { code: string } } }>) => (await r).json().error.code;
-      expect(await code(patch(a!, { ...base, tagIds: ['g1', 'g2'] }))).toBe('old_tag');
-      for (const mode of ['add', 'replace']) expect(await code(bulk({ ids: [a], changes: { tags: { mode, tagIds: ['g2'] } } }))).toBe('old_tag');
-      expect(fake.updates).toHaveLength(0);
-      // The one it has stays through other edits, and can go.
-      expect((await patch(a!, { ...base, room: 'Room 9' })).statusCode).toBe(200);
-      expect(sentFor('e1')!.tagIds).toEqual(['g1']);
-      expect((await bulk({ ids: [a], changes: { tags: { mode: 'remove', tagIds: ['g1'] } } })).json()).toMatchObject({ updated: 1 });
-    } finally {
-      await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["in-person", "Cancellation"]')`);
-    }
-  });
-
-  it('adds, removes and replaces tags', async () => {
-    const [a, b] = await ids('e1', 'e2');
-    await bulk({ ids: [a, b], changes: { tags: { mode: 'add', tagIds: ['g2'] } } });
-    expect(sentFor('e1')!.tagIds.sort()).toEqual(['g1', 'g2']);
-    expect(sentFor('e2')!.tagIds).toEqual(['g2']);
-
-    fake.updates = [];
-    const res = await bulk({ ids: [a, b], changes: { tags: { mode: 'remove', tagIds: ['g1'] } } });
-    expect(res.json()).toMatchObject({ updated: 1, unchanged: 1 }); // e2 never had g1
+    fake.entries.get('e1')!.tagIds = ['g2'];
+    expect((await patch(a!, { ...base, room: 'Room 9', tagIds: [] })).statusCode).toBe(200);
     expect(sentFor('e1')!.tagIds).toEqual(['g2']);
-
-    fake.updates = [];
-    await bulk({ ids: [a, b], changes: { tags: { mode: 'replace', tagIds: [] } } });
-    expect(fake.updates.map((u) => u.body.tagIds)).toEqual([[], []]);
+    expect((await bulk({ ids: [a], changes: { tags: { mode: 'replace', tagIds: [] } } })).statusCode).toBe(400);
   });
 
   it('sets and clears location and room without touching other custom fields', async () => {
@@ -479,9 +443,7 @@ describe('bulk editing', () => {
     const [a] = await ids('e1');
     expect((await bulk({ ids: [a], changes: { client: { projectId: 'p9', taskId: null } } })).json().error.code).toBe('bad_choice');
     expect((await bulk({ ids: [a], changes: { client: { projectId: 'p1', taskId: 't2' } } })).json().error.code).toBe('bad_choice');
-    expect((await bulk({ ids: [a], changes: { tags: { mode: 'add', tagIds: ['g9'] } } })).json().error.code).toBe('bad_choice');
     expect((await bulk({ ids: [a], changes: {} })).statusCode).toBe(400);
-    expect((await bulk({ ids: [a], changes: { tags: { mode: 'add', tagIds: [] } } })).statusCode).toBe(400);
     const many = Array.from({ length: 501 }, () => a);
     expect((await bulk({ ids: many, changes: { billable: false } })).statusCode).toBe(400);
     const bad = await bulk({ ids: [a], changes: { location: 'x'.repeat(101) } });
@@ -573,7 +535,7 @@ describe('booking new sessions', () => {
   // Days ahead, at the same clock time as the seeded sessions.
   const ahead = (days: number, h = 0) => new Date(start.getTime() + days * 86_400_000 + h * 3_600_000).toISOString();
   const book = async (payload: Record<string, unknown>, headers = owner) =>
-    t.app.inject({ method: 'POST', url: '/api/appointments', headers, payload: { staffId: await staffId(), projectId: 'p2', taskId: 't2', billable: true, tagIds: ['g1'], location: 'Brampton', room: null, ...payload } });
+    t.app.inject({ method: 'POST', url: '/api/appointments', headers, payload: { staffId: await staffId(), projectId: 'p2', taskId: 't2', billable: true, location: 'Brampton', room: null, ...payload } });
   /** Audit events written in this test only. */
   let auditFrom = 0;
   beforeEach(async () => {
@@ -593,14 +555,14 @@ describe('booking new sessions', () => {
     expect(fake.creates).toHaveLength(1);
     expect(fake.creates[0]).toEqual({
       userId: 'u1',
-      body: { start: ahead(7), end: ahead(7, 1), billable: true, description: '', projectId: 'p2', taskId: 't2', tagIds: ['g1'], customFields: [{ customFieldId: LOC, value: 'Brampton' }] },
+      body: { start: ahead(7), end: ahead(7, 1), billable: true, description: '', projectId: 'p2', taskId: 't2', customFields: [{ customFieldId: LOC, value: 'Brampton' }] },
     });
 
     const { rows } = await t.db.query(
-      `SELECT clockify_id, clockify_user_id, user_name, project_name, task_name, location, room, tags, duration_seconds, source_hash FROM clockify_time_entries WHERE id = $1`,
+      `SELECT clockify_id, clockify_user_id, user_name, project_name, task_name, location, room, duration_seconds, source_hash FROM clockify_time_entries WHERE id = $1`,
       [body.results[0].id],
     );
-    expect(rows[0]).toMatchObject({ clockify_id: 'new1', clockify_user_id: 'u1', user_name: 'Therapist One', project_name: 'Client Beta (CB)', task_name: 'OT - Clinic', location: 'Brampton', room: null, tags: ['in-person'], duration_seconds: 3600, source_hash: '' });
+    expect(rows[0]).toMatchObject({ clockify_id: 'new1', clockify_user_id: 'u1', user_name: 'Therapist One', project_name: 'Client Beta (CB)', task_name: 'OT - Clinic', location: 'Brampton', room: null, duration_seconds: 3600, source_hash: '' });
 
     expect(await audits(`action LIKE 'appointment%created'`)).toEqual([
       { action: 'appointment.created', outcome: 'success', entity_type: 'clockify_time_entries', entity_id: body.results[0].id, metadata: {} },
@@ -623,7 +585,7 @@ describe('booking new sessions', () => {
     expect(await money()).toEqual({ rate: 16000, amount: 24000 });
 
     fake.entries.set('new1', { id: 'new1', description: '', projectId: 'p2', taskId: 't2', billable: true, tagIds: ['g1'], start: ahead(9), end: ahead(9, 1.5), custom: [{ customFieldId: LOC, value: 'Brampton' }] });
-    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', tagIds: ['g1'], start: ahead(9), end: ahead(9, 1.5) });
+    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', start: ahead(9), end: ahead(9, 1.5) });
     expect(res.statusCode).toBe(200);
     expect(res.json().amountCents).toBe(13500);
     expect(await money()).toEqual({ rate: 9000, amount: 13500 });
@@ -674,7 +636,7 @@ describe('booking new sessions', () => {
 
   it('a booked session can be edited before the next sync, and the sync then agrees', async () => {
     const id = (await book({ sessions: [{ start: ahead(60), end: ahead(60, 1) }] })).json().results[0].id;
-    const edit = await patch(id, { ...base, projectId: 'p2', taskId: 't2', start: ahead(60, 0.5), end: ahead(60, 1.5), tagIds: ['g1'] });
+    const edit = await patch(id, { ...base, projectId: 'p2', taskId: 't2', start: ahead(60, 0.5), end: ahead(60, 1.5) });
     expect(edit.statusCode).toBe(200);
     const [r] = await sync();
     expect(r).toMatchObject({ status: 'succeeded', removed: 0 });
@@ -698,7 +660,6 @@ describe('booking new sessions', () => {
     const one = [{ start: ahead(70), end: ahead(70, 1) }];
     expect((await book({ projectId: 'nope', sessions: one })).statusCode).toBe(400);
     expect((await book({ taskId: 't1', sessions: one })).json().error.code).toBe('bad_choice'); // t1 belongs to another client
-    expect((await book({ tagIds: ['zz'], sessions: one })).statusCode).toBe(400);
     expect((await book({ staffId: '00000000-0000-0000-0000-000000000000', sessions: one })).statusCode).toBe(404);
     expect((await book({ sessions: [{ start: ahead(70), end: ahead(70, 1) }, { start: ahead(70, 0.5), end: ahead(70, 2) }] })).statusCode).toBe(400);
     expect((await book({ sessions: [{ start: ahead(70, 1), end: ahead(70) }] })).statusCode).toBe(400);

@@ -83,9 +83,9 @@ export function clinicMonthOf(timeZone: string, date: Date): { day: string; mont
   };
 }
 
-/** SQL text: did this session use a free late cancellation? By its status; an older one without a status by its tag. */
+/** SQL text: did this session use a free late cancellation? */
 export const usedFreeSql = (e: string, freeStatus: string) =>
-  `(${startsWithAnySql(`${e}.session_status`, [freeStatus])} OR (${e}.session_status IS NULL AND EXISTS (SELECT 1 FROM unnest(${e}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', [freeStatus])})))`;
+  startsWithAnySql(`${e}.session_status`, [freeStatus]);
 
 /** Other non-deleted sessions of this client in the same clinic month that already used a free cancellation. */
 async function queryUsedFreeSessions(
@@ -114,7 +114,6 @@ export interface StatusPolicyRow {
   clockify_task_id: string | null;
   task_name: string | null;
   billable: boolean;
-  tags: string[];
   status_undo: unknown;
 }
 

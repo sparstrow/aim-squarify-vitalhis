@@ -11,7 +11,7 @@ A session can be one of a weekly **recurring series**:
 **Repeats** (New session, also from the Slot Finder; every week, or every 2 weeks counted from the week of **Starts on**) makes one recurring session per weekday picked. It
 keeps going, or ends after a number of sessions or on a date. Only the first weeks are booked at once: up to the
 end of the weeks the job covers (*Weeks of sessions ahead*), and at least one week from the start. The job makes
-the rest. A date unticked in the list is remembered, so the job never makes it. Tags, status and billable apply
+the rest. A date unticked in the list is remembered, so the job never makes it. Status and billable apply
 to the sessions booked now; the job uses the defaults. The form warns when the job is switched off.
 
 **Add to recurring sessions** is in the details pane of every client session that isn't part of a recurring
@@ -48,7 +48,7 @@ Rules:
   of days within its own week** (a Tue/Thu series moved Tue→Wed becomes Wed/Fri); a new start or length sets
   the same start or length; service, location, room and status set the same value (status through the
   cancellation policy, in start order per client). A new therapist re-creates each session for them (see
-  [appointments](../appointments/README.md)); re-created sessions stay in the series. Client, tags and
+  [appointments](../appointments/README.md)); re-created sessions stay in the series. Client and
   billable are never carried (moving to another client changes only that session; the form doesn't ask).
 - For a **weekly recurring series**, *This and following events* also changes (or ends, on delete) the recurring
   session from this session's date, and *All events* from today; *Selected appointments* leaves it alone. This is the

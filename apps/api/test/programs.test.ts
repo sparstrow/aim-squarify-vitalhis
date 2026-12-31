@@ -75,7 +75,6 @@ class FakeClockify {
         projectId: body.projectId,
         taskId: body.taskId,
         billable: body.billable,
-        tagIds: body.tagIds,
         isLocked: false,
         timeInterval: { start: 'not-a-timestamp', end: 'not-a-timestamp' },
         customFieldValues: [],
@@ -87,7 +86,6 @@ class FakeClockify {
       projectId: body.projectId,
       taskId: body.taskId,
       billable: body.billable,
-      tagIds: body.tagIds,
       isLocked: false,
       timeInterval: { start: body.start, end: body.end },
       customFieldValues: body.customFields.map((c) => ({ ...c, name: 'x', type: 'TXT' })),
@@ -246,8 +244,6 @@ describe('programs & events (step 1)', () => {
       name: '  Summer Camp  ',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-1',
-      tagName: 'Camp',
       location: 'Brampton',
       room: 'Room 1',
     });
@@ -259,7 +255,6 @@ describe('programs & events (step 1)', () => {
       canEdit: true,
       project: { clientId: campProject, name: 'Maple Camp Project' },
       service: { id: svcCamp, name: 'Camp Group' },
-      tag: { id: 'tag-1', name: 'Camp' },
       location: 'Brampton',
       room: 'Room 1',
       clients: [],
@@ -467,14 +462,13 @@ describe('programs & events (step 1)', () => {
     expect(((await req('GET', '/api/programs', h.unlinked!)).json() as ProgramListResponse).programs).toEqual([]);
     expect((await req('GET', `/api/programs/${programId}`, h.unlinked!)).statusCode).toBe(404);
 
-    // Detail for therapist: ONLY Day 1, ONLY clients on Day 1 (clientA & clientB, NOT clientC), null project/service/tag, and NO hidden keys in raw JSON.
+    // Detail for therapist: ONLY Day 1, ONLY clients on Day 1 (clientA & clientB, NOT clientC), null project/service, and NO hidden keys in raw JSON.
     const detailRes = await req('GET', `/api/programs/${programId}`, h.therapist!);
     expect(detailRes.statusCode).toBe(200);
     const raw = JSON.parse(detailRes.body) as Record<string, unknown>;
     expect(raw.canEdit).toBe(false);
     expect(raw.project).toBeNull();
     expect(raw.service).toBeNull();
-    expect(raw.tag).toBeNull();
 
     const rawClients = raw.clients as Record<string, unknown>[];
     expect(rawClients.map((c) => c.clientId)).toEqual([clientA, clientB]);
@@ -637,7 +631,7 @@ describe('programs & events (step 1)', () => {
     expect(detail.days[0]!.staff.find((s) => s.staffId === staffAnn)).toMatchObject({ booked: true, entryId: teAnn1.id, bookError: null });
     expect(detail.days[1]!.clients[0]).toMatchObject({ clientId: clientC, booked: true, entryId: teClientC2.id, bookError: null });
 
-    // 1. Can't change project/service/location/room/tag when therapist rows are booked (409 'booked'), but CAN rename.
+    // 1. Can't change project/service/location/room when therapist rows are booked (409 'booked'), but CAN rename.
     const patchBlocked = await req('PATCH', `/api/programs/${programId}`, h.scheduler!, { location: 'Mississauga' });
     expect(patchBlocked.statusCode).toBe(409);
     expect(patchBlocked.json().error.code).toBe('booked');
@@ -843,8 +837,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Unmirrored Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
       location: 'Brampton',
       room: 'Room 1',
     });
@@ -915,8 +907,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Mirror Fail Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
     });
     const planned2 = await savePlan(prog2.id, {
       version: prog2.version,
@@ -985,7 +975,7 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     expect(unsetRes.json().error.code).toBe('billing_not_set');
     expect(unsetRes.body).not.toContain('Riley Fox');
 
-    // Set client to prepaid, still missing project/service/tag while therapist row exists -> 400 'details_missing'.
+    // Set client to prepaid, still missing project/service while therapist row exists -> 400 'details_missing'.
     const p2 = await savePlan(prog.id, {
       version: p1.version,
       clients: [{ clientId: clientA, billing: 'prepaid' }],
@@ -1000,8 +990,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       await req('PATCH', `/api/programs/${prog.id}`, h.scheduler!, {
         clientId: campProject,
         serviceId: svcCamp,
-        tagId: 'tag-1',
-        tagName: 'Camp',
       })
     ).json() as ProgramDetail;
     const p3 = await savePlan(prog.id, {
@@ -1017,13 +1005,11 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     expect(fake.creates.length).toBe(beforeCalls);
   });
 
-  it('books therapist and session entries with right projects/tags/UTC times, never touches prepaid, and is idempotent on repeat', async () => {
+  it('books therapist and session entries with right projects/UTC times, never touches prepaid, and is idempotent on repeat', async () => {
     const prog = await createProg({
       name: 'DST & Billing Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
       location: 'Brampton',
       room: 'Room 1',
     });
@@ -1084,7 +1070,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       body: {
         projectId: 'p-camp',
         taskId: 't-camp',
-        tagIds: ['tag-camp'],
         billable: true,
         start: '2027-07-19T13:00:00.000Z',
         end: '2027-07-19T16:00:00.000Z',
@@ -1101,7 +1086,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       body: {
         projectId: 'p-camp',
         taskId: 't-camp',
-        tagIds: ['tag-camp'],
         billable: true,
         start: '2027-02-08T14:00:00.000Z',
         end: '2027-02-08T16:00:00.000Z',
@@ -1114,7 +1098,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       body: {
         projectId: 'p-a',
         taskId: 't-a-ot',
-        tagIds: [], // NO tag on regular session!
         billable: true,
         start: '2027-07-19T13:00:00.000Z',
         end: '2027-07-19T16:00:00.000Z',
@@ -1134,12 +1117,10 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     );
     expect(prepaidRows.rows.every((r) => r.clockify_entry_id === null)).toBe(true);
 
-    // Created therapist entries have the tag, so tagMissing is NOT set.
     for (const d of body.detail.days) {
       for (const s of d.staff) {
         expect(s.booked).toBe(true);
         expect(s.entryId).toEqual(expect.any(String));
-        expect(s.tagMissing).toBeUndefined();
       }
     }
 
@@ -1165,13 +1146,11 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     }
   });
 
-  it('links existing entry with tagMissing=true, handles partial failure/retry, never retries unknown_outcome, rebooks deleted entries, and refuses avoid list', async () => {
+  it('links an existing entry, handles partial failure/retry, never retries unknown_outcome, rebooks deleted entries, and refuses avoid list', async () => {
     const prog = await createProg({
       name: 'Retry & Match Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
     });
     const planned = await savePlan(prog.id, {
       version: prog.version,
@@ -1194,10 +1173,10 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       ],
     });
 
-    // Existing live entry for staffAnn on p-camp at 2027-07-26 09:00-11:00 EDT (13:00Z-15:00Z) WITHOUT tag-camp!
+    // Existing live entry for staffAnn on p-camp at 2027-07-26 09:00-11:00 EDT (13:00Z-15:00Z)
     await t.db.query(
       `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
-       VALUES ($1, 'existing-no-tag', 'p-camp', 'u-ann', 'Camp Group', '2027-07-26T13:00:00Z', '2027-07-26T15:00:00Z', '{"tags":[]}', 'h')`,
+       VALUES ($1, 'existing-ann', 'p-camp', 'u-ann', 'Camp Group', '2027-07-26T13:00:00Z', '2027-07-26T15:00:00Z', '{}', 'h')`,
       [WS],
     );
 
@@ -1226,9 +1205,9 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     expect(run1Calls.filter((c) => c.userId === 'u-bob' && c.body.projectId === 'p-camp')).toHaveLength(1);
     expect(run1Calls.some((c) => c.body.projectId === 'p-c')).toBe(false);
 
-    // Matched staffAnn has tagMissing: true!
+    // Matched staffAnn is booked.
     const annRow = r1.detail.days[0]!.staff.find((s) => s.staffId === staffAnn)!;
-    expect(annRow).toMatchObject({ booked: true, tagMissing: true, bookError: null });
+    expect(annRow).toMatchObject({ booked: true, bookError: null });
     const bobRow = r1.detail.days[0]!.staff.find((s) => s.staffId === staffBob)!;
     expect(bobRow).toMatchObject({ booked: false, bookError: 'unconfirmed' });
     const clientCRow = r1.detail.days[0]!.clients.find((c) => c.clientId === clientC)!;
@@ -1294,8 +1273,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Claim Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
     });
     const planned = await savePlan(prog.id, {
       version: prog.version,
@@ -1366,13 +1343,13 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     // External live non-cancelled Clockify session for prepaid clientB overlapping 2027-08-09 09:00-12:00 EDT (13:00Z-16:00Z),
     // PLUS a cancelled session (must NOT count) and a deleted session (must NOT count).
     await t.db.query(
-      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, tags, start_at, end_at, deleted_in_source_at, raw, source_hash)
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, session_status, start_at, end_at, deleted_in_source_at, raw, source_hash)
        VALUES
-         ($1, 'ext-b-live', 'p-b', 'u-other-th', 'OT Session', '{}', '2027-08-09T14:00:00Z', '2027-08-09T15:00:00Z', NULL, '{}', 'h'),
-         ($1, 'ext-b-cancel-svc', 'p-b', 'u-other-th', 'Cancellation fee', '{}', '2027-08-09T13:30:00Z', '2027-08-09T14:30:00Z', NULL, '{}', 'h'),
-         ($1, 'ext-b-cancel-tag', 'p-b', 'u-other-th', 'OT Session', '{Cancelled}', '2027-08-09T13:30:00Z', '2027-08-09T14:30:00Z', NULL, '{}', 'h'),
-         ($1, 'ext-b-del', 'p-b', 'u-other-th', 'OT Session', '{}', '2027-08-09T13:30:00Z', '2027-08-09T14:30:00Z', now(), '{}', 'h'),
-         ($1, 'ext-ann-busy', 'p-camp', 'u-ann', 'Admin', '{}', '2027-08-09T14:00:00Z', '2027-08-09T15:00:00Z', NULL, '{}', 'h')`,
+         ($1, 'ext-b-live', 'p-b', 'u-other-th', 'OT Session', NULL, '2027-08-09T14:00:00Z', '2027-08-09T15:00:00Z', NULL, '{}', 'h'),
+         ($1, 'ext-b-cancel-svc', 'p-b', 'u-other-th', 'Cancellation fee', NULL, '2027-08-09T13:30:00Z', '2027-08-09T14:30:00Z', NULL, '{}', 'h'),
+         ($1, 'ext-b-cancel-status', 'p-b', 'u-other-th', 'OT Session', 'Therapist Cancellation', '2027-08-09T13:30:00Z', '2027-08-09T14:30:00Z', NULL, '{}', 'h'),
+         ($1, 'ext-b-del', 'p-b', 'u-other-th', 'OT Session', NULL, '2027-08-09T13:30:00Z', '2027-08-09T14:30:00Z', now(), '{}', 'h'),
+         ($1, 'ext-ann-busy', 'p-camp', 'u-ann', 'Admin', NULL, '2027-08-09T14:00:00Z', '2027-08-09T15:00:00Z', NULL, '{}', 'h')`,
       [WS],
     );
 
@@ -1383,8 +1360,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Checks Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
       location: 'Brampton',
       room: 'Tiny Room',
     });
@@ -1521,8 +1496,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Extra Checks Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
       location: 'Brampton',
     });
     await savePlan(extraProg.id, {
@@ -1571,8 +1544,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Slow Worker Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
     });
     const planned = await savePlan(prog.id, {
       version: prog.version,
@@ -1648,8 +1619,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Unconfirmed Sync Guard Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
     });
     const planned = await savePlan(prog.id, {
       version: prog.version,
@@ -1721,7 +1690,7 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     // - Clockify had NOT saved clientA's session entry (absent from mirror)
     await t.db.query(
       `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, billable, raw, source_hash)
-       VALUES ($1, 'synced-unconfirmed-ann', 'p-camp', 'u-ann', 'Camp Group', '2027-10-18T13:00:00Z', '2027-10-18T15:00:00Z', true, '{"tags":[{"_id":"tag-camp"}]}', 'h')`,
+       VALUES ($1, 'synced-unconfirmed-ann', 'p-camp', 'u-ann', 'Camp Group', '2027-10-18T13:00:00Z', '2027-10-18T15:00:00Z', true, '{}', 'h')`,
       [WS],
     );
     await new Promise((r) => setTimeout(r, 15));
@@ -1753,8 +1722,6 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
       name: 'Non-Billable Match Camp',
       clientId: campProject,
       serviceId: svcCamp,
-      tagId: 'tag-camp',
-      tagName: 'Camp',
     });
     const planned = await savePlan(prog.id, {
       version: prog.version,
@@ -1820,7 +1787,7 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
   it('warns about and refuses a day the clinic is closed, and gives new entries the default session status', async () => {
     fake.statusDefault = 'Scheduled';
     await t.db.query(`INSERT INTO clinic_holidays (name, on_date, repeats_yearly) VALUES ('Test Closure', '2027-11-02', false)`);
-    const prog = await createProg({ name: 'Closure Camp', clientId: campProject, serviceId: svcCamp, tagId: 'tag-camp', tagName: 'Camp' });
+    const prog = await createProg({ name: 'Closure Camp', clientId: campProject, serviceId: svcCamp });
     const day = (date: string) => ({ date, start: '13:00', minutes: 180, label: null, staffIds: [staffAnn], clients: [{ clientId: clientA, staffId: staffBob, serviceId: svcOt }] });
     const planned = await savePlan(prog.id, {
       version: prog.version,

@@ -17,8 +17,6 @@ export interface DraftDetails {
   name: string;
   clientId: string | null;
   serviceId: string | null;
-  tagId: string | null;
-  tagName: string | null;
   location: string | null;
   room: string | null;
 }
@@ -144,8 +142,6 @@ export function detailToDraft(detail: ProgramDetail): ProgramDraft {
       name: detail.name,
       clientId: detail.project?.clientId ?? null,
       serviceId: detail.service?.id ?? null,
-      tagId: detail.tag?.id || null,
-      tagName: detail.tag?.name || null,
       location: detail.location ?? null,
       room: detail.room ?? null,
     },
@@ -186,8 +182,6 @@ export function isDetailsDirty(draft: ProgramDraft, detail: ProgramDetail): bool
     d.name.trim() !== detail.name.trim() ||
     d.clientId !== (detail.project?.clientId ?? null) ||
     d.serviceId !== (detail.service?.id ?? null) ||
-    normOpt(d.tagId) !== normOpt(detail.tag?.id) ||
-    normOpt(d.tagName) !== normOpt(detail.tag?.name) ||
     normOpt(d.location) !== normOpt(detail.location) ||
     normOpt(d.room) !== normOpt(detail.room)
   );
@@ -199,10 +193,6 @@ export function draftToPatch(draft: ProgramDraft, detail: ProgramDetail): Progra
   if (d.name.trim() !== detail.name.trim()) patch.name = d.name.trim();
   if (d.clientId !== (detail.project?.clientId ?? null)) patch.clientId = d.clientId;
   if (d.serviceId !== (detail.service?.id ?? null)) patch.serviceId = d.serviceId;
-  if (normOpt(d.tagId) !== normOpt(detail.tag?.id) || normOpt(d.tagName) !== normOpt(detail.tag?.name)) {
-    patch.tagId = normOpt(d.tagId);
-    patch.tagName = normOpt(d.tagName);
-  }
   if (normOpt(d.location) !== normOpt(detail.location)) patch.location = normOpt(d.location);
   if (normOpt(d.room) !== normOpt(detail.room)) patch.room = normOpt(d.room);
   return patch;
@@ -387,8 +377,8 @@ export function bookingBlockerReason(detail: ProgramDetail, dirty: boolean): str
   if (detail.clients.some((c) => !c.billing)) return 'Choose Prepaid or Regular session for every client before booking.';
 
   const anyStaff = detail.days.some((d) => d.staff.length > 0);
-  if (anyStaff && (!detail.project || !detail.service || !detail.tag?.id)) {
-    return 'Choose a Clockify project, service and tag before booking therapists.';
+  if (anyStaff && (!detail.project || !detail.service)) {
+    return 'Choose a Clockify project and service before booking therapists.';
   }
 
   const billingByClient = new Map(detail.clients.map((c) => [c.clientId, c.billing ?? null]));

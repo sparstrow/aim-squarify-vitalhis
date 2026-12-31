@@ -26,15 +26,12 @@ class FakeClockify {
   async listTasks() {
     return [{ id: 'tOt', name: 'OT - Clinic' }, { id: 'tAba', name: 'ABA - Clinic' }];
   }
-  async listTags() {
-    return [];
-  }
   async listCustomFields() {
     return [{ id: 'f-status', name: 'Session Status', type: 'DROPDOWN_SINGLE', allowedValues: [USUAL, CANCELLED], defaultValue: USUAL }];
   }
   async createEntry(_ws: string, userId: string, body: EntryUpdate): Promise<ApiEntry> {
     this.creates.push({ userId, body });
-    const entry = { id: `c${++this.seq}`, userId, projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: [], description: '', isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: body.customFields } as unknown as ApiEntry;
+    const entry = { id: `c${++this.seq}`, userId, projectId: body.projectId, taskId: body.taskId, billable: body.billable, description: '', isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: body.customFields } as unknown as ApiEntry;
     this.entries.set(entry.id, entry);
     return entry;
   }
@@ -82,7 +79,7 @@ const publish = async (w: string) => {
 const booked = async () =>
   (await t.db.query<{ id: string; d: string; session_status: string | null }>(`SELECT id, to_char(start_at AT TIME ZONE 'America/Toronto', 'YYYY-MM-DD') AS d, session_status FROM clockify_time_entries WHERE deleted_in_source_at IS NULL ORDER BY start_at`)).rows;
 const book = (date: string, taskId = 'tOt') =>
-  ok<AppointmentCreateResult>(req('POST', '/api/appointments', { staffId: id.ann, projectId: 'p1', taskId, tagIds: [], location: null, room: null, sessions: [{ start: `${date}T19:00:00.000Z`, end: `${date}T20:00:00.000Z` }] }));
+  ok<AppointmentCreateResult>(req('POST', '/api/appointments', { staffId: id.ann, projectId: 'p1', taskId, location: null, room: null, sessions: [{ start: `${date}T19:00:00.000Z`, end: `${date}T20:00:00.000Z` }] }));
 
 beforeAll(async () => {
   t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_STATUS_FIELD_ID: 'f-status', CLINIC_TIME_ZONE: 'America/Toronto' }, null, fake as unknown as ClockifyClient);
@@ -127,7 +124,7 @@ describe('a paused service can’t be booked', () => {
     await book('2027-02-11');
     const [before, inside] = await booked();
     await pause('2027-02-10');
-    const edit = (entry: string, start: string, more: object = {}) => req('PATCH', `/api/appointments/${entry}`, { projectId: 'p1', taskId: 'tOt', tagIds: [], location: null, room: null, start: `${start}:00.000Z`, end: `${start.slice(0, 11)}23:00:00.000Z`, ...more });
+    const edit = (entry: string, start: string, more: object = {}) => req('PATCH', `/api/appointments/${entry}`, { projectId: 'p1', taskId: 'tOt', location: null, room: null, start: `${start}:00.000Z`, end: `${start.slice(0, 11)}23:00:00.000Z`, ...more });
     const moved = await edit(before!.id, '2027-02-12T19:00');
     expect([moved.statusCode, moved.json().error.code]).toEqual([409, 'service_paused']);
     expect((await edit(before!.id, '2027-02-08T19:00')).statusCode).toBe(200);

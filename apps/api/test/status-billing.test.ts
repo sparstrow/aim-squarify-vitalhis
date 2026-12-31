@@ -134,7 +134,7 @@ class FakeClockify implements ClockifyClient {
       customFieldValues: e.custom,
     };
   }
-  async updateEntry(_ws: string, id: string, body: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, body: EntryUpdate & { tagIds: string[] }) {
     if (this.updateDelayMs > 0) await new Promise((r) => setTimeout(r, this.updateDelayMs));
     this.updates.push({ id, body });
     const e = this.entries.get(id)!;
@@ -156,9 +156,6 @@ class FakeClockify implements ClockifyClient {
   }
   async listTasks(_ws: string, projectId: string) {
     return this.tasks[projectId] ?? [];
-  }
-  async listTags() {
-    return TAGS;
   }
   async deleteEntry() {}
   async listProjectsForSync() {
@@ -364,7 +361,6 @@ describe('status billing (integration)', () => {
         taskId: r.clockify_task_id,
         start: r.start_at.toISOString(),
         end: r.end_at.toISOString(),
-        tagIds: [],
         location: null,
         room: null,
         status,
@@ -625,31 +621,6 @@ describe('status billing (integration)', () => {
     expect(mayRow.billable).toBe(false);
   });
 
-  it('legacy tag starting with freeStatus counts as used in the same month', async () => {
-    await resetEntries([
-      entry('legacy', {
-        start: '2026-05-03T14:00:00Z',
-        end: '2026-05-03T15:00:00Z',
-        billable: false,
-        tagIds: ['g1'], // 'Free Emergency Cancellation (Legacy)'
-        custom: [],
-      }),
-      entry('later', { start: '2026-05-20T14:00:00Z', end: '2026-05-20T15:00:00Z' }),
-    ]);
-
-    expect((await patchStatus('later', 'No Show')).statusCode).toBe(200);
-    const r = await rowOf('later');
-    expect(r.session_status).toBe('No Show');
-    expect(r.clockify_task_id).toBe('t1feeaba');
-    expect(r.billable).toBe(true);
-
-    // With a status, the status counts: a session that went ahead used no free one, whatever its tag says.
-    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Completed' WHERE clockify_id = 'legacy'`);
-    await t.db.query(`UPDATE clockify_time_entries SET session_status = NULL, status_undo = NULL WHERE clockify_id = 'later'`);
-    const preview = await t.app.inject({ method: 'POST', url: '/api/appointments/status-preview', headers: owner, payload: { ids: [r.id], status: 'No Show' } });
-    expect(preview.json().sessions[0]).toMatchObject({ free: { left: true, usedOn: null } });
-  });
-
   it('already non-billable stays non-billable and uses no free one; no fee service leaves billing untouched', async () => {
     await resetEntries([
       entry('unbilled', { start: '2026-05-05T14:00:00Z', end: '2026-05-05T15:00:00Z', billable: false }),
@@ -704,7 +675,6 @@ describe('status billing (integration)', () => {
         taskId: e1Row.clockify_task_id,
         start: e1Row.start_at.toISOString(),
         end: e1Row.end_at.toISOString(),
-        tagIds: [],
         location: 'Main Clinic',
         room: null,
       },
@@ -735,7 +705,6 @@ describe('status billing (integration)', () => {
             start: e2Row.start_at.toISOString(),
             end: e2Row.end_at.toISOString(),
             billable: false,
-            tagIds: [],
             location: null,
             room: null,
           },

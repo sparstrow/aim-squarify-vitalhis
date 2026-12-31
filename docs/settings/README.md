@@ -77,7 +77,7 @@ Off by default: whether staff can use the AI chat. It can't be turned on until a
 Off by default: when turned on, changing a session's [Session Status](../session-status/README.md) in this app also sets whether it is billable and switches to the matching cancellation fee service (with a monthly free emergency cancellation allowance per client). Changes made in Clockify never trigger it. See [cancellation-policy](../cancellation-policy/README.md).
 
 ### Clockify names
-How the app reads Clockify service, tag, and Session Status names (the therapist assistant's service, which services, tags, and statuses mean a cancelled session, completed/unconfirmed statuses, other fees, the words that say which therapy a service is, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md) and [session-status](../session-status/README.md).
+How the app reads Clockify service and Session Status names (the therapist assistant's service, which services and statuses mean a cancelled session, completed/unconfirmed statuses, other fees, the words that say which therapy a service is, and the words that say a session's setting). See [name-rules](../name-rules/README.md) and [session-status](../session-status/README.md).
 
 ### Notifications
 Which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).

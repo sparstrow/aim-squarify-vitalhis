@@ -32,7 +32,6 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId, seesBillable, seesMoney, seesWarnings } from '../auth/scope.ts';
-import { tagsFor, tagsSql } from '../lib/billing-tags.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import { rowStatus, shownStatusSql } from '../lib/session-status.ts';
 import { coveredNameSql, loadSessionTypes, sessionTypeSql } from '../lib/session-type.ts';
@@ -63,7 +62,6 @@ interface Row {
   location: string | null;
   room: string | null;
   session_status: string | null;
-  tags: string[] | null;
 }
 
 const typeLabel = (t: SessionType | undefined) => (t ? SESSION_TYPE_LABELS[t] : null);
@@ -72,21 +70,6 @@ const typeLabel = (t: SessionType | undefined) => (t ? SESSION_TYPE_LABELS[t] : 
 const filterKind = (v: string | null | undefined) => (v === undefined ? 'all' : v === null ? 'not_set' : 'one');
 
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
-/** Tags are a list per session: "is" means it has any of them; the empty value means no tags. */
-const tagsFilter = (tags: string): SqlCustomBuilder => (op, values, bind, field) => {
-  const none = `cardinality(${tags}) = 0`;
-  if (op === 'is_empty') return `(${none})`;
-  if (op === 'is_not_empty') return `(cardinality(${tags}) > 0)`;
-  if (op !== 'is' && op !== 'is_not') throw invalidFilter(field);
-  if (values.length === 0) return null;
-  const names = values.filter((v) => v !== '').map((v) => v.toLowerCase());
-  const any = [
-    ...(names.length ? [`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag WHERE lower(tag) = ANY(${bind(names)}::text[]))`] : []),
-    ...(values.includes('') ? [none] : []),
-  ].join(' OR ');
-  return op === 'is' ? `(${any})` : `(NOT (${any}))`;
-};
 
 /** What the scheduling checks found, by session id. A session that isn't checked has no entry. */
 type Warned = ReadonlyMap<string, DraftWarning[]>;
@@ -116,7 +99,6 @@ function appointmentFieldMap(timeZone: string, billable: boolean, statusExpr: st
   return {
     // Only reached with schedule.plan: loadWarned refuses it otherwise.
     warnings: { kind: 'custom', build: warningsFilter(warned) },
-    tags: { kind: 'custom', build: tagsFilter(tagsSql(billable)) },
     startTime: { kind: 'text', expr: (bind) => clockSql('start_at', bind(timeZone)) },
     endTime: { kind: 'text', expr: (bind) => clockSql('end_at', bind(timeZone)) },
     // Only reached with billing access: buildAppointmentsQuery refuses it otherwise.
@@ -164,7 +146,7 @@ function groupSql(groupBy: Exclude<AppointmentGroupBy, 'none'>, tzParamIdx: numb
 }
 
 /** `tz` is the placeholder of the clinic time zone, for the two clock-time sorts. */
-function sortSql(sort: AppointmentSort | undefined, tz: string, tags: string, statusExpr: string, typeExpr: string): string {
+function sortSql(sort: AppointmentSort | undefined, tz: string, statusExpr: string, typeExpr: string): string {
   if (!sort) return 'start_at DESC, id DESC';
   const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
   switch (sort.key) {
@@ -191,8 +173,6 @@ function sortSql(sort: AppointmentSort | undefined, tz: string, tags: string, st
     case 'billable':
       // Ascending reads alphabetically: Billable, then Non-billable.
       return `(NOT billable) ${dir}, start_at DESC, id DESC`;
-    case 'tags':
-      return `NULLIF(lower(array_to_string(${tags}, ', ')), '') ${dir} NULLS LAST, start_at DESC, id DESC`;
     case 'duration':
       return `duration_seconds ${dir} NULLS LAST, start_at DESC, id DESC`;
     case 'warnings':
@@ -204,7 +184,7 @@ function sortSql(sort: AppointmentSort | undefined, tz: string, tags: string, st
 }
 
 const APPOINTMENT_SELECT_COLUMNS = `id, workspace_id, start_at, end_at, duration_seconds, project_name, task_name, user_name,
-              billable, amount_cents, currency, location, room, session_status, tags`;
+              billable, amount_cents, currency, location, room, session_status`;
 
 const billingOnly = () => new HttpError(403, 'billing_only', 'Session amounts need billing access.');
 const billableOnly = () => new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');
@@ -280,7 +260,7 @@ function buildAppointmentsQuery(
     orderParams.push(problems.map((p) => p.id), problems.map((p) => p.n));
     sortJoin = `LEFT JOIN unnest($${orderParams.length - 1}::uuid[], $${orderParams.length}::int[]) AS w(session_id, problems) ON w.session_id = e.id`;
   }
-  const sorted = sortSql(sort, `$${tzParamIdx}`, tagsSql(billable), statusExpr, typeExpr);
+  const sorted = sortSql(sort, `$${tzParamIdx}`, statusExpr, typeExpr);
   const orderBy = groupDef ? `${groupDef.orderExpr}, ${sorted}` : sorted;
 
   return { filterParams, baseWhere, tabWhere, groupParams, orderParams, sortJoin, groupDef, orderBy, problemIds: problems.map((p) => p.id), filterFields: filterFieldNames(q.filter) };
@@ -333,9 +313,6 @@ function appointmentExportColumns(keys: readonly AppointmentExportColumn[], time
         break;
       case 'billable':
         cols.push({ header: 'Billable', width: 14, cell: (r) => textCell(r.billable ? 'Billable' : 'Non-billable') });
-        break;
-      case 'tags':
-        cols.push({ header: 'Tags', width: 24, cell: (r) => textCell(tagsFor(r.tags ?? [], billable).join(', ') || null) });
         break;
       case 'duration':
         cols.push({
@@ -507,7 +484,6 @@ export async function appointmentRoutes(
         location: r.location,
         room: r.room,
         status: rowStatus(r, rules, billable),
-        tags: tagsFor(r.tags ?? [], billable),
         ...(q.warnings && warned?.has(r.id) ? { warnings: warned.get(r.id) } : {}),
         ...(missingAssistant.has(r.id) ? { assistantMissing: true } : {}),
         ...(inSeries.has(r.id) ? { recurring: inSeries.get(r.id) } : {}),
@@ -648,7 +624,7 @@ export async function appointmentRoutes(
       return rows.map((r) => ({ value: r.value, count: r.count }));
     };
 
-    /** Values that aren't one column: each tag of a session, its status, or its clock time. */
+    /** Values that aren't one column: its status, or its clock time. */
     const derived = async (from: string, value: string, order: string, extra: unknown[] = []): Promise<FacetBucket[]> => {
       const { rows } = await db.query<{ value: string | null; count: number }>(
         `SELECT ${value} AS value, count(*)::int AS count
@@ -663,7 +639,7 @@ export async function appointmentRoutes(
       );
       return rows.map((r) => ({ value: r.value, count: r.count }));
     };
-    const [client, service, staff, location, room, status, type, coveringFor, tags, startTime, endTime] = await Promise.all([
+    const [client, service, staff, location, room, status, type, coveringFor, startTime, endTime] = await Promise.all([
       facet('project_name'),
       facet('task_name'),
       facet('user_name'),
@@ -673,8 +649,6 @@ export async function appointmentRoutes(
       derived(`CROSS JOIN LATERAL (SELECT ${sessionTypeSql('e', rules)} AS ty) s`, 's.ty', '(s.ty IS NULL), count(*) DESC, 1'),
       // Coverage only: the others have nobody to count.
       derived(`JOIN LATERAL (SELECT ${coveredNameSql('e', rules)} AS name, ${sessionTypeSql('e', rules)} AS ty) s ON s.ty = 'coverage'`, 's.name', '(s.name IS NULL), count(*) DESC, 1'),
-      // A session without tags counts under the empty value ("Not set").
-      derived(`LEFT JOIN LATERAL unnest(${tagsSql(billable)}) AS tag ON true`, 'tag', '(tag IS NULL), count(*) DESC, 1'),
       derived('', clockSql('start_at', '$5'), '1', [config.timeZone]),
       derived('', clockSql('end_at', '$5'), '1', [config.timeZone]),
     ]);
@@ -698,7 +672,7 @@ export async function appointmentRoutes(
       metadata: { from: q.from, to: q.to, scope: ownUserId ? 'own' : 'all' },
     });
 
-    const body: AppointmentsFacetsResponse = { client, service, staff, location, room, status, type, coveringFor, tags, startTime, endTime, ...(warnings ? { warnings } : {}) };
+    const body: AppointmentsFacetsResponse = { client, service, staff, location, room, status, type, coveringFor, startTime, endTime, ...(warnings ? { warnings } : {}) };
     return body;
   });
 

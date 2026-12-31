@@ -389,7 +389,6 @@ const copyDefaults = (a: AppointmentDetail, s: CalendarSession, times: EditTimes
   durationMinutes: Math.max(1, Math.round((times.end.getTime() - times.start.getTime()) / 60_000)),
   location: a.location ?? undefined,
   room: a.room ?? undefined,
-  tagIds: a.tagIds,
   billable: a.billable !== null && !a.timeOff && (a.status === null || a.status.kind === 'scheduled' || a.status.kind === 'completed') ? a.billable : undefined,
   copyOf: { start: s.startAt, staffId: s.staffId },
 });

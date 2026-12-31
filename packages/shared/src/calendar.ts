@@ -63,7 +63,7 @@ export const calendarSessionSchema = z.object({
   room: z.string().nullable(),
   /** What to show (`shownStatus`), without "(Billable)" words for people without billing.status. Null: not known. */
   status: z.object({ label: z.string(), kind: z.enum(SESSION_STATUS_KINDS) }).nullable(),
-  /** Clinic, In-home, Online, Community or School, from the service and tags (null = not known). */
+  /** Clinic, In-home, Online, Community or School, from the service (null = not known). */
   setting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (shown to those who may see it). */
   excluded: z.boolean().optional(),

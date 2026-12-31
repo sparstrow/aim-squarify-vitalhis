@@ -126,7 +126,7 @@ export const SETTINGS_HELP = {
   },
   nameRules: {
     title: 'Name rules',
-    body: 'Clockify has no field for “this is the assistant’s service”, “this session was cancelled” or “this session is in-home”, so the app reads them from service and tag names. These rules say which names mean what. Change them if your names in Clockify are different.',
+    body: 'Clockify has no field for “this is the assistant’s service”, “this is a cancellation fee” or “this session is in-home”, so the app reads them from service names. These rules say which names mean what. Change them if your names in Clockify are different.',
     note: 'Capitals and punctuation don’t matter: “In-home” and “in home” are the same. Changes apply everywhere once you save them.',
   },
   assistantService: {
@@ -142,11 +142,6 @@ export const SETTINGS_HELP = {
   cancellationServices: {
     title: 'Cancelled: services starting with',
     body: 'A session booked as a service whose name starts with one of these is a cancellation fee: the session was cancelled. Cancelled sessions don’t need cover, don’t count as booked time, and leave the therapist free.',
-  },
-  cancellationTags: {
-    title: 'Cancelled: tags starting with',
-    body: 'For older sessions without a Session Status: one with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”). Separate names with commas.',
-    note: 'As soon as a session has a status, the status decides and its tags are ignored.',
   },
   statusRules: {
     title: 'Session status',
@@ -199,10 +194,6 @@ export const SETTINGS_HELP = {
     body: 'Which option in Clockify’s Session Type field means Recurring (called Standing in Clockify), One-time and Coverage. The app saves the first match and reads any of them.',
     note: 'Change these only if the options in Clockify are renamed. If none match, a type can’t be picked here.',
   },
-  coverageTags: {
-    title: 'Coverage: tags',
-    body: 'Sessions with one of these tags, and nothing in the Session Type field, count as coverage. For sessions from before the field. The app never adds these tags.',
-  },
   therapyRules: {
     title: 'Therapies',
     body: 'Words in a discipline’s or service’s name that say which therapy it is. Used by the session days set on a client (stack therapies on one day, or OT and speech apart from ABA) to warn when a session breaks it.',
@@ -214,7 +205,7 @@ export const SETTINGS_HELP = {
   },
   settingRules: {
     title: 'Session settings',
-    body: 'How the app knows where a session is (Clinic, In-home, Online, Community, School), for the Where they work warnings. A tag in the Tags column decides first; otherwise a whole word in the service name (“ABA Direct - In home” is In-home).',
+    body: 'How the app knows where a session is (Clinic, In-home, Online, Community, School), for the Where they work warnings. It looks for a whole word in the service name (“ABA Direct - In home” is In-home).',
     note: 'Separate words with commas. A session that matches nothing has no setting and isn’t checked.',
   },
   notifications: {
@@ -326,16 +317,12 @@ export const SETTINGS_HELP = {
   },
   invoiceSkip: {
     title: 'What is billed',
-    body: 'The Session Status decides whether a session goes on an invoice. Tags only count for older sessions that have no status.',
+    body: 'The Session Status decides whether a session goes on an invoice. A session without a status counts as completed.',
   },
   invoiceStatuses: {
     title: 'By Session Status',
-    body: 'A session is billed, charged as a cancellation fee, or left off by its status. To be confirmed ones wait under “Review first” on the Invoices page. So does a session whose status doesn’t match its tag or service, and one with a status that isn’t listed here.',
+    body: 'A session is billed, charged as a cancellation fee, or left off by its status. To be confirmed ones wait under “Review first” on the Invoices page. So does a session whose status doesn’t match its service, and one with a status that isn’t listed here.',
     note: 'The free emergency cancellation is a status too, so it’s never billed. The lists are on Settings → Cancellations and Clockify names.',
-  },
-  invoiceSkipTags: {
-    title: 'Tags on sessions without a status',
-    body: 'An older session without a Session Status is left off when it has one of these tags. When it does have a status, a tag from this list that disagrees puts the session under “Review first”. One name on each line, exactly as in Clockify.',
   },
   invoiceSkipServices: {
     title: 'Services never billed',
@@ -356,7 +343,7 @@ export const SETTINGS_HELP = {
   },
   holidays: {
     title: 'Holidays',
-    body: 'One list of the days, or parts of a day, the clinic or a location is closed. Recurring sessions then go on the schedule with the holiday status and tag, not billed, so everyone can see them. Nothing else is booked, moved or published in a closed time, the Slot Finder leaves the day out, and the calendar marks it.',
+    body: 'One list of the days, or parts of a day, the clinic or a location is closed. Recurring sessions then go on the schedule with the holiday status, not billed, so everyone can see them. Nothing else is booked, moved or published in a closed time, the Slot Finder leaves the day out, and the calendar marks it.',
     note: 'Needs the Edit locations permission. Changes apply straight away and are recorded in the audit log.',
   },
   holidaysCard: {

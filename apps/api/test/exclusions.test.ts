@@ -24,12 +24,9 @@ class FakeClockify {
   async listTasks() {
     return [{ id: 't1', name: 'ABA Direct - Clinic' }];
   }
-  async listTags() {
-    return [];
-  }
   async createEntry(_ws: string, userId: string, body: EntryUpdate): Promise<ApiEntry> {
     this.creates.push({ userId, body });
-    return { id: `c${this.creates.length}`, description: '', projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: [], isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: [] };
+    return { id: `c${this.creates.length}`, description: '', projectId: body.projectId, taskId: body.taskId, billable: body.billable, isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: [] };
   }
 }
 
@@ -121,7 +118,6 @@ describe('clients to avoid', () => {
       staffId: ann,
       projectId: 'p1',
       taskId: 't1',
-      tagIds: [],
       billable: true,
       location: null,
       room: null,

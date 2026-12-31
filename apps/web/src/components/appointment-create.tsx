@@ -47,7 +47,7 @@ import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
 import { DurationField, sessionMinutes } from '@/components/duration-field';
 import { TimeField } from '@/components/time-field';
-import { Combobox, TagPicker, durationTo, hhmmOf, type CalendarTimes } from '@/components/appointment-panel';
+import { Combobox, durationTo, hhmmOf, type CalendarTimes } from '@/components/appointment-panel';
 import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
@@ -94,7 +94,6 @@ export interface CreateDefaults {
   serviceId?: string;
   location?: string;
   room?: string;
-  tagIds?: string[];
   billable?: boolean;
   copyOf?: { start: string; staffId: string | null };
 }
@@ -119,7 +118,6 @@ interface Form {
   status: string | null;
   /** What the person picked; undefined follows the suggestion. */
   picked?: { type: SessionType | null; coveringFor: string | null };
-  tagIds: string[];
   billable: boolean;
 }
 
@@ -146,7 +144,6 @@ function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
     location: d.location ?? '',
     room: d.room ?? '',
     status: null,
-    tagIds: d.tagIds ?? [],
     billable: d.billable ?? true,
   };
 }
@@ -236,7 +233,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
     staleTime: 5 * 60_000,
   });
   const staff = options.data?.staff.find((s) => s.id === form.staffId) ?? null;
-  // Clients, services and tags belong to a workspace: the therapist's, or the only one there is.
+  // Clients and services belong to a workspace: the therapist's, or the only one there is.
   const onlyWorkspace = options.data?.workspaceIds.length === 1 ? options.data.workspaceIds[0]! : null;
   const workspaceId = staff?.workspaceId ?? onlyWorkspace;
   const lists = useQuery({
@@ -307,18 +304,17 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   }, [first?.getTime(), firstEnd?.getTime(), form.staffId, onTimes]);
 
   const location = form.location.trim() || null;
-  // Clinic, In-home, Online… from the service and tags: checked against where the therapist works.
+  // Clinic, In-home, Online… from the service: checked against where the therapist works.
   const serviceName = services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null;
-  const tagNames = (lists.data?.tags ?? []).filter((t) => form.tagIds.includes(t.id)).map((t) => t.name);
-  const setting = sessionSetting(serviceName, tagNames, rules);
+  const setting = sessionSetting(serviceName, rules);
 
   const times = pickerTimes(unskippedStarts.length ? unskippedStarts : [first], minutes);
   const pickerSlot = times && { ...times, projectId: form.clientId || null, serviceName, location, setting };
   const pickStaff = (staffId: string) => {
     const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
-    // Clients and tags belong to a workspace: keep them only within the same one.
+    // Clients belong to a workspace: keep them only within the same one.
     if (ws !== workspaceId) {
-      set({ staffId, clientId: '', serviceId: null, status: null, tagIds: [] });
+      set({ staffId, clientId: '', serviceId: null, status: null });
       setAssistantStaffId('');
       setAssistantTouched(false);
       setBookAssistant(true);
@@ -442,7 +438,6 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const typesOn = !!lists.data?.typesOn && !form.repeat;
 
   const statuses = lists.data?.statuses ?? [];
-  const newTags = (lists.data?.tags ?? []).filter((t) => t.canAdd);
   const defaultStatus = lists.data?.defaultStatus ?? null;
 
   const body: AppointmentCreate | null =
@@ -452,8 +447,6 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
           projectId: form.clientId,
           taskId: form.serviceId,
           ...(seesBillable ? { billable: form.billable } : {}),
-          // A copied session may have old tags, which new ones don't get.
-          tagIds: form.tagIds.filter((t) => newTags.some((x) => x.id === t)),
           location: form.location.trim() || null,
           room: form.room.trim() || null,
           ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
@@ -498,7 +491,6 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
         projectId: b.projectId,
         taskId: assistantTask.id,
         billable: b.billable,
-        tagIds: b.tagIds,
         location: b.location,
         room: b.room,
         ...(b.status ? { status: b.status } : {}),
@@ -987,7 +979,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                     <span>
                       Sessions up to {rowDate.format(all[all.length - 1])} are booked now.{' '}
                       {jobOn
-                        ? 'Make sessions ahead adds the later ones, with the default status and no tags.'
+                        ? 'Make sessions ahead adds the later ones, with the default status.'
                         : 'Later ones won’t be made: Make sessions ahead is switched off in Settings, Scheduled jobs.'}
                     </span>
                   </p>
@@ -1066,23 +1058,6 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
                 disabled={locked}
               />
             </div>
-          )}
-
-          {newTags.length > 0 && (
-          <div className="space-y-1.5">
-            <HelpTarget help={APPOINTMENTS_HELP.tags}>
-              <Label htmlFor={`${ids}-tags`}>Tags</Label>
-            </HelpTarget>
-            {!workspaceId ? (
-              <Button id={`${ids}-tags`} variant="outline" className="w-full justify-start font-normal text-muted-foreground" disabled>
-                Pick a therapist first
-              </Button>
-            ) : lists.isPending ? (
-              <Skeleton className="h-9 w-full" />
-            ) : (
-              <TagPicker id={`${ids}-tags`} value={form.tagIds.filter((t) => newTags.some((x) => x.id === t))} options={newTags} onChange={(tagIds) => set({ tagIds })} />
-            )}
-          </div>
           )}
 
           {seesBillable && (

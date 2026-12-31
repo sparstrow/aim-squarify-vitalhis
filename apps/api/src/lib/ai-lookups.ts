@@ -155,10 +155,10 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         const sync = await read<SyncStatus>('GET /api/clockify/sync-status');
         used.syncedAt = sync.workspaces.map((w) => w.lastSuccessAt).filter((d) => d !== null).sort()[0] ?? null;
         const all = r.summary.count <= r.appointments.length;
-        // The clinic's name rules (Settings): which statuses, services and tags mean a cancelled session.
+        // The clinic's name rules (Settings): which statuses and services mean a cancelled session.
         const { nameRules } = await read<ClinicSettings>('GET /api/settings');
         const cancelled = (a: AppointmentsResponse['appointments'][number]) =>
-          a.status?.kind === 'cancelled' || isCancelledSession(a.serviceName, a.tags, nameRules);
+          a.status?.kind === 'cancelled' || isCancelledSession(a.serviceName, nameRules);
         const on = r.appointments.filter((a) => !cancelled(a));
         const groups = new Map<string | null, { sessions: number; seconds: number }>();
         const key = { client: 'clientName', staff: 'staffName', service: 'serviceName', location: 'location' } as const;
@@ -198,7 +198,6 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
               ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
               ...(a.timeOff ? { [a.timeOff.therapistCancelled ? 'therapistCancelled' : 'therapistIsOff']: a.timeOff.state } : {}),
               ...(a.assistantMissing ? { needsAnAssistant: true } : {}),
-              tags: a.tags,
               ...(money && a.amountCents !== null ? { amount: a.amountCents / 100 } : {}),
             })),
           },

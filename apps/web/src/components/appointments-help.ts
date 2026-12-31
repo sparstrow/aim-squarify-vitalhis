@@ -22,11 +22,6 @@ export const APPOINTMENTS_HELP = {
     body: 'Who the session is with. Clockify can’t move a session to another therapist, so changing it creates the same session for the new therapist and deletes the old one. The same checks as booking apply: time off, hours, location and clients to avoid.',
     note: 'Needs the right to book and to delete sessions. For a session from a recurring session you are asked which sessions the change reaches.',
   },
-  tags: {
-    title: 'Tags',
-    body: 'The old way to say what happened with a session. The status, session type and location say it now, so old tags can be taken off but not added. Only tags that say where a session is, such as Community, can still be added.',
-    note: 'A session’s tags only count when it has no status.',
-  },
   location: {
     title: 'Location',
     body: 'The clinic location the session took place at. It’s a field on the Clockify entry, filled in here or in Clockify.',
@@ -40,7 +35,7 @@ export const APPOINTMENTS_HELP = {
   status: {
     title: 'Status',
     body: 'What happened with the session, from Clockify’s Session Status field. Completed is the default: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
-    note: 'Older sessions logged with tags before this field was added may show “–”. Changing a status only updates billing or the service when the cancellation policy is turned on in Settings; tags and times never change.',
+    note: 'A past session without a status shows as Completed. Changing a status only updates billing or the service when the cancellation policy is turned on in Settings; times never change.',
   },
   sessionType: {
     title: 'Session type',
@@ -55,7 +50,7 @@ export const APPOINTMENTS_HELP = {
   statusEdit: {
     title: 'Status',
     body: 'What happened with the session in Clockify. Completed is the default (upcoming sessions show as Scheduled), so you only need to change it when a session was cancelled, missed, or still needs confirming.',
-    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service (unless you change them yourself). Tags and times never change.',
+    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service (unless you change them yourself). Times never change.',
   },
   useFree: {
     title: 'Free emergency cancellation',
@@ -65,12 +60,12 @@ export const APPOINTMENTS_HELP = {
   statusCreate: {
     title: 'Status',
     body: 'The Session Status saved in Clockify. Completed is the default and upcoming sessions show as Scheduled, so leave it as is unless the session still needs confirming or another status applies.',
-    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times. The one exception: when the clinic is closed then, only the holiday status can be booked, and the session isn’t billed.',
+    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service or times. The one exception: when the clinic is closed then, only the holiday status can be booked, and the session isn’t billed.',
   },
   statusBulk: {
     title: 'Status',
     body: 'Sets Clockify’s Session Status on every selected session. Completed is the default, and upcoming sessions with it show as Scheduled.',
-    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service on each session (unless you change them yourself). Tags and times never change.',
+    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service on each session (unless you change them yourself). Times never change.',
   },
   newSession: {
     title: 'New session',
@@ -148,10 +143,6 @@ export const APPOINTMENTS_HELP = {
   bulkClient: {
     title: 'Client & service',
     body: 'Moves every ticked session to this client, and to the service you pick (or no service).',
-  },
-  bulkTags: {
-    title: 'Tags',
-    body: 'Add these tags to each session, remove these tags from each, or replace all of a session’s tags with these. Replacing with none removes every tag.',
   },
   bulkDelete: {
     title: 'Delete sessions',

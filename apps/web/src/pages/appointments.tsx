@@ -23,7 +23,6 @@ import {
   RefreshCw,
   Search,
   Stethoscope,
-  Tag,
   Trash2,
   UserRound,
   Users,
@@ -132,7 +131,6 @@ const COLUMN_HELP: Record<string, HelpEntry> = {
   status: APPOINTMENTS_HELP.status,
   type: APPOINTMENTS_HELP.sessionType,
   billable: APPOINTMENTS_HELP.billable,
-  tags: APPOINTMENTS_HELP.tags,
   warnings: APPOINTMENTS_HELP.warningsColumn,
 };
 
@@ -336,24 +334,6 @@ function BillableBadge({ billable }: { billable: boolean }) {
   );
 }
 
-function Tags({ tags }: { tags: string[] }) {
-  if (!tags.length) return <span className="text-muted-foreground">—</span>;
-  return (
-    <div className="flex items-center gap-1 overflow-hidden">
-      {tags.slice(0, 2).map((t) => (
-        <Badge key={t} variant="secondary" className="max-w-28 font-normal" title={t}>
-          <span className="truncate">{t}</span>
-        </Badge>
-      ))}
-      {tags.length > 2 && (
-        <span className="shrink-0 text-xs text-muted-foreground" title={tags.slice(2).join(', ')}>
-          +{tags.length - 2}
-        </span>
-      )}
-    </div>
-  );
-}
-
 function NotSetBadge({ value }: { value: string | null }) {
   if (value) return <span className="block truncate">{value}</span>;
   return (
@@ -383,7 +363,6 @@ const GROUP_BY_LABELS: Record<AppointmentGroupBy, string> = {
 };
 
 const FIELD_LABELS: Record<AppointmentFilterField, string> = {
-  tags: 'Tag',
   startTime: 'Start time',
   endTime: 'End time',
   amount: 'Amount',
@@ -597,7 +576,6 @@ export function AppointmentsPage() {
       ...(canPlan ? [{ key: 'warnings', label: 'Warnings', width: 260, sortKey: 'warnings' as const }] : []),
       { key: 'type', label: 'Session type', width: 196, sortKey: 'type' },
       ...(seesBillable ? [{ key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' as const }] : []),
-      { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
       ...(seesMoney ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
     ],
@@ -708,7 +686,6 @@ export function AppointmentsPage() {
             },
           ]
         : []),
-      { key: 'tags', label: 'Tags', kind: 'enum', icon: Tag, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: toOptions(facets.data?.tags) },
       { key: 'startTime', label: 'Start time', kind: 'enum', icon: Clock, ops: ['is', 'is_not'], options: toTimeOptions(facets.data?.startTime) },
       { key: 'endTime', label: 'End time', kind: 'enum', icon: Clock, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: toTimeOptions(facets.data?.endTime) },
       { key: 'duration', label: 'Duration', kind: 'number', icon: Clock, unit: 'min' },
@@ -1101,8 +1078,6 @@ export function AppointmentsPage() {
         return <SessionTypeBadge t={a} />;
       case 'billable':
         return a.billable === null ? null : <BillableBadge billable={a.billable} />;
-      case 'tags':
-        return <Tags tags={a.tags} />;
       case 'duration':
         return <span className="whitespace-nowrap tabular-nums">{formatDuration(a.durationSeconds)}</span>;
       case 'amount':
@@ -1555,7 +1530,7 @@ export function AppointmentsPage() {
                     columns={cardColumns}
                     titleKey="client"
                     badgeKey={seesBillable ? 'billable' : undefined}
-                    wideKeys={['when', 'service', 'tags', 'warnings']}
+                    wideKeys={['when', 'service', 'warnings']}
                     renderCell={renderCardCell}
                     rowId={(a) => a.id}
                     rowLabel={(a) => `session on ${formatDate(a.startAt)}`}

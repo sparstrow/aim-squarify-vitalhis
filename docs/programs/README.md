@@ -7,24 +7,24 @@ Camp), and **groups that repeat every week** (a school skills group every Monday
 thing with a weekly pattern: see [Weekly groups](#weekly-groups). A program has:
 
 - **Details:** name, a shared Clockify **project** (a row in `clients`) and **service** for staff
-  camp entries, a Clockify **tag** (must already exist in Clockify), and an optional **location** and
+  camp entries, and an optional **location** and
   **room**.
 - **Client roster:** each client enrolled in the program, marked **Prepaid** (`prepaid`),
   **Regular session** (`session`), or left unchosen (`null`; there is no default).
 - **Days:** dated days (`YYYY-MM-DD`, clinic-local start time, length in minutes 5–720 ending by
   midnight, optional label such as *Holiday event*), each with:
   - **Therapists:** one billable Clockify entry per therapist per day on the shared camp project and
-    service, with the program's tag, billed at the shared project's own rate (normally `$0`).
+    service, billed at the shared project's own rate (normally `$0`).
   - **Clients:** **Prepaid** clients never create, link, or touch anything in Clockify. **Regular
     session** clients get a normal billable Clockify session on the client's own Clockify project,
-    with a therapist and one of the client's own services chosen per day, no tag, and dyads allowed.
+    with a therapist and one of the client's own services chosen per day, and dyads allowed.
 
 **Booking & retry (`POST /api/programs/:id/book`):**
 
 - A day the clinic is closed (Settings, Holidays) shows a warning and its rows fail with `clinic_closed`; a session already in Clockify is still linked. New entries get the session status field's default.
 - Booking is refused until at least one day exists, every enrolled client has **Prepaid** or
   **Regular session** chosen, every **Regular session** client-day has a therapist and service, and
-  (if any therapist is assigned) the program's project, service and tag are set.
+  (if any therapist is assigned) the program's project and service are set.
 - Each unbooked therapist-day and `session` client-day is booked through the shared
   `lib/book-session.ts` helper (up to 4 at a time, with room capacity checks skipped).
 - **Linking existing entries:** if a matching live Clockify entry (same workspace, therapist,
@@ -39,13 +39,12 @@ thing with a weekly pattern: see [Weekly groups](#weekly-groups). A program has:
   be retried directly. If a previously linked Clockify entry was deleted in Clockify and synced, its
   old id is cleared and the row can be booked again.
 - **Protected once booked:** while a row is booked (its `clockify_entry_id` is set and not marked
-  `deleted_in_source_at`), the program's project/service/tag (when any therapist is booked),
+  `deleted_in_source_at`), the program's project/service (when any therapist is booked),
   location/room (when any therapist or client is booked), deletion of the program, removing a
   booked day or changing its date/time/length, removing a booked therapist or client, or changing a
   booked client's billing, therapist, or service are all refused (`409 booked`) until the session is
   deleted in Clockify.
-- **Sync flags:** booked therapist rows whose mirrored Clockify entry lacks the program's tag set
-  `tagMissing: true`; booked `session` client rows whose mirrored entry is non-billable set
+- **Sync flags:** booked `session` client rows whose mirrored entry is non-billable set
   `notBillable: true`. A Clockify sync is queued 20 seconds after a run creates or leaves
   unconfirmed entries.
 
@@ -67,7 +66,7 @@ thing with a weekly pattern: see [Weekly groups](#weekly-groups). A program has:
   belonging to this program).
 
 **Example (made-up names):** *Holiday Camp* runs next week Mon–Thu, 13:00–16:00 at *Main Clinic*
-using shared project *Demo Camp*, service *Holiday Camp*, and tag *Holiday camp* (Thursday
+using shared project *Demo Camp* and service *Holiday Camp* (Thursday
 labelled *Holiday event*). Two therapists (*Alex Rivera* and *Leo Martin*) are on all four days. Five
 clients are *Prepaid* on all four days (never sent to Clockify). Two clients (*Hana Ito* and *Mason
 Reid*, both marked *Can be in a dyad: Yes*) are *Regular session* on Thursday only with *Leo
@@ -169,7 +168,7 @@ Request and response shapes are in `packages/shared/src/programs.ts`.
 - **Accountant:** read-only (`canEdit: false`); sees all programs, billing choices, and booked
   status, with checks omitted.
 - **Therapist (`appointments.read_own`):** sees only programs and days where their linked staff
-  record is assigned; no project/service/tag, no billing or Clockify booking details, no checks,
+  record is assigned; no project/service, no billing or Clockify booking details, no checks,
   `canEdit: false`, and `clientCount` counts only clients on their visible days.
 - **Audited:** `programs.viewed`, `program.viewed`, `program.options_viewed`, `program.created`,
   `program.updated`, `program.deleted`, `program.booked` (ids and counts only, never names or
@@ -192,8 +191,6 @@ payable feature — must count overlapping time once. The page marks these sessi
 - **Prepaid clients on calendars:** a prepaid client's program days don't show on the client's
   calendar and don't warn when booking them elsewhere (prepaid never goes to Clockify;
   `client_has_session` only warns on the program page when a Clockify session already overlaps).
-- **Clockify tag must already exist:** VitalHIS selects from existing Clockify tags and stores the
-  tag id and name; it does not create tags in Clockify.
 - **Weekly groups:** a repeating slot isn't checked against recurring sessions beyond the weeks already
   made; the coming dates are checked against what is booked then, like any program day. A group has one
   weekday (make two groups for two days). A client left off a date because they were away or on hold isn't

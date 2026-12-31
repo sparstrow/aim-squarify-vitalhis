@@ -16,8 +16,8 @@ Nobody marks each session completed: staff only change the status on sessions th
 How the status is shown (`{ label, kind } | null`):
 - The label and kind (`scheduled`, `completed`, `cancelled`, `unconfirmed`, `other`) always come from the server; the web app never matches status names itself.
 - **Upcoming sessions** with `Completed` or a blank status show **Scheduled**.
-- **Past sessions** with a blank status and **no tags** show **Completed**; past sessions with a blank status and **tags** (before the field existed, tags recorded what happened) show `null` (displayed as a dash `—`), unless a cancellation tag or cancellation fee service is present, in which case they show **Cancelled**.
-- Unless the [cancellation policy](../cancellation-policy/README.md) is on (off by default), choosing a status changes **only** the status — it does not change `billable`, service, tags, or session times.
+- **Past sessions** with a blank status show **Completed**, or **Cancelled** on a cancellation fee service.
+- Unless the [cancellation policy](../cancellation-policy/README.md) is on (off by default), choosing a status changes **only** the status — it does not change `billable`, service or session times.
 - When `CLOCKIFY_STATUS_FIELD_ID` is not configured on the server, status editing controls are hidden.
 
 ### Cancellation policy
@@ -28,16 +28,16 @@ When turned on under **Settings → Cancellations**, changing a session's status
   - Adds `session_status text` to `clockify_time_entries` (synced from `raw.customFields` for `CLOCKIFY_STATUS_FIELD_ID`, or updated when edited in the app).
   - Adds three keys to `clinic_settings.name_rules` (`completedStatus`, `cancelledStatuses`, `unconfirmedStatuses`), preserving any already-edited rules.
 - Shared (`packages/shared/src/name-rules.ts`):
-  - `SESSION_STATUS_KINDS` (`'scheduled' | 'completed' | 'cancelled' | 'unconfirmed' | 'other'`), `SCHEDULED_LABEL`, `CANCELLED_LABEL`, `shownStatus(...)`, and `isCancelledSession(serviceName, tags, rules, status)`.
+  - `SESSION_STATUS_KINDS` (`'scheduled' | 'completed' | 'cancelled' | 'unconfirmed' | 'other'`), `SCHEDULED_LABEL`, `CANCELLED_LABEL`, `shownStatus(...)`, and `isCancelledSession(serviceName, rules, status)`.
 - Shared (`packages/shared/src/appointments.ts`):
   - `appointmentSchema` includes `status: { label, kind } | null`.
   - `appointmentDetailSchema` includes `savedStatus: string | null`.
   - `editOptionsSchema` includes `statuses: string[]` (in Clockify's order; empty when unconfigured) and `defaultStatus: string | null`.
   - `APPOINTMENT_FILTER_FIELDS`, `APPOINTMENT_GROUP_BY`, `APPOINTMENT_SORT_KEYS`, and `appointmentsFacetsResponseSchema` include `status`.
 - Server (`apps/api/src/lib/session-status.ts`, `apps/api/src/lib/clinic-settings.ts`):
-  - `statusFor(name, billable)`, `rowStatus(...)`, `shownStatusSql(...)`, `pickStatus(...)`, and `cancelledSql(alias, rules)` (which checks `session_status` against `cancelledStatuses`, alongside cancellation services and, only without a status, tags).
+  - `statusFor(name, billable)`, `rowStatus(...)`, `shownStatusSql(...)`, `pickStatus(...)`, and `cancelledSql(alias, rules)` (which checks `session_status` against `cancelledStatuses`, alongside cancellation services).
 
-**The status wins.** A session's tags count only when it has no status: for cancelled or not, the free cancellation count, who cancelled, billing and invoices.
+**Only the status counts.** Clockify's tags aren't read: not for cancelled or not, the free cancellation count, who cancelled, billing or invoices.
 
 ## API
 | Method | Path | Permission | Notes |

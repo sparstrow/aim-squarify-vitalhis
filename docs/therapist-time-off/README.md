@@ -8,7 +8,7 @@ A therapist who is away keeps their sessions on the calendar, marked **Therapist
 - **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default). A draft week shows the status before it's published (`draftStatus` in `packages/shared/src/schedule.ts`), and still counts the session as *to check*;
 - someone picks the status by hand.
 
-A session its therapist **cancelled** (a status from **Therapist cancelled: statuses starting with** in Settings, `Therapist Cancellation` to start with) asks for the same decision, with or without time off entered: the same button, choices, warning and amber tile, and it's on Sick-day cover. It keeps its status, and the cover is billed and doesn't get the tags that say cancelled. Once something is decided the cancelled session itself isn't billed (it can still be when the cancellation policy is off); its billing comes back if it goes ahead after all. It doesn't ask:
+A session its therapist **cancelled** (a status from **Therapist cancelled: statuses starting with** in Settings, `Therapist Cancellation` to start with) asks for the same decision, with or without time off entered: the same button, choices, warning and amber tile, and it's on Sick-day cover. It keeps its status, and the cover is billed. Once something is decided the cancelled session itself isn't billed (it can still be when the cancellation policy is off); its billing comes back if it goes ahead after all. It doesn't ask:
 - when it stood in for another session: that one asks (see 3);
 - when it was more than 7 days ago (`ASK_BACK_DAYS`) and nothing was decided: those were dealt with at the time.
 
@@ -25,7 +25,7 @@ Time off still waiting for approval never marks anything.
 | The family doesn't want cover | nothing is booked, no fee | Family declined cover | |
 | The clinic cancelled it | nothing is booked, no fee; the reason goes in a note on the session | Cancelled by the clinic | |
 
-The new session has the same client, service, length and billing, and no old tags.
+The new session has the same client, service, length and billing.
 
 **Service that day** (cover at the same time): when somebody is free for the same therapy somewhere else, such as the clinic instead of their home, it can be picked instead ([which ones](../sick-day-cover/README.md)). It fills in the location, lists who is free for it, reminds to ask the family first and says whether the price is different. The server checks the service is one of those (`400 service_not_offered`) and that the client's Clockify project has it (`409 no_task`). Only that date changes: the recurring session and the client's services stay, the hours count towards the weekly goal, and the audit event gets the `serviceId`.
 

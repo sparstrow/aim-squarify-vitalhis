@@ -20,15 +20,12 @@ class FakeClockify {
   async listCustomFields() {
     return [{ id: 'f-status', name: 'Session Status', allowedValues: ['Completed', 'Holiday'], defaultValue: 'Completed' }];
   }
-  async listTags() {
-    return [{ id: 'g-hol', name: 'Holiday' }];
-  }
   async listTasks() {
     return [{ id: 't-ot', name: 'OT - Clinic' }];
   }
   async createEntry(_ws: string, _userId: string, body: EntryUpdate): Promise<ApiEntry> {
     this.creates.push(body);
-    return { id: `c${++this.seq}`, description: '', projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: [], isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: [] };
+    return { id: `c${++this.seq}`, description: '', projectId: body.projectId, taskId: body.taskId, billable: body.billable, isLocked: false, timeInterval: { start: body.start, end: body.end }, customFieldValues: [] };
   }
 }
 
@@ -134,7 +131,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     expect(r).toEqual({ weeks: 3, createdWeeks: 3, added: 17, published: 17, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
     expect(fake.creates).toHaveLength(17);
     // A and I share Ann's Tuesday 10:00; B is away W1 Wed (kept; this Clockify has no status for it, so it has a warning); C's W2 Thu is closed: made as a holiday; D starts W2; E ends W1; F and G not receiving;
-    expect(fake.creates.filter((c) => !c.billable)).toMatchObject([{ tagIds: [], customFields: [{ customFieldId: 'f-status', value: 'Holiday' }] }]);
+    expect(fake.creates.filter((c) => !c.billable)).toMatchObject([{ customFields: [{ customFieldId: 'f-status', value: 'Holiday' }] }]);
     // H is already in Clockify W1: not created again, kept as a published row linked to that session.
     expect(await clients(W1)).toEqual(['A', 'B', 'C', 'E', 'H', 'I']);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM draft_sessions WHERE clockify_entry_id = 'series1'`)).rows[0].n).toBe(1);

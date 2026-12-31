@@ -32,7 +32,6 @@ class FakeClockify {
   seq = 0;
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
   listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }];
-  listTags = async () => [];
   listCustomFields = async () => [{ id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Completed', CANCELLED, OFF], defaultValue: 'Completed' }];
   async createEntry(ws: string, user: string, b: EntryUpdate): Promise<ApiEntry> {
     const id = `c${++this.seq}`;
@@ -42,7 +41,7 @@ class FakeClockify {
   async getEntry(_ws: string, id: string): Promise<ApiEntry> {
     const e = this.entries.get(id);
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
-    return { id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, tagIds: e.tagIds, isLocked: false, timeInterval: { start: e.start, end: e.end }, customFieldValues: e.fields };
+    return { id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, isLocked: false, timeInterval: { start: e.start, end: e.end }, customFieldValues: e.fields };
   }
   async updateEntry(_ws: string, id: string, b: EntryUpdate) {
     Object.assign(this.entries.get(id)!, b, { fields: b.customFields });
@@ -64,13 +63,13 @@ const send = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, 
 const at = async (date: string, time: string) => (await t.db.query<{ s: Date }>(`SELECT ($1::date + $2::time) AT TIME ZONE $3 AS s`, [date, time, tz])).rows[0]!.s;
 const book = async (date: string, times: string[], who = 'Ann', projectId = 'p1') => {
   const sessions = await Promise.all(times.map(async (x) => ({ start: (await at(date, x)).toISOString(), end: new Date((await at(date, x)).getTime() + 3_600_000).toISOString() })));
-  const r = await send('POST', '/api/appointments', { staffId: staff[who], projectId, taskId: 'tot', tagIds: [], location: null, room: null, sessions });
+  const r = await send('POST', '/api/appointments', { staffId: staff[who], projectId, taskId: 'tot', location: null, room: null, sessions });
   expect(r.statusCode).toBe(200);
   return (r.json() as { results: { id: string }[] }).results.map((x) => x.id);
 };
 const patch = async (id: string, change: object) => {
   const d = (await send('GET', `/api/appointments/${id}`)).json() as AppointmentDetail;
-  const r = await send('PATCH', `/api/appointments/${id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, tagIds: d.tagIds, location: d.location, room: d.room, ...change });
+  const r = await send('PATCH', `/api/appointments/${id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, location: d.location, room: d.room, ...change });
   expect(r.statusCode).toBe(200);
   return r;
 };
@@ -208,7 +207,7 @@ describe('sessions', () => {
 });
 
 describe('sessionNews and joinReplaced', () => {
-  const s = { start: '2030-01-07T14:00:00Z', end: '2030-01-07T15:00:00Z', projectId: 'p1', service: 'OT', location: null, room: null, status: null, tags: [] as string[] };
+  const s = { start: '2030-01-07T14:00:00Z', end: '2030-01-07T15:00:00Z', projectId: 'p1', service: 'OT', location: null, room: null, status: null };
   it('compares times as moments and ignores empty differences', () => {
     expect(sessionNews('x', s, { ...s, start: '2030-01-07T09:00:00-05:00', location: '' }, DEFAULT_NAME_RULES)).toBeNull();
     expect(sessionNews('x', null, s, DEFAULT_NAME_RULES, Date.parse('2031-01-01'))).toBeNull();

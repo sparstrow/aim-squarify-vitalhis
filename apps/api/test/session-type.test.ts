@@ -31,11 +31,10 @@ class FakeClockify {
   options = ['Standing', 'One-time', 'Coverage'];
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
   listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }];
-  listTags = async () => TAGS;
   listCustomFields = async () => [{ id: FIELD, name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: this.options, defaultValue: null }];
   async createEntry(ws: string, user: string, b: EntryUpdate): Promise<ApiEntry> {
     const id = `c${++this.seq}`;
-    this.entries.set(id, { id, user, projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: b.tagIds, start: b.start, end: b.end, fields: b.customFields });
+    this.entries.set(id, { id, user, projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: [], start: b.start, end: b.end, fields: b.customFields });
     return this.getEntry(ws, id);
   }
   async getEntry(_ws: string, id: string): Promise<ApiEntry> {
@@ -43,7 +42,7 @@ class FakeClockify {
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
     return { id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, tagIds: e.tagIds, isLocked: false, timeInterval: { start: e.start, end: e.end }, customFieldValues: e.fields };
   }
-  async updateEntry(_ws: string, id: string, b: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, b: EntryUpdate & { tagIds: string[] }) {
     Object.assign(this.entries.get(id)!, { projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: b.tagIds, start: b.start, end: b.end, fields: b.customFields });
   }
   async deleteEntry(_ws: string, id: string) {
@@ -65,13 +64,13 @@ const span = async (date: string, time: string) => {
   return { start: s.toISOString(), end: new Date(s.getTime() + 3_600_000).toISOString() };
 };
 const book = async (date: string, time: string, extra: object = {}, who = 'Ann', projectId = 'p1') => {
-  const r = await send('POST', '/api/appointments', { staffId: staff[who], projectId, taskId: 'tot', tagIds: [], location: null, room: null, sessions: [await span(date, time)], ...extra });
+  const r = await send('POST', '/api/appointments', { staffId: staff[who], projectId, taskId: 'tot', location: null, room: null, sessions: [await span(date, time)], ...extra });
   return { status: r.statusCode, body: r.json() as AppointmentCreateResult & { error?: { code: string } } };
 };
 const detail = async (id: string) => (await send('GET', `/api/appointments/${id}`)).json() as AppointmentDetail;
 const patch = async (id: string, change: object) => {
   const d = await detail(id);
-  return send('PATCH', `/api/appointments/${id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, tagIds: d.tagIds, location: d.location, room: d.room, ...change });
+  return send('PATCH', `/api/appointments/${id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, location: d.location, room: d.room, ...change });
 };
 const info = (d: AppointmentDetail) => ({ type: d.type, coveringFor: d.coveringFor?.name, movedFrom: d.movedFrom, typeFixed: d.typeFixed });
 /** What Clockify has in the Session Type field of our session. */
@@ -90,9 +89,9 @@ const synced = async (date: string, time: string, o: { type?: string; tags?: str
   const raw = { _id: c, description: '', projectId: o.project ?? 'p1', taskId: 'tot', billable: true, tags: tags.map((g) => ({ _id: g.id, name: g.name })), timeInterval: iso, customFields: fields };
   return (
     await t.db.query<{ id: string }>(
-      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, project_name, clockify_task_id, clockify_user_id, user_name, task_name, start_at, end_at, duration_seconds, billable, tags, session_type, raw, source_hash)
-       VALUES ($1, $2, $3, 'Client One', 'tot', $4, 'Ann', 'OT - Clinic', $5, $6, 3600, true, $7, $8, $9, 'h') RETURNING id`,
-      [WS, c, o.project ?? 'p1', o.user ?? 'u-Ann', iso.start, iso.end, o.tags ?? [], o.type ?? null, JSON.stringify(raw)],
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, project_name, clockify_task_id, clockify_user_id, user_name, task_name, start_at, end_at, duration_seconds, billable, session_type, raw, source_hash)
+       VALUES ($1, $2, $3, 'Client One', 'tot', $4, 'Ann', 'OT - Clinic', $5, $6, 3600, true, $7, $8, 'h') RETURNING id`,
+      [WS, c, o.project ?? 'p1', o.user ?? 'u-Ann', iso.start, iso.end, o.type ?? null, JSON.stringify(raw)],
     )
   ).rows[0]!.id;
 };
@@ -139,12 +138,10 @@ describe('booking', () => {
 });
 
 describe('sessions that came from Clockify', () => {
-  it('reads the field, then an old Coverage tag, else it isn’t set', async () => {
+  it('reads the field, never a tag, else it isn’t set', async () => {
     expect(info(await detail(await synced(W, '13:00', { type: 'Coverage' })))).toEqual({ type: 'coverage' });
     expect(info(await detail(await synced(W, '14:00', { type: 'one time' })))).toEqual({ type: 'one_time' });
-    expect(info(await detail(await synced(W, '15:00', { tags: ['Coverage'] })))).toEqual({ type: 'coverage' });
-    expect(info(await detail(await synced(W, '16:00', { tags: ['Community'] })))).toEqual({});
-    // The field wins over the tag.
+    expect(info(await detail(await synced(W, '15:00', { tags: ['Coverage'] })))).toEqual({});
     expect(info(await detail(await synced(W, '17:00', { type: 'One-time', tags: ['Coverage'] })))).toEqual({ type: 'one_time' });
   });
 
@@ -154,7 +151,6 @@ describe('sessions that came from Clockify', () => {
     expect(r.statusCode).toBe(200);
     expect(info(r.json())).toEqual({ type: 'coverage', coveringFor: 'Cat' });
     expect(await inClockify(id)).toBe('Coverage');
-    expect((r.json() as AppointmentDetail).tags).toEqual(['Community']);
     // Only who was covered: nothing to write to Clockify.
     r = await patch(id, { coveringFor: staff.Ben });
     expect(info(r.json())).toEqual({ type: 'coverage', coveringFor: 'Ben' });
@@ -166,7 +162,7 @@ describe('sessions that came from Clockify', () => {
     expect((await patch(id, { coveringFor: staff.Ben })).json().error.code).toBe('not_coverage');
     // An edit that doesn't mention the type leaves it alone.
     await patch(id, { type: 'one_time' });
-    expect(info((await patch(id, { tagIds: [] })).json())).toEqual({ type: 'one_time' });
+    expect(info((await patch(id, { room: null })).json())).toEqual({ type: 'one_time' });
   });
 
   it('changes many at once', async () => {
@@ -184,7 +180,7 @@ describe('sessions of a standing session', () => {
     const sessions = [];
     for (const i of [0, 7, 14, 21]) sessions.push(await span(addDaysIso(T(), i), '09:00'));
     const r = await send('POST', '/api/appointments', {
-      staffId: staff.Ann, projectId: 'p2', taskId: 'tot', tagIds: [], location: null, room: null, sessions, standing: { weekdays: [3], startsOn: T(), endsOn: null, skip: [] },
+      staffId: staff.Ann, projectId: 'p2', taskId: 'tot', location: null, room: null, sessions, standing: { weekdays: [3], startsOn: T(), endsOn: null, skip: [] },
     });
     expect(r.statusCode).toBe(200);
     ids = (r.json() as AppointmentCreateResult).results.map((x) => x.id!);
@@ -253,7 +249,7 @@ describe('the table, facets, calendar and export', () => {
 
   it('filters by type and by who was covered, and groups', async () => {
     const cov = await query({ field: 'type', op: 'is', values: ['coverage'] });
-    expect(cov.appointments.map((a) => a.coveringFor?.name ?? null).sort()).toEqual(['Ben', null, null]);
+    expect(cov.appointments.map((a) => a.coveringFor?.name ?? null).sort()).toEqual(['Ben', null]);
     expect((await query({ field: 'coveringFor', op: 'is', values: ['Ben'] })).appointments).toHaveLength(1);
     expect((await query({ field: 'type', op: 'is_empty' })).appointments.every((a) => a.type === undefined)).toBe(true);
     const g = await query({ field: 'type', op: 'is_not_empty' }, { groupBy: 'type', sort: { key: 'type', dir: 'asc' } });
@@ -262,8 +258,8 @@ describe('the table, facets, calendar and export', () => {
 
   it('counts them for the filter', async () => {
     const f = (await send('POST', '/api/appointments/facets', await range())).json() as AppointmentsFacetsResponse;
-    expect(f.type.find((b) => b.value === 'coverage')!.count).toBe(3);
-    expect(f.coveringFor).toEqual([{ value: 'Ben', count: 1 }, { value: null, count: 2 }]);
+    expect(f.type.find((b) => b.value === 'coverage')!.count).toBe(2);
+    expect(f.coveringFor).toEqual([{ value: 'Ben', count: 1 }, { value: null, count: 1 }]);
   });
 
   it('is on the calendar and in the export', async () => {
@@ -372,13 +368,12 @@ describe('who covers whom', () => {
 });
 
 describe('without the field', () => {
-  it('can’t be picked, but standing and tags still say it', async () => {
+  it('can’t be picked', async () => {
     fake.options = ['Something else'];
     const saved = t.config.clockify.typeFieldId;
     (t.config.clockify as { typeFieldId: string | null }).typeFieldId = null;
     expect(((await send('GET', `/api/appointments/edit-options?workspaceId=${WS}`)).json() as EditOptions).typesOn).toBe(false);
-    const id = await synced(addDaysIso(W, 5), '09:00', { tags: ['Coverage'] });
-    expect(info(await detail(id))).toEqual({ type: 'coverage' });
+    const id = await synced(addDaysIso(W, 5), '09:00');
     expect((await patch(id, { type: 'one_time' })).json().error.code).toBe('not_configured');
     const single = await book(addDaysIso(W, 5), '11:00');
     expect(single.body.created).toBe(1);

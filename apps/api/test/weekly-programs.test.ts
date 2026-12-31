@@ -24,9 +24,6 @@ class FakeClockify {
   async listTasks(_ws: string, project: string) {
     return project === 'pgroup' ? [{ id: 'tgroup', name: 'Skills Group' }] : [{ id: 'tskills', name: 'Social Skills' }];
   }
-  async listTags() {
-    return [{ id: 'tagg', name: 'Group' }];
-  }
   async listCustomFields() {
     return [{ id: 'f-status', name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Scheduled', OFF], defaultValue: 'Scheduled' }];
   }
@@ -37,7 +34,6 @@ class FakeClockify {
       projectId: b.projectId,
       taskId: b.taskId,
       billable: b.billable,
-      tagIds: b.tagIds,
       isLocked: false,
       timeInterval: { start: b.start, end: b.end },
       customFieldValues: b.customFields.map((c) => ({ ...c, name: 'x', type: 'TXT' })),
@@ -72,7 +68,7 @@ const audits = async (action: string) => (await t.db.query<{ metadata: Record<st
 
 const pattern = (over: Record<string, unknown> = {}) => ({ weekday: 1, start: '16:00', minutes: 90, startsOn: M[0], endsOn: null, leadStaffId: id.lena, ...over });
 const create = async (name: string, over: Record<string, unknown> = {}) => {
-  const res = await req('POST', '/api/programs', { name, clientId: id.group, serviceId: id.svcGroup, tagId: 'tagg', tagName: 'Group', location: 'Main', room: null, weekly: pattern(over) });
+  const res = await req('POST', '/api/programs', { name, clientId: id.group, serviceId: id.svcGroup, location: 'Main', room: null, weekly: pattern(over) });
   expect(res.statusCode).toBe(201);
   return res.json() as ProgramDetail;
 };
@@ -128,7 +124,7 @@ const change = (d: ProgramDetail, over: Record<string, unknown>) => ({
 /** A session as its edit form sends it. */
 const sessionBody = async (entryId: string) => {
   const x = (await req('GET', `/api/appointments/${entryId}`)).json();
-  return { projectId: x.projectId, taskId: x.taskId, start: x.startAt, end: x.endAt, tagIds: x.tagIds, location: x.location, room: x.room };
+  return { projectId: x.projectId, taskId: x.taskId, start: x.startAt, end: x.endAt, location: x.location, room: x.room };
 };
 const end = async (d: ProgramDetail) => {
   // Out of the way of the next test: its sessions are gone and the job leaves it alone.
@@ -462,7 +458,7 @@ describe('earlier dates', () => {
     expect(bad.statusCode).toBe(400);
 
     // An earlier booking doesn't lock the details, but the group can't be deleted any more.
-    expect((await req('PATCH', `/api/programs/${d.id}`, { tagId: 'tagg', tagName: 'Group 2' })).statusCode).toBe(200);
+    expect((await req('PATCH', `/api/programs/${d.id}`, { location: 'Main 2' })).statusCode).toBe(200);
     const del = await req('DELETE', `/api/programs/${d.id}`);
     expect(del.statusCode).toBe(409);
     expect(del.json().error.message).toContain('last date');

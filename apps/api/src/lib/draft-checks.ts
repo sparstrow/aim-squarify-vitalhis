@@ -398,7 +398,7 @@ export async function prepareDraftChecks(
     const home = d.serviceId ? usual.get(`${d.clientId}|${d.serviceId}`) : undefined;
     if (home && isOtherLocation(d.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
 
-    const wrongSetting = settingMismatch(sessionSetting(d.serviceName, [], rules), d.workSettings);
+    const wrongSetting = settingMismatch(sessionSetting(d.serviceName, rules), d.workSettings);
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
     const unoffered = d.serviceId && !isFeeService(d.serviceName, rules) ? notOffered(offers.get(d.staffId), d.serviceId, d.date) : null;
     if (unoffered) warnings.push({ kind: 'service_not_offered', ...unoffered });

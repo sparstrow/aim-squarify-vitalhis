@@ -32,7 +32,6 @@ export const reportEntrySchema = z.looseObject({
   amount: z.number().nullish(),
   currency: z.string().nullish(),
   hourlyRate: z.looseObject({ amount: z.number().nullish(), currency: z.string().nullish() }).nullish(),
-  tags: z.array(z.looseObject({ name: z.string() })).nullish(),
 });
 export type ReportEntry = z.infer<typeof reportEntrySchema>;
 
@@ -58,7 +57,6 @@ export interface EntryUpdate {
   description: string;
   projectId: string | null;
   taskId: string | null;
-  tagIds: string[];
   customFields: { customFieldId: string; value: unknown }[];
 }
 
@@ -120,17 +118,17 @@ export interface ClockifyClient {
   /** All entries whose start falls in [start, end), across every page. */
   detailedReport(workspaceId: string, start: Date, end: Date): Promise<unknown[]>;
   getEntry(workspaceId: string, entryId: string): Promise<ApiEntry>;
-  updateEntry(workspaceId: string, entryId: string, update: EntryUpdate): Promise<void>;
+  /** Replaces the whole entry, so its tags are sent back as they are: the app never changes them. */
+  updateEntry(workspaceId: string, entryId: string, update: EntryUpdate & { tagIds: string[] }): Promise<void>;
   /**
    * Adds a time entry for a workspace member (the API key's owner must be a workspace admin).
    * Never retried after a network error or server failure, so it can't book twice: those throw
    * ClockifyError with code unknown_outcome.
    */
   createEntry(workspaceId: string, userId: string, entry: EntryUpdate): Promise<ApiEntry>;
-  /** Active projects (= clients) and tags; active tasks (= services) of one project. */
+  /** Active projects (= clients); active tasks (= services) of one project. */
   listProjects(workspaceId: string): Promise<{ id: string; name: string }[]>;
   listTasks(workspaceId: string, projectId: string): Promise<{ id: string; name: string }[]>;
-  listTags(workspaceId: string): Promise<{ id: string; name: string }[]>;
   /** Permanently deletes a time entry in Clockify. */
   deleteEntry(workspaceId: string, entryId: string): Promise<void>;
   /** Every project, archived included, with its tasks: one paged call (tasks come embedded). */
@@ -317,7 +315,6 @@ export function createClockifyClient(opts: {
       return { id: parsed.data.id };
     },
     listTasks: (workspaceId, projectId) => listAll(`${ws(workspaceId)}/projects/${encodeURIComponent(projectId)}/tasks?is-active=true`),
-    listTags: (workspaceId) => listAll(`${ws(workspaceId)}/tags?archived=false`),
 
     async listWorkspaces() {
       const body = await request(`${opts.apiUrl}/workspaces`, { method: 'GET' });

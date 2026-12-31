@@ -442,7 +442,7 @@ export interface PublishOutcome {
  * Clockify's create isn't idempotent, so each draft keeps its entry id the moment Clockify answers, and
  * a session already in Clockify with the same therapist, client and times is matched instead of created
  * again. A retry creates only what's still missing. A recurring session on a closed day is created with the
- * holiday status and tag, not billed. Warnings don't stop publishing, but any other session on a closed day,
+ * holiday status, not billed. Warnings don't stop publishing, but any other session on a closed day,
  * or one of a pair that's never booked together, after the client's last day or of a client on hold or a paused service, stays a
  * draft. One publish at a time per week (`409 publish_running`). The week becomes published when anything was created or matched.
  * `person`: only that client's, or that therapist's, sessions. The week keeps its status, so the others
@@ -603,7 +603,6 @@ export async function publishWeek(
           description: '',
           projectId: project.id,
           taskId: task.id,
-          tagIds: [],
           customFields,
         });
       } catch (err) {
@@ -626,7 +625,6 @@ export async function publishWeek(
           staff: { clockifyUserId: r.clockify_user_id, name: r.staff_name },
           project: project!,
           task: task!,
-          tags: [],
           billable: !unbilled,
           end: r.end_at.toISOString(),
           customFields,

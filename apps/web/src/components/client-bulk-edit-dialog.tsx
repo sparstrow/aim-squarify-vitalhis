@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { TagPicker } from '@/components/appointment-panel';
+import { MultiPicker } from '@/components/appointment-panel';
 import { priceGroupsQuery, servicesQuery } from '@/components/client-panel';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
@@ -182,7 +182,7 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
               </SelectContent>
             </Select>
             {servicesMode !== KEEP && (
-              <TagPicker
+              <MultiPicker
                 id="bulk-services"
                 value={serviceIds}
                 options={serviceOptions}
