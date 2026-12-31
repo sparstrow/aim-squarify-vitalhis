@@ -99,7 +99,7 @@ export const SETTINGS_AREAS: SettingsArea[] = [
       },
       {
         label: 'Billing',
-        pages: [{ to: '/settings/invoices', label: 'Invoices', icon: Receipt, permission: 'users.manage', keywords: 'invoice square title due days round rounding description registration number service names groups tags billing' }],
+        pages: [{ to: '/settings/invoices', label: 'Invoices', icon: Receipt, permission: 'users.manage', keywords: 'invoice square title due days round rounding description registration number service names groups session status billed tags billing' }],
       },
       {
         label: 'Communications',

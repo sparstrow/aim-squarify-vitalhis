@@ -36,7 +36,7 @@ const fake = {
 
 let monday: string;
 let seq = 0;
-const entry = (o: { project?: string; service?: string; rate?: number; billable?: boolean; tags?: string[]; day?: number; hour?: number; hours?: number; id?: string } = {}) => {
+const entry = (o: { project?: string; service?: string; rate?: number; billable?: boolean; tags?: string[]; day?: number; hour?: number; hours?: number; id?: string; status?: string } = {}) => {
   const p = projects.find((x) => x.id === (o.project ?? 'p-a'))!;
   const start = new Date(clinicMidnight(t.config.timeZone, addDaysIso(monday, o.day ?? 0)).getTime() + (o.hour ?? 9) * 3_600_000);
   const hours = o.hours ?? 2;
@@ -44,12 +44,14 @@ const entry = (o: { project?: string; service?: string; rate?: number; billable?
   return {
     _id: o.id ?? `i${++seq}`, userId: 'u1', userName: 'Therapist One', projectId: p.id, projectName: p.name, taskId: 't1', taskName: o.service ?? ABA,
     billable: o.billable ?? true, rate, amount: Math.round(rate * hours), currency: 'CAD', tags: (o.tags ?? []).map((name) => ({ name })),
+    status: o.status,
     timeInterval: { start: start.toISOString(), end: new Date(start.getTime() + hours * 3_600_000).toISOString(), duration: Math.round(hours * 3600) },
   };
 };
-const sync = async (list: Record<string, unknown>[]) => {
+const sync = async (list: (Record<string, unknown> & { status?: string })[]) => {
   entries = list;
   await runClockifySync({ db: t.db, config: t.config, client: fake }, { trigger: 'manual' });
+  for (const e of list) await t.db.query(`UPDATE clockify_time_entries SET session_status = $2 WHERE clockify_id = $1`, [e._id, e.status ?? null]);
 };
 
 let owner: Record<string, string>;
@@ -115,7 +117,7 @@ describe('what a week makes', () => {
       expect(l).toMatchObject({ quantity: 1, amountCents: 6500 });
     }
     // Cancelled some other way: on no invoice at all.
-    expect(leftOff.map((l) => l.reason)).toEqual(['status']);
+    expect(leftOff.map((l) => [l.reason, l.tag])).toEqual([['tag', 'Cancelled by clinic']]);
 
     // Even when Settings gives the fee service the name of a therapy.
     const invoicing = { ...DEFAULT_INVOICING, groups: [{ name: 'ABA', description: '', services: [{ service: ABA, label: 'ABA Services (Clinic)' }, { service: FEE, label: 'ABA Services (Clinic) ' }] }] };
@@ -140,11 +142,92 @@ describe('what a week makes', () => {
 
   it('says what to check', async () => {
     await sync([entry(), entry({ hour: 10 }), entry({ project: 'p-b', service: 'Music', rate: 5000 }), entry({ project: 'p-z', rate: 0 })]);
-    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'To Be Confirmed' WHERE clockify_id = $1`, [entries[0]!._id]);
-    expect((await week()).proposed.map((p) => p.problems)).toEqual([['no_customer', 'duplicate', 'unconfirmed'], ['no_group', 'no_customer'], ['no_price', 'no_customer']]);
-    // As a tag, too: how it was said before the status field.
-    await sync([entry({ tags: ['To be confirmed'] })]);
-    expect((await week()).proposed[0]!.problems).toEqual(['no_customer', 'unconfirmed']);
+    expect((await week()).proposed.map((p) => p.problems)).toEqual([['no_customer', 'duplicate'], ['no_group', 'no_customer'], ['no_price', 'no_customer']]);
+  });
+});
+
+describe('the Session Status decides', () => {
+  const reasons = async () => (await week()).leftOff.map((l) => [l.reason, l.status, l.tag]);
+
+  it('each status, without any tag, whatever the billable switch says', async () => {
+    const off = ['Cancellation - More than 24hr Notice (Non-Billable)', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Therapist time off', 'Holiday'];
+    await sync([entry({ status: 'Completed' }), entry({ day: 1, status: LATE }), entry({ day: 2, status: 'No Show' }), ...off.map((status, i) => entry({ project: 'p-b', hour: 8 + i, hours: 1, status }))]);
+    const w = await week();
+    expect(w.proposed.map((p) => [p.kind, p.sessions.length, p.totalCents])).toEqual([['sessions', 1, 13000], ['late_fees', 2, 13000]]);
+    expect(await reasons()).toEqual(off.map((s) => ['status', s, null]));
+  });
+
+  it('holds back what isn’t confirmed, doesn’t match or isn’t known, and invoices the rest', async () => {
+    await sync([
+      entry({ status: 'Completed' }),
+      entry({ day: 1, hour: 8, status: 'To Be Confirmed' }),
+      entry({ day: 1, hour: 11, tags: ['To be confirmed'] }),
+      entry({ day: 2, hour: 8, status: 'Completed', tags: ['Holiday'] }),
+      entry({ day: 2, hour: 11, status: 'Completed', tags: [LATE] }),
+      entry({ day: 3, hour: 8, status: 'Completed', service: FEE, rate: 3250 }),
+      entry({ day: 3, hour: 11, status: LATE, tags: ['Waive off'] }),
+      entry({ day: 4, status: 'Something new' }),
+    ]);
+    const w = await week();
+    expect(w.proposed).toMatchObject([{ kind: 'sessions', totalCents: 13000, problems: ['no_customer'] }]);
+    expect(await reasons()).toEqual([
+      ['unconfirmed', 'To Be Confirmed', null],
+      ['unconfirmed', null, 'To be confirmed'],
+      ['mismatch', 'Completed', 'Holiday'],
+      ['mismatch', 'Completed', LATE],
+      ['mismatch', 'Completed', null],
+      ['mismatch', LATE, 'Waive off'],
+      ['unknown_status', 'Something new', null],
+    ]);
+    // Decided: it is on the next invoice.
+    await sync([entry({ status: 'Completed', tags: [] })]);
+    expect(await reasons()).toEqual([]);
+  });
+
+  it('a status wins over an old tag that agrees or no longer matters', async () => {
+    await sync([entry({ status: LATE, tags: [LATE] }), entry({ day: 1, status: 'Free Emergency Cancellation', tags: [LATE, 'Free Emergency Cancellation'] }), entry({ day: 2, status: 'Completed', tags: ['Coverage'] })]);
+    const w = await week();
+    expect(w.proposed.map((p) => [p.kind, p.totalCents])).toEqual([['sessions', 13000], ['late_fees', 6500]]);
+    expect(await reasons()).toEqual([['status', 'Free Emergency Cancellation', null]]);
+  });
+
+  it('a late one that isn’t billable is named, never charged', async () => {
+    await sync([entry({ status: LATE, billable: false }), entry({ day: 1, status: 'Completed', billable: false })]);
+    expect(await week()).toMatchObject({ proposed: [], leftOff: [{ reason: 'late_not_billable' }] });
+  });
+
+  it('says when the client still has the free one, counted over the whole month', async () => {
+    const fee = async () => (await week()).proposed.find((p) => p.kind === 'late_fees')!;
+    await sync([entry({ day: 2, status: 'No Show' })]);
+    await link();
+    expect((await fee()).problems).toEqual(['free_left']);
+    expect((await fee()).sessions[0]!.problems).toEqual(['free_left']);
+    const p = await fee();
+    const body = { week: monday, clientId: p.clientId, kind: p.kind, group: p.group, expectedCents: p.totalCents };
+    expect((await req('POST', '/api/invoices', { ...body, accept: [] })).json().error.code).toBe('problems');
+
+    // Used on another day of that month (its first or second), outside this week or not.
+    const { rows } = await t.db.query<{ first: string; at: string }>(`SELECT to_char(date_trunc('month', $1::date), 'YYYY-MM-DD') AS first, $1 AS at`, [addDaysIso(monday, 2)]);
+    const other = rows[0]!.first === rows[0]!.at ? addDaysIso(rows[0]!.first, 1) : rows[0]!.first;
+    const day = Math.round((Date.parse(other) - Date.parse(monday)) / 86_400_000);
+    await sync([...entries, entry({ day, hour: 14, hours: 1, status: 'Free Emergency Cancellation', billable: false })] as never);
+    expect((await fee()).problems).toEqual([]);
+    expect((await req('POST', '/api/invoices', { ...body, accept: [] })).statusCode).toBe(200);
+  });
+
+  it('a status changed after the invoice was made is noticed; a “Paid” tag isn’t a change', async () => {
+    const e = entry({ status: 'Completed' });
+    await sync([e]);
+    await link();
+    await make();
+    const changed = async (status: string, tags: string[]) => {
+      await t.db.query(`UPDATE clockify_time_entries SET session_status = $2, tags = $3 WHERE clockify_id = $1`, [e._id, status, tags]);
+      return (await week()).invoices[0]!.changedSessions;
+    };
+    expect(await changed('Completed', ['Paid'])).toBe(0);
+    expect(await changed('No Show', [])).toBe(1);
+    expect(await changed('To Be Confirmed', [])).toBe(1);
+    expect(await changed('Free Emergency Cancellation', [])).toBe(1);
   });
 });
 

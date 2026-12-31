@@ -1,9 +1,11 @@
 import {
   billedSeconds,
+  cancelledStatusNames,
   customerNameKey,
+  freeLeft,
   INVOICE_PROBLEMS,
   invoiceDate,
-  isCancelledSession,
+  isReviewReason,
   normName,
   startsWithAny,
   type ClinicSettings,
@@ -13,6 +15,7 @@ import {
   type InvoiceProblem,
   type InvoiceStatus,
   type InvoiceWeek,
+  type LeftOffReason,
   type ProposedInvoice,
   type SquareEnvironment,
 } from '@vitalhis/shared';
@@ -20,9 +23,10 @@ import type { DbClient } from '../db/pool.ts';
 import { serviceName } from '../clockify/sync.ts';
 import type { SquareCustomer, SquareInvoice } from '../square/client.ts';
 import { addDaysIso } from './agreed-schedule.ts';
-import { loadClinicSettings } from './clinic-settings.ts';
+import { loadClinicSettings, startsWithAnySql } from './clinic-settings.ts';
 import { clinicMidnight, clinicToday } from './clinic-time.ts';
 import { isLate } from './pricing.ts';
+import { clinicMonthOf } from './status-billing.ts';
 
 /**
  * The weekly billing run: which invoices a week's sessions make. Worked out from the sessions each
@@ -30,6 +34,8 @@ import { isLate } from './pricing.ts';
  *
  * Hours are rounded on the invoice only: the session keeps its real time. The price is the one on
  * the session (Clockify's, or ours until the sync has read it).
+ *
+ * The Session Status decides what is billed (`billedAs`). Tags only count for a session without one.
  *
  * A cancelled session never becomes a therapy line. Late cancellations and no-shows go on an
  * invoice of their own (kind late_fees) that calls them a fee.
@@ -49,6 +55,7 @@ interface Row {
   start_at: Date;
   end_at: Date;
   duration_seconds: number;
+  billable: boolean;
   rate_cents: string | null;
   currency: string | null;
   tags: string[];
@@ -78,17 +85,49 @@ export interface WeekScope {
 
 type Built = Pick<InvoiceWeek, 'leftOff' | 'notInvoiced'> & { proposed: Proposal[] };
 
+/** Which invoice a session belongs on, or why none. */
+type BilledAs = { kind: InvoiceKind } | { off: LeftOffReason; tag?: string };
+
+/**
+ * What a session's status means for its invoice. Without a status, its tags say (how it was done
+ * before the field existed). A status that its tag or service contradicts is held back: billing it
+ * either way could be wrong.
+ */
+export function billedAs(r: Pick<Row, 'task_name' | 'tags' | 'session_status'>, { nameRules, statusBilling, invoicing }: Pick<ClinicSettings, 'nameRules' | 'statusBilling' | 'invoicing'>): BilledAs {
+  const service = r.task_name ? serviceName(r.task_name) : null;
+  const fee = statusBilling.fees.some((f) => normName(f.fee) === normName(service)) || startsWithAny(service, nameRules.cancellationServices);
+  const skipTag = r.tags.find((t) => invoicing.skipTags.some((s) => normName(s) === normName(t)));
+  const cancelTag = r.tags.find((t) => startsWithAny(t, nameRules.cancellationTags));
+  const status = r.session_status;
+
+  if (!status) {
+    if (skipTag) return { off: 'tag', tag: skipTag };
+    if (fee || isLate(r, statusBilling)) return { kind: 'late_fees' };
+    if (cancelTag) return { off: 'tag', tag: cancelTag };
+    const open = r.tags.find((t) => startsWithAny(t, nameRules.unconfirmedStatuses));
+    return open ? { off: 'unconfirmed', tag: open } : { kind: 'sessions' };
+  }
+  if (normName(status) === normName(statusBilling.freeStatus) || startsWithAny(status, statusBilling.notBilled)) return { off: 'status' };
+  if (isLate(r, statusBilling)) return skipTag ? { off: 'mismatch', tag: skipTag } : { kind: 'late_fees' };
+  if (startsWithAny(status, cancelledStatusNames(nameRules))) return { off: 'status' };
+  if (startsWithAny(status, nameRules.unconfirmedStatuses)) return { off: 'unconfirmed' };
+  if (normName(status) !== normName(nameRules.completedStatus)) return { off: 'unknown_status' };
+  const tag = skipTag ?? cancelTag;
+  return tag ? { off: 'mismatch', tag } : fee ? { off: 'mismatch' } : { kind: 'sessions' };
+}
+
 /** What the week's billable sessions that aren't on an invoice yet would make. */
 export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, clientId?: string): Promise<Built> {
   const settings = await loadClinicSettings(db);
   const { invoicing, nameRules, statusBilling } = settings;
+  // A late one that isn't billable is read too, to say that no fee is charged.
   const { rows } = await db.query<Row>(
     `SELECT e.id, c.id AS client_id, coalesce(c.name, e.project_name) AS client_name, c.invoiced, coalesce(s.kind = 'internal', false) AS internal,
-            e.task_name, e.user_name, e.start_at, e.end_at, e.duration_seconds, e.rate_cents, e.currency, e.tags, e.session_status
+            e.task_name, e.user_name, e.start_at, e.end_at, e.duration_seconds, e.billable, e.rate_cents, e.currency, e.tags, e.session_status
        FROM clockify_time_entries e
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
        LEFT JOIN services s ON s.workspace_id = e.workspace_id AND s.name = regexp_replace(btrim(e.task_name), '\\s+', ' ', 'g')
-      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.billable AND e.end_at IS NOT NULL AND e.duration_seconds IS NOT NULL
+      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND (e.billable OR ${startsWithAnySql('e.session_status', statusBilling.lateFee)}) AND e.end_at IS NOT NULL AND e.duration_seconds IS NOT NULL
         AND e.start_at >= $2 AND e.start_at < $3 AND ($4::uuid IS NULL OR c.id = $4)
         AND NOT EXISTS (SELECT 1 FROM invoice_sessions x WHERE x.entry_id = e.id AND x.released_at IS NULL AND x.environment = $5)
       ORDER BY e.start_at, e.id`,
@@ -97,34 +136,48 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
 
   const labels = new Map(invoicing.groups.flatMap((g) => g.services.map((s) => [normName(s.service), { group: g, label: s.label }] as const)));
   const fees = new Set(statusBilling.fees.map((f) => normName(f.fee)));
-  const skipTags = new Set(invoicing.skipTags.map(normName));
   const skipServices = new Set(invoicing.skipServices.map(normName));
 
   const leftOff: InvoiceWeek['leftOff'] = [];
   const notInvoiced = new Map<string, string>();
   const groups = new Map<string, { p: Proposal; items: { row: Row; line: string; seconds: number; rate: number; problems: Set<InvoiceProblem> }[] }>();
 
+  // The days each client used a free late cancellation, per month: once per client and month.
+  const usedFree = new Map<string, Promise<string[]>>();
+  const hasFree = async (client: string, at: Date) => {
+    if (statusBilling.freePerMonth === 0) return false;
+    const month = clinicMonthOf(scope.timeZone, at);
+    const key = `${client}|${month.monthKey}`;
+    const used = usedFree.get(key) ?? freeDays(db, client, month, statusBilling.freeStatus, scope.timeZone);
+    usedFree.set(key, used);
+    return freeLeft(await used, month.day, statusBilling);
+  };
+
   for (const r of rows) {
     if (r.internal) continue;
     const service = r.task_name ? serviceName(r.task_name) : null;
-    const leave = (reason: InvoiceWeek['leftOff'][number]['reason']) =>
-      leftOff.push({ id: r.id, clientId: r.client_id, clientName: r.client_name, startAt: r.start_at.toISOString(), serviceName: r.task_name, durationSeconds: r.duration_seconds, reason });
+    const leave = (reason: LeftOffReason, tag: string | null = null) =>
+      leftOff.push({ id: r.id, clientId: r.client_id, clientName: r.client_name, startAt: r.start_at.toISOString(), serviceName: r.task_name, staffName: r.user_name, durationSeconds: r.duration_seconds, status: r.session_status, reason, tag });
     if (!r.client_id) { leave('no_client'); continue; }
-    if (!r.invoiced) { notInvoiced.set(r.client_id, r.client_name!); continue; }
-    if (r.tags.some((t) => skipTags.has(normName(t)))) { leave('tag'); continue; }
+    if (!r.invoiced) {
+      if (r.billable) notInvoiced.set(r.client_id, r.client_name!);
+      continue;
+    }
     if (skipServices.has(normName(service))) { leave('service'); continue; }
+    const as = billedAs(r, settings);
+    const ended = r.end_at <= new Date();
+    if ('off' in as && (ended || !isReviewReason(as.off))) { leave(as.off, as.tag); continue; }
+    if (!ended) { leave('upcoming'); continue; }
+    if ('off' in as) continue; // Said above.
+    if (!r.billable) { leave('late_not_billable'); continue; }
+    const late = as.kind === 'late_fees';
     const feeService = fees.has(normName(service)) || startsWithAny(service, nameRules.cancellationServices);
-    const late = isLate(r, statusBilling) || feeService;
-    const cancelled = isCancelledSession(service, r.tags, nameRules, r.session_status);
-    // Not billed by its status, or cancelled in a way that isn't charged: never on an invoice.
-    if (startsWithAny(r.session_status, statusBilling.notBilled) || (cancelled && !late)) { leave('status'); continue; }
-    if (r.end_at > new Date()) { leave('upcoming'); continue; }
     const seconds = billedSeconds(r.duration_seconds, invoicing.roundMinutes);
     if (seconds === 0) { leave('too_short'); continue; }
 
     const known = labels.get(normName(service));
     const day = clinicToday(scope.timeZone, r.start_at);
-    const kind: InvoiceKind = late ? 'late_fees' : 'sessions';
+    const kind = as.kind;
     const group = late ? '' : (known?.group.name ?? null);
     const key = `${r.client_id}|${kind}|${group}`;
     const g = groups.get(key) ?? {
@@ -153,11 +206,11 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
     const rate = Math.round((Number(r.rate_cents ?? 0) * (late && !feeService ? statusBilling.latePercent : 100)) / 100);
     if (rate <= 0) problems.add('no_price');
     if (!late && !known) problems.add('no_group');
-    if (!late && [r.session_status, ...r.tags].some((x) => startsWithAny(x, nameRules.unconfirmedStatuses))) problems.add('unconfirmed');
+    if (late && (await hasFree(r.client_id, r.start_at))) problems.add('free_left');
     const what = known?.label ?? service ?? 'No service';
     const line = late && !/cancel|no.?show/i.test(what) ? `${FEE_LINE} - ${what}` : what;
     g.items.push({ row: r, line: `${line} - ${invoiceDate(day, true)}`, seconds, rate, problems });
-    g.p.billed.push({ id: r.id, startAt: r.start_at, durationSeconds: r.duration_seconds, serviceName: r.task_name, rateCents: r.rate_cents === null ? null : Number(r.rate_cents), cancelled });
+    g.p.billed.push({ id: r.id, startAt: r.start_at, durationSeconds: r.duration_seconds, serviceName: r.task_name, rateCents: r.rate_cents === null ? null : Number(r.rate_cents), cancelled: late });
   }
 
   const clients = [...new Set([...groups.values()].map((g) => g.p.clientId))];
@@ -197,6 +250,17 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
   });
   proposed.sort((a, b) => a.clientName.localeCompare(b.clientName) || a.kind.localeCompare(b.kind) * -1 || (a.group ?? '').localeCompare(b.group ?? ''));
   return { proposed, leftOff, notInvoiced: [...notInvoiced].map(([id, clientName]) => ({ clientId: id, clientName })).sort((a, b) => a.clientName.localeCompare(b.clientName)) };
+}
+
+/** The days in a month a client's free late cancellations were used: counted as when a status is saved. */
+async function freeDays(db: DbClient, clientId: string, month: { from: Date; to: Date }, freeStatus: string, timeZone: string): Promise<string[]> {
+  const { rows } = await db.query<{ start_at: Date }>(
+    `SELECT e.start_at FROM clockify_time_entries e JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
+      WHERE c.id = $1 AND e.deleted_in_source_at IS NULL AND e.start_at >= $2 AND e.start_at < $3
+        AND (${startsWithAnySql('e.session_status', [freeStatus])} OR EXISTS (SELECT 1 FROM unnest(e.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', [freeStatus])}))`,
+    [clientId, month.from, month.to],
+  );
+  return rows.map((r) => clinicToday(timeZone, r.start_at));
 }
 
 /** One line per service, day and price. A fee is one thing with one price, not hours of therapy. */
@@ -288,17 +352,20 @@ export async function loadInvoices(db: DbClient, scope: WeekScope, where: { week
 
 /** Per invoice, its sessions that are no longer as they were billed. */
 async function changedSessions(db: DbClient, invoiceIds: string[]): Promise<Map<string, number>> {
-  const { nameRules }: ClinicSettings = await loadClinicSettings(db);
-  const { rows } = await db.query<{ invoice_id: string; changed: boolean; was_cancelled: boolean; task_name: string | null; tags: string[]; session_status: string | null }>(
-    `SELECT x.invoice_id, x.cancelled AS was_cancelled, e.task_name, e.tags, e.session_status,
+  const settings = await loadClinicSettings(db);
+  // Tags like "Paid" are often added once the invoice exists: they don't change what was billed.
+  const rules = { ...settings, invoicing: { ...settings.invoicing, skipTags: [] } };
+  const { rows } = await db.query<{ invoice_id: string; kind: InvoiceKind; changed: boolean; task_name: string | null; tags: string[]; session_status: string | null }>(
+    `SELECT x.invoice_id, i.kind, e.task_name, e.tags, e.session_status,
             (e.deleted_in_source_at IS NOT NULL OR NOT e.billable OR (e.start_at, e.duration_seconds, e.task_name, e.rate_cents) IS DISTINCT FROM (x.start_at, x.duration_seconds, x.service_name, x.rate_cents)) AS changed
-       FROM invoice_sessions x JOIN clockify_time_entries e ON e.id = x.entry_id
+       FROM invoice_sessions x JOIN invoices i ON i.id = x.invoice_id JOIN clockify_time_entries e ON e.id = x.entry_id
       WHERE x.invoice_id = ANY($1::uuid[]) AND x.released_at IS NULL`,
     [invoiceIds],
   );
   const out = new Map<string, number>();
   for (const r of rows) {
-    if (r.changed || isCancelledSession(r.task_name ? serviceName(r.task_name) : null, r.tags, nameRules, r.session_status) !== r.was_cancelled) out.set(r.invoice_id, (out.get(r.invoice_id) ?? 0) + 1);
+    const as = billedAs(r, rules);
+    if (r.changed || !('kind' in as) || as.kind !== r.kind) out.set(r.invoice_id, (out.get(r.invoice_id) ?? 0) + 1);
   }
   return out;
 }

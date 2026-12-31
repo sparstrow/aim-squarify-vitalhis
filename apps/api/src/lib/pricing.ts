@@ -99,8 +99,8 @@ export async function loadPriceList(db: DbClient, timeZone: string, workspaceIds
 
 export const clientOf = (list: PriceList, s: Pick<PricedRow, 'workspace_id' | 'clockify_project_id'>) => list.clients.get(`${s.workspace_id}|${s.clockify_project_id}`) ?? null;
 
-/** A late cancellation, by its status or (before the status field existed) its tag. */
-export const isLate = (s: Pick<PricedRow, 'session_status' | 'tags'>, rules: StatusBilling) => startsWithAny(s.session_status, rules.lateFee) || s.tags.some((t) => startsWithAny(t, rules.lateFee));
+/** A late cancellation, by its status. Only a session without one (from before the status field) is read from its tags. */
+export const isLate = (s: Pick<PricedRow, 'session_status' | 'tags'>, rules: StatusBilling) => (s.session_status ? [s.session_status] : s.tags).some((x) => startsWithAny(x, rules.lateFee));
 
 export function priceSession(s: PricedRow, list: PriceList): Price {
   const nothing: Price = { cents: 0, rateCents: null, full: 0, late: false, currency: null, problem: null };

@@ -1462,12 +1462,16 @@ export const GUIDES: Guide[] = [
         shot: { src: 'invoices-link.png', caption: 'Customers with the same name are filled in for you to check.' },
       },
       {
+        text: 'Go through Review first, if it’s there. These sessions aren’t confirmed yet, or their status doesn’t match an old tag or the service. Click Open, then Edit, and set the right Status or take off the old tag. After saving, the session moves to the right list.',
+        shot: { src: 'invoices-review.png', caption: 'Sessions that are on no invoice until someone decides.' },
+      },
+      {
         text: 'Look through Ready to invoice. Click a line to see what the family will read and the sessions behind it. Red has to be fixed first. Amber can be fine: tick the invoice yourself to accept it.',
         shot: { src: 'invoices-ready.png', caption: 'A week ready to invoice, with one invoice opened.' },
       },
       { text: 'Click Make drafts and confirm. The drafts are now in Square, and nobody has been emailed.' },
       {
-        text: 'Late cancellations and no-shows have their own list. Tick the ones to charge and make those drafts too. They go on a separate invoice that calls them a fee, never on the therapy invoice.',
+        text: 'Late cancellations and no-shows have their own list. Tick the ones to charge and make those drafts too. They go on a separate invoice that calls them a fee, never on the therapy invoice. If it says Free one not used, the client still has their free late cancellation that month: open the session and set its status to Free Emergency Cancellation to use it.',
         shot: { src: 'invoices-late-fees.png', caption: 'A late cancellation is charged as a fee, at half the price.' },
       },
       {
@@ -1479,8 +1483,15 @@ export const GUIDES: Guide[] = [
         text: 'Owners and admins: titles, due days, rounding, and what each service is called on an invoice are in Settings → Invoices. Put the supervisor’s name and registration number in each group’s Text on the invoice. Nothing changes until you click Save changes at the top.',
         shot: { src: 'invoices-settings.png', caption: 'Each group is one invoice, with its services and their names.' },
       },
+      {
+        text: 'What is billed, on the same page, shows what each Session Status does to an invoice. The statuses are changed in Settings → Cancellations and Clockify names. The tags there only count for older sessions without a status.',
+        shot: { src: 'invoices-billed.png', caption: 'The Session Status decides what is billed.' },
+      },
     ],
     situations: [
+      { when: 'A session’s status is More than 24hr Notice, Free Emergency Cancellation, Therapist Cancellation, Therapist time off or Holiday', shows: 'It’s never invoiced, even when it’s marked billable. It’s listed under Not on an invoice.' },
+      { when: 'A session’s status is To Be Confirmed', shows: 'It waits under Review first. The client’s other sessions can be invoiced meanwhile; if you confirm it later, it goes on a second invoice.' },
+      { when: 'An older session has no status', shows: 'Its tags decide, as before. As soon as a session has a status, the status decides.' },
       { when: 'A session is shorter or longer than a quarter of an hour', shows: 'Its time is rounded to the nearest 15 minutes on the invoice. The session keeps its real time.' },
       { when: 'The family needs the invoice for government funding', shows: 'Use the therapy invoice: it lists only therapy that took place. The late fee invoice says that no therapy was provided.' },
       { when: 'It says Possible duplicate', shows: 'Two sessions of the same service overlap. Make one non-billable, or tick the invoice if both are right.' },
