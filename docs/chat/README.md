@@ -13,7 +13,7 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 - **Shared records:** a card that shows the record as it is now. An appointment opens beside the chat; a client or staff member opens their profile. If the reader can't open it, the card says *"You don't have access to this"* with no name. When a session gets a new therapist and is re-created in Clockify (`recreate` in `apps/api/src/routes/standing-scope.ts`), its appointment cards move to the new session.
 - **Conversations on records:** on the appointment, client, and staff panes, on the client profile's **Overview** tab and on the staff profile's own **Conversations** tab (its number is how many there are), a **Conversations** section has a **Share in chat** button and the list of chats (that you're in) where the record was shared; clicking one opens it at that message.
 
-## Data model (`apps/api/migrations/0091_chat.sql`, migrations 0092 and 0114)
+## Data model (`apps/api/migrations/0091_chat.sql`, migrations 0092 and 0115)
 - `chats`: `id` (uuid PK), `kind` (`'direct' | 'group'`), `name` (non-empty, ≤80 for groups), `direct_key` (unique, lowest user id first, ensuring one direct chat per pair), `created_by`, `last_message_at`, `created_at`, `updated_at`, `deleted_at`.
 - `chat_messages`: `id` (uuid PK), `seq` (identity bigint, message order), `chat_id`, `author_user_id`, `body` (≤4000), `event` (`jsonb` for system events: created, renamed, added, removed, left), `reply_to_id`, `forwarded` (boolean, migration 0092), `client_key` (unique per author for idempotent sends), `edited_at`, `created_at`, `updated_at`, `deleted_at`.
 - `chat_message_edits`: `id`, `message_id`, `body` (previous text before each edit), `created_at`.
@@ -21,8 +21,8 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 - `chat_message_records`: `(message_id, position)` PK, `entity_type` (`'appointment' | 'client' | 'staff'`), `entity_id` (uuid; for appointments, `clockify_time_entries.id`).
 - `chat_mentions`: `(message_id, user_id)` PK.
 - `chat_reactions`: `(message_id, user_id)` PK, `emoji`, `created_at`. One reaction per person per message; accepts any single emoji (checked with `\p{RGI_Emoji}`).
-- `chat_scheduled_messages` (0114): `id`, `chat_id`, `author_user_id`, `body`, `mention_user_ids`, `reply_to_id`, `client_key` (unique per author), `send_at`, `sent_at` + `message_id` (once sent), `not_sent_at` (its author could no longer write there when it was due), `created_at`, `updated_at`, `deleted_at`.
-- `chat_scheduled_records` (0114): the records it will share, shaped like `chat_message_records`.
+- `chat_scheduled_messages` (0115): `id`, `chat_id`, `author_user_id`, `body`, `mention_user_ids`, `reply_to_id`, `client_key` (unique per author), `send_at`, `sent_at` + `message_id` (once sent), `not_sent_at` (its author could no longer write there when it was due), `created_at`, `updated_at`, `deleted_at`.
+- `chat_scheduled_records` (0115): the records it will share, shaped like `chat_message_records`.
 - `push_subscriptions`: `id` (uuid PK), `user_id`, `endpoint` (unique, ≤1000), `p256dh`, `auth`, `created_at`, `updated_at`.
 - Shared (`packages/shared/src/chat.ts`): `CHAT_RECORD_TYPES`, `CHAT_RECORD_PERMISSION`, `CHAT_BODY_MAX` (4000), `CHAT_NAME_MAX` (80), `CHAT_RECORDS_MAX` (10), `CHAT_MEMBERS_MAX` (200), `CHAT_PAGE_SIZE` (50), `CHAT_REACTIONS`, and Zod schemas for chats, messages, search, record sharing, live events, and push alerts.
 

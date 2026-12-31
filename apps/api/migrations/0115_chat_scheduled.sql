@@ -1,4 +1,4 @@
--- 0114_chat_scheduled: chat messages written now and sent later. Only their author sees one until it's
+-- 0115_chat_scheduled: chat messages written now and sent later. Only their author sees one until it's
 -- sent; then it's an ordinary message (message_id). Messages are PHI: deleting one is a soft delete.
 
 CREATE TABLE chat_scheduled_messages (
