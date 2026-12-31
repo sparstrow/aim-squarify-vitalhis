@@ -16,6 +16,9 @@ import {
   type ChatPeople,
   type ChatPerson,
   type ChatRecord,
+  type ChatSchedule,
+  type ChatScheduled,
+  type ChatScheduledList,
   type ChatSend,
   type ChatSummary,
   type ChatUnread,
@@ -37,6 +40,7 @@ export const chatKeys = {
   messages: (id: string) => ['chats', 'messages', id] as const,
   about: ['chats', 'about'] as const,
   pending: (id: string) => ['chats', 'pending', id] as const,
+  scheduled: (id: string) => ['chats', 'scheduled', id] as const,
   draft: (id: string) => ['chats', 'draft', id] as const,
 };
 
@@ -44,6 +48,8 @@ export const chatListQuery = queryOptions({ queryKey: chatKeys.list, queryFn: ()
 export const chatPeopleQuery = queryOptions({ queryKey: chatKeys.people, queryFn: () => api<ChatPeople>('/chats/people'), staleTime: 5 * 60_000 });
 export const chatAllQuery = queryOptions({ queryKey: chatKeys.everyone, queryFn: () => api<ChatAll>('/chats/all') });
 export const chatDetailQuery = (id: string) => queryOptions({ queryKey: chatKeys.detail(id), queryFn: () => api<ChatDetail>(`/chats/${id}`) });
+/** The person's own messages waiting to be sent in a chat. */
+export const chatScheduledQuery = (id: string) => queryOptions({ queryKey: chatKeys.scheduled(id), queryFn: () => api<ChatScheduledList>(`/chats/${id}/scheduled`) });
 const unreadQuery = queryOptions({ queryKey: chatKeys.unread, queryFn: () => api<ChatUnread>('/chats/unread'), refetchInterval: 60_000 });
 
 const fetchMessages = (chatId: string, body: Record<string, unknown>) => api<ChatMessages>(`/chats/${chatId}/messages/query`, { method: 'POST', body });
@@ -143,6 +149,21 @@ export function usePending(chatId: string): PendingMessage[] {
   return useQuery<PendingMessage[]>({ queryKey: chatKeys.pending(chatId), queryFn: skipToken, gcTime: Infinity }).data ?? NONE;
 }
 
+/** What was written, as the server takes it. */
+const written = (m: Omit<PendingMessage, 'failed'>) => ({
+  body: m.body,
+  records: m.records.map((r) => ({ type: r.type, id: r.id })),
+  mentions: m.mentions.map((p) => p.id),
+  replyToId: m.replyTo?.id ?? null,
+  clientKey: m.clientKey,
+});
+
+export async function scheduleMessage(queryClient: QueryClient, chatId: string, m: Omit<PendingMessage, 'failed'>, sendAt: string) {
+  const body: ChatSchedule = { ...written(m), sendAt };
+  await api<ChatScheduled>(`/chats/${chatId}/scheduled`, { method: 'POST', body });
+  void queryClient.invalidateQueries({ queryKey: chatKeys.scheduled(chatId) });
+}
+
 export function useSendMessage(chatId: string) {
   const queryClient = useQueryClient();
   const set = (fn: (list: PendingMessage[]) => PendingMessage[]) => queryClient.setQueryData<PendingMessage[]>(chatKeys.pending(chatId), (l) => fn(l ?? []));
@@ -150,13 +171,7 @@ export function useSendMessage(chatId: string) {
   const send = async (m: Omit<PendingMessage, 'failed'>) => {
     set((l) => [...l.filter((p) => p.clientKey !== m.clientKey), { ...m, failed: null }]);
     try {
-      const body: ChatSend = {
-        body: m.body,
-        records: m.records.map((r) => ({ type: r.type, id: r.id })),
-        mentions: m.mentions.map((p) => p.id),
-        replyToId: m.replyTo?.id ?? null,
-        clientKey: m.clientKey,
-      };
+      const body: ChatSend = written(m);
       const sent = await api<ChatMessage>(`/chats/${chatId}/messages`, { method: 'POST', body });
       putMessages(queryClient, chatId, [sent]);
       drop(m.clientKey);
@@ -197,6 +212,7 @@ export function useChatLive() {
       void queryClient.invalidateQueries({ queryKey: chatKeys.list });
       void queryClient.invalidateQueries({ queryKey: [...chatKeys.all, 'messages'] });
       void queryClient.invalidateQueries({ queryKey: [...chatKeys.all, 'detail'] });
+      void queryClient.invalidateQueries({ queryKey: [...chatKeys.all, 'scheduled'] });
       void refreshUnread(true).catch(() => {});
     };
     void refreshUnread(false).catch(() => {});
@@ -246,6 +262,8 @@ export function useChatLive() {
           void queryClient.invalidateQueries({ queryKey: chatKeys.list });
           void refreshUnread(false).catch(() => {});
         }
+      } else if (event.type === 'scheduled') {
+        void queryClient.invalidateQueries({ queryKey: chatKeys.scheduled(event.chatId) });
       } else if (event.type === 'typing') {
         if (event.userId !== me) window.dispatchEvent(new CustomEvent(TYPING_EVENT, { detail: event }));
       } else {

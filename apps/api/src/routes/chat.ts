@@ -4,6 +4,7 @@ import {
   CHAT_MEMBERS_MAX,
   CHAT_RECORD_PERMISSION,
   CHAT_RECORD_TYPES,
+  CHAT_SCHEDULE_MAX_DAYS,
   chatDirectSchema,
   chatEditSchema,
   chatGroupCreateSchema,
@@ -15,6 +16,7 @@ import {
   chatReadSchema,
   chatRecordSearchSchema,
   chatRenameSchema,
+  chatScheduleSchema,
   chatSearchSchema,
   chatSendSchema,
   chatShareCheckSchema,
@@ -30,6 +32,8 @@ import {
   type ChatRecordRef,
   type ChatRecordResults,
   type ChatRecordType,
+  type ChatScheduled,
+  type ChatScheduledList,
   type ChatSearchResults,
   type ChatShareCheckResult,
   type ChatUnread,
@@ -45,20 +49,25 @@ import {
   CHAT_EDIT_MINUTES,
   chatAccess,
   chatUserSql,
+  insertMessage,
   loadMessages,
   messageNotFound,
   peopleById,
+  postMessage,
   recordKey,
   resolveRecords,
+  setMentions,
   toEvent,
   whoCantOpen,
+  type ChatAccess,
   type StoredEvent,
 } from '../lib/chat.ts';
 import { createChatLive, notifyChat } from '../lib/chat-live.ts';
+import { loadScheduled, waitingSql } from '../lib/chat-scheduled.ts';
 import { clinicMidnight, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { PHONE_ALERT_PERMISSIONS } from '@vitalhis/shared';
-import { isPushService, sendChatAlerts, type PushSender } from '../lib/push.ts';
+import { createChatAlerts, isPushService, type PushSender } from '../lib/push.ts';
 
 /**
  * Team chat. Every route checks the chat permission and then that the person is in the chat (an owner may
@@ -66,8 +75,6 @@ import { isPushService, sendChatAlerts, type PushSender } from '../lib/push.ts';
  * never text, names or search words.
  */
 
-/** Phone alerts wait this long, so someone already reading the chat isn't alerted. */
-const ALERT_DELAY_MS = 8_000;
 const SEARCH_LIMIT = 50;
 const RECORD_LIMIT = 50;
 const SHARES_LIMIT = 50;
@@ -89,10 +96,10 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
   /** Alerts also bring news of one's own sessions and time off, so a therapist without Team chat can turn them on. */
   const alerts = { preHandler: requirePermission(db, PHONE_ALERT_PERMISSIONS) };
   const live = createChatLive({ config, db, log: app.log });
-  const alertTimers = new Set<NodeJS.Timeout>();
+  const alerting = createChatAlerts(db, push, (m) => app.log.warn(m));
   // Before the server waits for open requests to finish: live connections never do on their own.
   app.addHook('preClose', async () => {
-    for (const t of alertTimers) clearTimeout(t);
+    alerting.stop();
     await live.close();
   });
 
@@ -100,30 +107,10 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
   const audit = (q: DbClient, req: FastifyRequest, action: AuditAction, entityId: string | null, metadata: Record<string, unknown> = {}, entityType = 'chat') =>
     writeAudit(q, { ...auditContext(req), action, outcome: 'success', entityType, entityId, metadata });
 
-  function alertLater(messageId: string) {
-    if (!push) return;
-    const t = setTimeout(() => {
-      alertTimers.delete(t);
-      sendChatAlerts(db, push, messageId).catch(() => app.log.warn('chat alerts not sent'));
-    }, ALERT_DELAY_MS);
-    t.unref();
-    alertTimers.add(t);
-  }
-
   /** "Sam added Priya", in the conversation itself. */
   async function addEvent(tx: DbClient, chatId: string, userId: string, event: StoredEvent): Promise<void> {
     const id = await insertMessage(tx, chatId, userId, '', { event });
     await notifyChat(tx, { type: 'message', chatId, messageId: id, authorId: userId, isNew: true });
-  }
-
-  async function insertMessage(tx: DbClient, chatId: string, userId: string, body: string, more: { event?: StoredEvent; replyToId?: string | null; clientKey?: string; forwarded?: boolean }): Promise<string> {
-    // Locks the chat first, so messages get their order one at a time and "read up to here" never skips one.
-    await tx.query('UPDATE chats SET last_message_at = now() WHERE id = $1', [chatId]);
-    const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO chat_messages (chat_id, author_user_id, body, event, reply_to_id, client_key, forwarded) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [chatId, userId, body, more.event ? JSON.stringify(more.event) : null, more.replyToId ?? null, more.clientKey ?? null, more.forwarded ?? false],
-    );
-    return rows[0]!.id;
   }
 
   /** The accounts that can be added to a chat, from the ids asked for. Any other id is refused. */
@@ -416,16 +403,6 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     return out;
   });
 
-  /** People named in a message must be in the chat. */
-  async function setMentions(tx: DbClient, chatId: string, messageId: string, userIds: readonly string[]) {
-    await tx.query('DELETE FROM chat_mentions WHERE message_id = $1', [messageId]);
-    if (!userIds.length) return;
-    await tx.query(
-      `INSERT INTO chat_mentions (message_id, user_id) SELECT $1, cm.user_id FROM chat_members cm WHERE cm.chat_id = $2 AND cm.left_at IS NULL AND cm.user_id = ANY($3::uuid[])`,
-      [messageId, chatId, userIds],
-    );
-  }
-
   const cantShare = () => new HttpError(403, 'cant_share', 'You can’t share this. It may have been deleted, or your role can’t open it.');
   /** 403 unless the person can open every record themselves: nobody shares what they can't see. */
   async function checkShareable(q: DbClient, req: FastifyRequest, refs: readonly ChatRecordRef[]) {
@@ -452,11 +429,21 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     return { text: body, cards };
   }
 
+  const once = (refs: readonly ChatRecordRef[]) => [...new Map(refs.map((r) => [recordKey(r), r])).values()];
+  /** What it replies to is there to reply to, and the person can open what they share. */
+  async function checkWritten(tx: DbClient, req: FastifyRequest, chatId: string, access: ChatAccess, replyToId: string | null, records: readonly ChatRecordRef[]) {
+    if (replyToId) {
+      const { rowCount } = await tx.query('SELECT 1 FROM chat_messages WHERE id = $1 AND chat_id = $2 AND seq > $3 AND deleted_at IS NULL AND event IS NULL', [replyToId, chatId, access.visibleFrom]);
+      if (!rowCount) throw messageNotFound();
+    }
+    if (records.length) await checkShareable(tx, req, records);
+  }
+
   app.post('/api/chats/:id/messages', use, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const me = viewer(req);
     const body = chatSendSchema.parse(req.body);
-    const own = [...new Map(body.records.map((r) => [recordKey(r), r])).values()];
+    const own = once(body.records);
     const { messageId, fresh } = await withTransaction(db, async (tx) => {
       // Locked: one at a time per chat, so the same message sent twice is seen as the same one.
       const access = await chatAccess(tx, me, id, 'member', true);
@@ -465,24 +452,79 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
         if (sent.rows[0].chat_id !== id) throw new HttpError(409, 'duplicate', 'This message was already sent.');
         return { messageId: sent.rows[0].id, fresh: false };
       }
-      if (body.replyToId) {
-        const { rowCount } = await tx.query('SELECT 1 FROM chat_messages WHERE id = $1 AND chat_id = $2 AND seq > $3 AND deleted_at IS NULL AND event IS NULL', [body.replyToId, id, access.visibleFrom]);
-        if (!rowCount) throw messageNotFound();
-      }
-      if (own.length) await checkShareable(tx, req, own);
+      await checkWritten(tx, req, id, access, body.replyToId, own);
       const passedOn = body.forwardOfId ? await forwardContent(tx, req, body.forwardOfId) : null;
       const records = passedOn?.cards ?? own;
-      const messageId = await insertMessage(tx, id, me.id, passedOn?.text ?? body.body, { replyToId: body.replyToId, clientKey: body.clientKey, forwarded: !!passedOn });
-      for (const [i, r] of records.entries()) await tx.query('INSERT INTO chat_message_records (message_id, position, entity_type, entity_id) VALUES ($1, $2, $3, $4)', [messageId, i, r.type, r.id]);
-      await setMentions(tx, id, messageId, body.mentions);
-      await notifyChat(tx, { type: 'message', chatId: id, messageId, authorId: me.id, isNew: true });
+      const messageId = await postMessage(tx, { chatId: id, authorId: me.id, body: passedOn?.text ?? body.body, records, mentions: body.mentions, replyToId: body.replyToId, clientKey: body.clientKey, forwarded: !!passedOn });
       await audit(tx, req, 'chat.message_sent', id, { messageId, records, mentions: body.mentions.length, ...(body.replyToId ? { replyTo: body.replyToId } : {}), ...(body.forwardOfId ? { forwardOf: body.forwardOfId } : {}) });
       return { messageId, fresh: true };
     });
-    if (fresh) alertLater(messageId);
+    if (fresh) alerting.later(messageId);
     const access = await chatAccess(db, me, id);
     const out = await loadMessages(db, me, id, access, { ids: [messageId] }, ws);
     return reply.code(201).send(out.messages[0]);
+  });
+
+  // ─── Sent later ───
+
+  /** What the person has waiting in this chat. Nobody else sees it, an owner included. */
+  app.get('/api/chats/:id/scheduled', use, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const access = await chatAccess(db, viewer(req), id);
+    const scheduled = await loadScheduled(db, viewer(req), id, access.visibleFrom, ws);
+    // Asked each time a chat opens: with nothing waiting, nothing was read.
+    if (scheduled.length) await audit(db, req, 'chat.scheduled_viewed', id, { count: scheduled.length });
+    return { scheduled } satisfies ChatScheduledList;
+  });
+
+  app.post('/api/chats/:id/scheduled', use, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const me = viewer(req);
+    const body = chatScheduleSchema.parse(req.body);
+    const ahead = Date.parse(body.sendAt) - Date.now();
+    if (ahead <= 0) throw new HttpError(400, 'in_the_past', 'Pick a time that hasn’t passed yet.');
+    if (ahead > CHAT_SCHEDULE_MAX_DAYS * 86_400_000) throw new HttpError(400, 'too_far', `Pick a day within the next ${CHAT_SCHEDULE_MAX_DAYS} days.`);
+    const records = once(body.records);
+    const out = await withTransaction(db, async (tx): Promise<ChatScheduled> => {
+      const access = await chatAccess(tx, me, id, 'member', true);
+      await checkWritten(tx, req, id, access, body.replyToId, records);
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO chat_scheduled_messages (chat_id, author_user_id, body, mention_user_ids, reply_to_id, client_key, send_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (author_user_id, client_key) DO NOTHING RETURNING id`,
+        [id, me.id, body.body, body.mentions, body.replyToId, body.clientKey, body.sendAt],
+      );
+      const scheduledId = rows[0]?.id;
+      if (!scheduledId) {
+        // Asked again after a lost answer: the same one while it waits, at the time asked for now.
+        const same = await tx.query<{ id: string }>(
+          `UPDATE chat_scheduled_messages s SET send_at = $4 WHERE s.author_user_id = $1 AND s.client_key = $2 AND s.chat_id = $3 AND ${waitingSql('s')} RETURNING s.id`,
+          [me.id, body.clientKey, id, body.sendAt],
+        );
+        const waiting = same.rows[0] && (await loadScheduled(tx, me, id, access.visibleFrom, ws, same.rows[0].id))[0];
+        if (!waiting) throw new HttpError(409, 'duplicate', 'This message was already sent or deleted.');
+        return waiting;
+      }
+      for (const [i, r] of records.entries()) await tx.query('INSERT INTO chat_scheduled_records (scheduled_id, position, entity_type, entity_id) VALUES ($1, $2, $3, $4)', [scheduledId, i, r.type, r.id]);
+      await notifyChat(tx, { type: 'scheduled', chatId: id, userId: me.id });
+      await audit(tx, req, 'chat.message_scheduled', id, { scheduledId, records, mentions: body.mentions.length, ...(body.replyToId ? { replyTo: body.replyToId } : {}) });
+      return (await loadScheduled(tx, me, id, access.visibleFrom, ws, scheduledId))[0]!;
+    });
+    return reply.code(201).send(out);
+  });
+
+  app.delete('/api/chats/scheduled/:id', use, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ chat_id: string }>(
+        `UPDATE chat_scheduled_messages s SET deleted_at = now()
+          WHERE s.id = $1 AND s.author_user_id = $2 AND ${waitingSql('s')} RETURNING s.chat_id`,
+        [id, viewer(req).id],
+      );
+      if (!rows[0]) throw new HttpError(404, 'not_found', 'This message was already sent or deleted.');
+      await notifyChat(tx, { type: 'scheduled', chatId: rows[0].chat_id, userId: viewer(req).id });
+      await audit(tx, req, 'chat.scheduled_deleted', rows[0].chat_id, { scheduledId: id });
+    });
+    return reply.code(204).send();
   });
 
   interface OwnMessage {

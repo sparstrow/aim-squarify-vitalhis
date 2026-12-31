@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, SendHorizontal, Smile, X } from 'lucide-react';
+import { Clock, Paperclip, SendHorizontal, Smile, X } from 'lucide-react';
 import { CHAT_BODY_MAX, CHAT_RECORDS_MAX, type ChatDetail, type ChatMessage, type ChatPerson, type ChatRecord, type ChatShareCheckResult } from '@vitalhis/shared';
 import { HelpTarget } from '@/components/help/help-target';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { chatKeys, type PendingMessage } from '@/lib/chat';
@@ -12,10 +12,12 @@ import { useTouch } from '@/lib/use-media';
 import { cn, randomId } from '@/lib/utils';
 import { ChatAvatar } from './chat-avatar';
 import { EmojiPicker } from './emoji-picker';
+import { useTouchGestures } from './gestures';
 import { CHAT_HELP } from './help';
 import { Quote } from './message-item';
 import { RecordCard } from './record-card';
 import { RecordPicker, useShareTypes } from './record-picker';
+import { ScheduleDialog } from './scheduled';
 
 interface Draft {
   text: string;
@@ -59,6 +61,7 @@ export function Composer({
   editing,
   onCancelEdit,
   onSend,
+  onSchedule,
   onEdit,
 }: {
   chat: ChatDetail;
@@ -68,6 +71,8 @@ export function Composer({
   editing: ChatMessage | null;
   onCancelEdit: () => void;
   onSend: (m: Omit<PendingMessage, 'failed'>) => void;
+  /** Rejects when it couldn't be saved. */
+  onSchedule: (m: Omit<PendingMessage, 'failed'>, sendAt: string) => Promise<void>;
   onEdit: (m: ChatMessage, body: string, mentions: ChatPerson[]) => void;
 }) {
   const queryClient = useQueryClient();
@@ -156,11 +161,27 @@ export function Composer({
       onEdit(editing, body, mentioned(body, picked));
       return;
     }
-    onSend({ clientKey: randomId(), body, records: draft.records, mentions: mentioned(body, picked), replyTo, createdAt: new Date().toISOString() });
-    setDraft({ text: '', records: [], picked: [] });
-    onCancelReply();
+    onSend(toSend(randomId()));
+    clear();
     box.current?.focus();
   };
+  const toSend = (clientKey: string) => ({ clientKey, body: text.trim(), records: draft.records, mentions: mentioned(text, picked), replyTo, createdAt: new Date().toISOString() });
+  const clear = () => {
+    setDraft({ text: '', records: [], picked: [] });
+    onCancelReply();
+  };
+
+  // A clock beside Send on a computer; pressing and holding Send with a finger.
+  const [scheduling, setScheduling] = useState(false);
+  const [sendMenu, setSendMenu] = useState(false);
+  // One per time the dialog opens, so trying again after a lost answer doesn't schedule it twice.
+  const scheduleKey = useRef('');
+  const pickTime = () => {
+    setSendMenu(false);
+    scheduleKey.current = randomId();
+    setScheduling(true);
+  };
+  const holdSend = useTouchGestures(ready && !editing ? { onHold: () => setSendMenu(true) } : {});
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -300,10 +321,36 @@ export function Composer({
           className="max-h-40 min-h-10 flex-1 resize-none py-2"
           autoFocus={!touch}
         />
-        <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full transition-[scale,background-color,opacity] duration-(--dur-fast) active:scale-90" disabled={!ready} aria-label={editing ? 'Save changes' : 'Send'} title={editing ? 'Save changes' : 'Send (Enter)'}>
-          <SendHorizontal />
-        </Button>
+        {!editing && (
+          <Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 text-muted-foreground max-md:hidden [@media(hover:none)]:hidden" disabled={!ready} onClick={pickTime} aria-label="Schedule message" title="Schedule message">
+            <Clock />
+          </Button>
+        )}
+        <Popover open={sendMenu} onOpenChange={setSendMenu}>
+          {/* Keeps the cursor in the text: lifting the finger would move the focus here and close the menu. */}
+          <PopoverAnchor asChild>
+            <div ref={holdSend.ref} {...holdSend.handlers} onMouseDown={(e) => e.preventDefault()} className="shrink-0 touch-manipulation select-none [-webkit-touch-callout:none]">
+              <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full transition-[scale,background-color,opacity] duration-(--dur-fast) active:scale-90" disabled={!ready} aria-label={editing ? 'Save changes' : 'Send'} title={editing ? 'Save changes' : 'Send (Enter)'}>
+                <SendHorizontal />
+              </Button>
+            </div>
+          </PopoverAnchor>
+          {/* The focus stays in the text, so a phone's keyboard doesn't close and move everything. */}
+          <PopoverContent align="end" side="top" sideOffset={8} collisionPadding={8} className="w-auto p-1" onOpenAutoFocus={(e) => e.preventDefault()}>
+            <Button type="button" variant="ghost" className="h-11 px-3 font-normal" onClick={pickTime}>
+              <Clock aria-hidden="true" /> Schedule message
+            </Button>
+          </PopoverContent>
+        </Popover>
       </form>
+      <ScheduleDialog
+        open={scheduling}
+        onClose={() => setScheduling(false)}
+        onSchedule={async (sendAt) => {
+          await onSchedule(toSend(scheduleKey.current), sendAt);
+          clear();
+        }}
+      />
       <RecordPicker
         open={picking}
         onClose={() => setPicking(false)}

@@ -72,6 +72,28 @@ export async function sendChatAlerts(db: Db, push: PushSender, messageId: string
   return sendTo(db, push, rows.map((r) => ({ ...r, payload: { chatId: r.chat_id }, topic: 'chat' })));
 }
 
+/** Phone alerts wait this long, so someone already reading the chat isn't alerted. */
+const CHAT_ALERT_DELAY_MS = 8_000;
+
+/** Alerts for new messages, each a few seconds after it was sent. */
+export function createChatAlerts(db: Db, push: PushSender | null, warn: (message: string) => void) {
+  const timers = new Set<NodeJS.Timeout>();
+  return {
+    later(messageId: string) {
+      if (!push) return;
+      const t = setTimeout(() => {
+        timers.delete(t);
+        sendChatAlerts(db, push, messageId).catch(() => warn('chat alerts not sent'));
+      }, CHAT_ALERT_DELAY_MS);
+      t.unref();
+      timers.add(t);
+    },
+    stop() {
+      for (const t of timers) clearTimeout(t);
+    },
+  };
+}
+
 /** Send one alert to each of these devices, forgetting the ones that are gone. Returns how many went out. */
 export async function sendTo(db: Db, push: PushSender, devices: (PushTarget & { id: string; payload: object; topic: string })[]): Promise<number> {
   let sent = 0;

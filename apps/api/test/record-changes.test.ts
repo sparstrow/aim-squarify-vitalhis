@@ -16,7 +16,7 @@ const CLIENT = '11111111-1111-4111-8111-111111111111';
 /** Tables that hold no one's changes: logs, sign-ins, chat, and what the app keeps for itself. */
 const NOT_LOGGED = [
   'audit_log', 'booked_series_entries', 'chat_members', 'chat_mentions', 'chat_message_edits', 'chat_message_records',
-  'chat_messages', 'chat_reactions', 'chats', 'clockify_sync_runs', 'clockify_workspaces', 'invoice_sessions', 'job_runs',
+  'chat_messages', 'chat_reactions', 'chat_scheduled_messages', 'chat_scheduled_records', 'chats', 'clockify_sync_runs', 'clockify_workspaces', 'invoice_sessions', 'job_runs',
   'notification_dismissals', 'notifications', 'push_subscriptions', 'record_changes', 'roles', 'schema_migrations',
   'session_change_queue', 'sessions', 'table_views', 'user_notification_settings', 'user_notifications',
 ];

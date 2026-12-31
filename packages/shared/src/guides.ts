@@ -3410,6 +3410,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'chat-conversation.png', caption: 'A group talking about a shared appointment.' },
       },
       {
+        text: 'To send a message later, write it, then click the clock beside Send. On a phone, press and hold Send and tap Schedule message. Pick the date and time and click Schedule.',
+        shot: { src: 'chat-schedule.png', caption: 'Picking when to send a message.' },
+      },
+      {
+        text: 'A line at the end of the chat says what you scheduled there. Click it to see each message and when it goes. The menu beside one copies its text or deletes it.',
+        shot: { src: 'chat-scheduled.png', caption: 'A message waiting to be sent.' },
+      },
+      {
         text: 'Click Share next to the message box (a paperclip on a phone) to add an appointment (pick a date first), a client or a staff member.',
         shot: { src: 'chat-share.png', caption: 'Picking the exact appointment to share.' },
       },
@@ -3418,7 +3426,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'chat-cant-open.png', caption: 'A card ready to send, and who can’t open it.' },
       },
       {
-        text: 'Open the menu beside a message to react, reply, forward it, copy it, ask VitalHIS AI about it or see who has read it. On a phone, press and hold the message, or swipe it right to reply. You can edit your own message for 15 minutes and delete it for everyone for 60 minutes.',
+        text: 'Open the menu beside a message to react, reply, forward it, copy it, ask VitalHIS AI about it or see who has read it. On a phone, press and hold the message, or swipe it to the right to reply. You can edit your own message for 15 minutes and delete it for everyone for 60 minutes.',
         shot: { src: 'chat-menu.png', caption: 'The menu on a message.' },
       },
       {
@@ -3448,6 +3456,8 @@ export const GUIDES: Guide[] = [
       { when: 'A shared record shows no access', shows: 'The card says "You don’t have access to this" with no name, because your role cannot open that record.' },
       { when: 'You were added to a group late', shows: 'You see messages from when you were added, not earlier ones.' },
       { when: 'A message can’t be edited any more', shows: 'Edit is no longer in the message menu after 15 minutes. Delete for everyone stays available for 60 minutes.' },
+      { when: 'You scheduled a message', shows: 'Only you see it until it’s sent. It goes by itself within a few seconds of the time you picked, even if you’re signed out.' },
+      { when: 'You left the group, or your account was turned off, before a scheduled message was due', shows: 'It isn’t sent.' },
       { when: 'You muted a group', shows: 'No phone alerts and no unread badge for new messages unless someone @mentions you.' },
       { when: 'No alerts on an iPhone', shows: 'Nothing arrives until you add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen), open it from there, and tap the bell in Team chat.' },
       { when: 'You press Sign out', shows: 'Alerts stop on that device. After an automatic sign-out they keep coming, so you still hear about new messages.' },

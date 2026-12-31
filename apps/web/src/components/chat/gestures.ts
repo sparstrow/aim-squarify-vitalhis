@@ -8,8 +8,9 @@ const SWIPE_MAX_PX = 76;
 const CLICK_AFTER_MS = 60;
 
 /**
- * Fingers only: press and hold (`onHold`), and drag right and let go (`onSwipe`). The element follows the
- * finger through `--swipe` (a number of px) without rendering. Scrolling up and down stays the browser's.
+ * Fingers only: press and hold (`onHold`), and drag right and let go (`onSwipe`). The element with `ref` follows
+ * the finger through `--swipe` (a number of px) without rendering; the `handlers` can go on it or around it.
+ * Scrolling up and down stays the browser's.
  */
 export function useTouchGestures({ onHold, onSwipe }: { onHold?: () => void; onSwipe?: () => void }) {
   const at = useRef<{ x: number; y: number; id: number; mode: 'wait' | 'swipe' | 'done' } | null>(null);
@@ -36,6 +37,9 @@ export function useTouchGestures({ onHold, onSwipe }: { onHold?: () => void; onS
   };
 
   const cancel = (e: PointerEvent) => {
+    // A finger starts out captured by whatever it touched (the text, a card). Taking it over for the swipe
+    // makes that let go, which isn't the end of the swipe.
+    if (e.type === 'lostpointercapture' && e.target !== ref.current) return;
     if (at.current && at.current.id !== e.pointerId) return;
     if (at.current?.mode === 'swipe') move(0, true);
     end();
@@ -48,6 +52,8 @@ export function useTouchGestures({ onHold, onSwipe }: { onHold?: () => void; onS
       onPointerDown: (e: PointerEvent) => {
         held.current = false;
         if (e.pointerType === 'mouse' || !e.isPrimary || !(onHold || onSwipe)) return;
+        // Not from a menu this opened: React passes those on too, though they're elsewhere on the page.
+        if (!e.currentTarget.contains(e.target as Node)) return;
         at.current = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: 'wait' };
         ref.current?.setAttribute('data-pressed', '');
         timer.current = window.setTimeout(() => {

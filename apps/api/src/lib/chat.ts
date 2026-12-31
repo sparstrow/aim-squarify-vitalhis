@@ -21,6 +21,7 @@ import { ownSessionsSql } from '../auth/scope.ts';
 import { loadNameRules } from './clinic-settings.ts';
 import { HttpError } from './errors.ts';
 import { rowStatus } from './session-status.ts';
+import { notifyChat } from './chat-live.ts';
 
 /** How long someone may change their own message, or delete it for everyone. Clinic policy: could become settings. */
 export const CHAT_EDIT_MINUTES = 15;
@@ -172,6 +173,39 @@ export function toEvent(e: StoredEvent | null, people: Map<string, ChatPerson>):
   if (!e) return null;
   if (e.type === 'added' || e.type === 'removed') return { type: e.type, people: (e.userIds ?? []).flatMap((id) => people.get(id) ?? []) };
   return { type: e.type };
+}
+
+/** Adds a message or an event to a chat, and moves the chat up the list. */
+export async function insertMessage(tx: DbClient, chatId: string, userId: string, body: string, more: { event?: StoredEvent; replyToId?: string | null; clientKey?: string; forwarded?: boolean }): Promise<string> {
+  // Locks the chat first, so messages get their order one at a time and "read up to here" never skips one.
+  await tx.query('UPDATE chats SET last_message_at = now() WHERE id = $1', [chatId]);
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO chat_messages (chat_id, author_user_id, body, event, reply_to_id, client_key, forwarded) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [chatId, userId, body, more.event ? JSON.stringify(more.event) : null, more.replyToId ?? null, more.clientKey ?? null, more.forwarded ?? false],
+  );
+  return rows[0]!.id;
+}
+
+/** People named in a message must be in the chat. */
+export async function setMentions(tx: DbClient, chatId: string, messageId: string, userIds: readonly string[]) {
+  await tx.query('DELETE FROM chat_mentions WHERE message_id = $1', [messageId]);
+  if (!userIds.length) return;
+  await tx.query(
+    `INSERT INTO chat_mentions (message_id, user_id) SELECT $1, cm.user_id FROM chat_members cm WHERE cm.chat_id = $2 AND cm.left_at IS NULL AND cm.user_id = ANY($3::uuid[])`,
+    [messageId, chatId, userIds],
+  );
+}
+
+/** What someone wrote, with its cards and mentions, told to everyone in the chat. Access is checked before. */
+export async function postMessage(
+  tx: DbClient,
+  m: { chatId: string; authorId: string; body: string; records: readonly ChatRecordRef[]; mentions: readonly string[]; replyToId: string | null; clientKey: string; forwarded?: boolean },
+): Promise<string> {
+  const id = await insertMessage(tx, m.chatId, m.authorId, m.body, m);
+  for (const [i, r] of m.records.entries()) await tx.query('INSERT INTO chat_message_records (message_id, position, entity_type, entity_id) VALUES ($1, $2, $3, $4)', [id, i, r.type, r.id]);
+  await setMentions(tx, m.chatId, id, m.mentions);
+  await notifyChat(tx, { type: 'message', chatId: m.chatId, messageId: id, authorId: m.authorId, isNew: true });
+  return id;
 }
 
 interface MessageRow {

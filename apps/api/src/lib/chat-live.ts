@@ -72,7 +72,7 @@ export function createChatLive({ config, db, log }: { config: Config; db: Db; lo
     if (!online.length) return;
     await dropEnded();
     const { rows } = await db.query<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = $1 AND left_at IS NULL AND user_id = ANY($2::uuid[])', [event.chatId, online]);
-    const to = new Set([...rows.map((r) => r.user_id), ...alsoUserIds]);
+    const to = event.type === 'scheduled' ? new Set([event.userId]) : new Set([...rows.map((r) => r.user_id), ...alsoUserIds]);
     for (const c of connections) if (to.has(c.userId)) write(c, event);
   }
 
