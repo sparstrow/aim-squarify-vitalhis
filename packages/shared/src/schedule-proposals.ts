@@ -37,7 +37,10 @@ export const proposalSessionSchema = z.object({
   staffId: z.string().uuid().nullable(),
   staffName: z.string().nullable(),
   setting: z.enum(WORK_SETTINGS).nullable(),
+  /** Where the client has the service (the one place it's set), as sessions carry it. Null: no fixed location, or none yet. */
   location: z.string().nullable(),
+  /** The service has no location yet: it's picked on Goals and Services. */
+  needsLocation: z.boolean(),
   /** What's in the way for this therapist at this slot (the Slot Finder's reasons). */
   problems: z.array(slotProblemSchema),
   /** Could the therapist take it every week (as in the therapist picker)? Null: no therapist, or something lasting is in the way. */
@@ -175,6 +178,39 @@ export const proposalCreateSchema = z.object({
   weekOf: isoDate.nullable().default(null),
 });
 
+/** POST /api/proposals/:id/sessions/:sessionId/check: the session as it would be at another day and time. Saves nothing. */
+export const proposalSpotSchema = z
+  .object({
+    weekday: z.number().int().min(1).max(7),
+    start: quarterTime,
+    end: z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use a time on the quarter hour.'),
+  })
+  .refine((v) => v.start < v.end, { message: 'The end must be after the start.', path: ['end'] });
+export type ProposalSpot = z.infer<typeof proposalSpotSchema>;
+/** POST /api/proposals/:id/propose. */
+export const proposalProposeSchema = z.object({
+  /** They've seen which of its therapists' times are on hold for another client. */
+  anyway: z.boolean().default(false),
+});
+/** One of its sessions at a time its therapist is held for another client's proposed schedule. */
+export interface ProposalHeld {
+  sessionId: string;
+  clientId: string;
+  clientName: string;
+  start: string;
+  end: string;
+  /** The last day of that hold. */
+  holdUntil: string;
+}
+/** POST /api/proposals/:id/propose-check. */
+export interface ProposalProposeCheck {
+  held: ProposalHeld[];
+}
+
+export interface ProposalSpotCheck {
+  session: ProposalSession;
+}
+
 export const proposalSessionInputSchema = z
   .object({
     weekday: z.number().int().min(1).max(7),
@@ -183,13 +219,6 @@ export const proposalSessionInputSchema = z
     end: z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use a time on the quarter hour.'),
     serviceId: z.string().uuid(),
     staffId: z.string().uuid().nullable().default(null),
-    location: z
-      .string()
-      .trim()
-      .max(120)
-      .nullable()
-      .default(null)
-      .transform((v) => v || null),
   })
   .refine((v) => v.start < v.end, { message: 'The end must be after the start.', path: ['end'] });
 export type ProposalSessionInput = z.input<typeof proposalSessionInputSchema>;

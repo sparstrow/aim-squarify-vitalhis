@@ -232,7 +232,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         {tab === 'preferences' && <PreferencesTab c={c} />}
         {tab === 'proposal' && (
           <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
-            <ProposalTab clientId={c.id} />
+            <ProposalTab clientId={c.id} onServices={() => onTab('agreed')} />
           </Card>
         )}
         {tab === 'services' && (

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ClientProposalResponse, ProposalAccepted, ProposalList, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
+import type { ClientProposalResponse, ProposalAccepted, ProposalList, ProposalProposeCheck, ProposalSpotCheck, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -132,6 +132,27 @@ describe('schedule proposals: recommend and adjust', () => {
     expect((await req('PUT', `/api/proposals/${proposal.id}/sessions/${fri.id}`, h.scheduler!, { weekday: 2, start: '17:00', end: '15:00', serviceId: svc['OT - Clinic'] })).statusCode).toBe(400);
   });
 
+  it('checks another day and time for a session without saving it', async () => {
+    const s = proposal.sessions.find((x) => x.weekday === 1)!;
+    const check = (body: object, who = h.scheduler!) => req('POST', `/api/proposals/${proposal.id}/sessions/${s.id}/check`, who, body);
+    const at = async (weekday: number, start: string, end: string) => ((await check({ weekday, start, end })).json() as ProposalSpotCheck).session;
+    // Free there, and inside the times they can come.
+    const free = await at(1, '17:00', '19:00');
+    expect(free).toMatchObject({ id: s.id, start: '17:00', end: '19:00', problems: [], weekly: 'free', outsideAvailability: false, clash: { client: false, staff: false } });
+    expect(await lastAudit('proposal.spot_checked')).toEqual({ sessionId: s.id });
+    // Tuesday: not the therapist's day, nor a time they can come. Wednesday at 3: on top of another session of this schedule.
+    const tuesday = await at(2, '15:00', '17:00');
+    expect(tuesday.outsideAvailability).toBe(true);
+    expect(tuesday.problems.map((p) => p.kind)).toEqual(['outside_hours']);
+    expect((await at(3, '15:00', '17:00')).clash).toEqual({ client: true, staff: true });
+    // The same answer as saving it there gives, and nothing was saved by asking.
+    const now = ((await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse).proposal!.sessions.find((x) => x.id === s.id)!;
+    expect([now.weekday, now.start]).toEqual([1, '15:00']);
+    expect((await check({ weekday: 1, start: '17:05', end: '19:00' })).statusCode).toBe(400);
+    expect((await check({ weekday: 1, start: '17:00', end: '19:00' }, h.staff!)).statusCode).toBe(403);
+    expect((await req('POST', `/api/proposals/${proposal.id}/sessions/${client}/check`, h.scheduler!, { weekday: 1, start: '17:00', end: '19:00' })).statusCode).toBe(404);
+  });
+
   it('adds and removes sessions; flags a clash', async () => {
     let res = await req('POST', `/api/proposals/${proposal.id}/sessions`, h.scheduler!, { weekday: 1, start: '16:00', end: '17:00', serviceId: svc['Speech - Clinic'], staffId: null });
     expect(res.statusCode).toBe(201);
@@ -226,6 +247,39 @@ describe('schedule proposals: propose, reply, versions', () => {
     expect(await check('p2')).toBe(false);
     expect((await find(other)).candidates.find((c) => c.staffId === mon.staffId)!.problems).toEqual([]);
     await t.db.query(`UPDATE clinic_settings SET group_staff_ids = '{}'`);
+  });
+
+  it('asks before proposing a time that is on hold for another client', async () => {
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user') ON CONFLICT DO NOTHING`, [other, svc['OT - Clinic']]);
+    const mon = proposal.sessions.find((s) => s.weekday === 1 && s.serviceName === 'OT - Clinic')!;
+    const theirs = ((await req('POST', `/api/clients/${other}/proposal`, h.scheduler!, { weekOf: WEEK })).json() as ClientProposalResponse).proposal!;
+    const url = `/api/proposals/${theirs.id}`;
+    const put = { weekday: 1, start: mon.start, end: mon.end, serviceId: svc['OT - Clinic'], staffId: mon.staffId };
+    const added = ((await req('POST', `${url}/sessions`, h.scheduler!, put)).json() as ClientProposalResponse).proposal!.sessions[0]!;
+    expect((await req('POST', `${url}/propose-check`, h.staff!)).statusCode).toBe(403);
+    const check = async () => ((await req('POST', `${url}/propose-check`, h.scheduler!)).json() as ProposalProposeCheck).held;
+    expect(await check()).toEqual([{ sessionId: added.id, clientId: client, clientName: 'New Client', start: mon.start, end: mon.end, holdUntil: proposal.holdUntil }]);
+    expect(await lastAudit('proposal.holds_checked')).toEqual({ version: 1, held: 1, clients: 1 });
+    const refused = await req('POST', `${url}/propose`, h.scheduler!);
+    expect([refused.statusCode, refused.json().error.code]).toEqual([409, 'times_on_hold']);
+    // Right after it: nothing in the way.
+    const after = (n: string) => `${Number(n.slice(0, 2)) + 2}:00`;
+    await req('PUT', `${url}/sessions/${added.id}`, h.scheduler!, { ...put, start: after(mon.start), end: after(mon.end) });
+    expect(await check()).toEqual([]);
+    await req('PUT', `${url}/sessions/${added.id}`, h.scheduler!, put);
+    // A hold that ran out doesn't count; one that runs to today does.
+    const until = (d: string) => t.db.query(`UPDATE schedule_proposals SET hold_until = $2 WHERE id = $1`, [proposal.id, d]);
+    const today = clinicToday('America/Toronto');
+    await until(addDays(today, -1));
+    expect(await check()).toEqual([]);
+    await until(today);
+    expect(await check()).toHaveLength(1);
+    await until(proposal.holdUntil!);
+    // Seen, and proposed anyway.
+    expect((await req('POST', `${url}/propose`, h.scheduler!, { anyway: true })).statusCode).toBe(200);
+    expect(await lastAudit('proposal.proposed')).toEqual({ version: 1, sessions: 1, holdDays: 14, held: 1 });
+    // Gone again, for the tests after this one.
+    await t.db.query(`UPDATE schedule_proposals SET deleted_at = now(), status = 'withdrawn', hold_until = NULL WHERE id = $1`, [theirs.id]);
   });
 
   it('records changes requested: the note stays out of the audit log, the hold ends', async () => {
@@ -366,6 +420,26 @@ describe('schedule proposals: accept', () => {
     expect(goal(proposal).planned - goal(view).planned).toBeCloseTo(share);
   });
 
+  it('takes the location from the client’s service, and says when it has none', async () => {
+    const place = async (name: string) => (await t.db.query<{ id: string }>(`INSERT INTO locations (name, clockify_value) VALUES ($1, $1) RETURNING id`, [name])).rows[0]!.id;
+    const west = await place('West Clinic');
+    const read = async () => ((await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse).proposal!;
+    const answers = async () => (await read()).sessions.map((s) => [s.serviceName, s.location, s.needsLocation]);
+    const ot = ['OT - Clinic', 'West Clinic', false];
+    expect((await answers()).every(([, location, needs]) => location === null && needs)).toBe(true);
+    const put = (serviceId: string, locationId: string | null) => req('PUT', `/api/clients/${client}/service-locations`, h.scheduler!, { locations: [{ serviceId, locationId }] });
+    expect((await put(svc['OT - Clinic']!, west)).statusCode).toBe(200);
+    expect(await answers()).toEqual([ot, ot, ['Speech - Clinic', null, true], ot]);
+    // No fixed location is an answer too.
+    await put(svc['Speech - Clinic']!, null);
+    expect(await answers()).toEqual([ot, ot, ['Speech - Clinic', null, false], ot]);
+    // The therapist is checked against it.
+    const { rows } = await t.db.query<{ id: string }>(`UPDATE staff_availability SET location = 'East Clinic' WHERE staff_id = $1 AND weekday = 1 RETURNING id`, [id.Ann]);
+    const monday = (await read()).sessions.find((s) => s.weekday === 1)!;
+    expect(monday.problems.map((p) => p.kind)).toContain('wrong_location');
+    await t.db.query(`UPDATE staff_availability SET location = NULL WHERE id = $1`, [rows[0]!.id]);
+  });
+
   it('checks again from the start date without saving', async () => {
     expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.staff!, { startDate: WEEK })).statusCode).toBe(403);
     expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.scheduler!, { startDate: '2020-01-06' })).statusCode).toBe(400);
@@ -388,6 +462,8 @@ describe('schedule proposals: accept', () => {
     expect(res.statusCode).toBe(200);
     const n = proposal.sessions.length;
     expect(res.json() as ProposalAccepted).toEqual({ standingSessions: n, startDate: WEEK });
+    const at = await t.db.query(`SELECT DISTINCT s.name, ss.location FROM standing_sessions ss JOIN services s ON s.id = ss.service_id WHERE ss.client_id = $1 AND ss.deleted_at IS NULL ORDER BY s.name`, [client]);
+    expect(at.rows).toEqual([{ name: 'OT - Clinic', location: 'West Clinic' }, { name: 'Speech - Clinic', location: null }]);
     const { rows } = await t.db.query<{ staff_id: string; weekday: number; start: string; minutes: number; starts_on: string; every_weeks: number; anchor: string | null }>(
       `SELECT staff_id, every_weeks, to_char(anchor_week, 'YYYY-MM-DD') AS anchor, weekday, left(start_time::text, 5) AS start, minutes, to_char(starts_on, 'YYYY-MM-DD') AS starts_on
          FROM standing_sessions WHERE client_id = $1 AND deleted_at IS NULL ORDER BY weekday, start_time`,

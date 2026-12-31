@@ -37,5 +37,5 @@ Booked sessions are moved with `POST /api/appointments/bulk-update`, from a list
 
 ## Notes
 - A location is per service, not per weekday.
-- Schedule proposals don't use it yet.
+- [Schedule proposals](../schedule-proposals/README.md) read it each time: a session there has no location of its own to fill in.
 - [Auto scheduling](../auto-scheduling/README.md) adds goal sessions at the service's location, and lists a session that is somewhere else without changing it.

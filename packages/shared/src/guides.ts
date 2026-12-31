@@ -1799,7 +1799,11 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-ready.png', caption: 'A draft ready to propose: both goals met, a therapist on every session.' },
       },
       {
-        text: 'Copy or print the Summary to send and pass it to the family your usual way: it lists the days, times, services and therapists’ first names. The app sends nothing itself. The therapists’ times are now on hold for this client until the date shown.',
+        text: 'If a therapist’s time is already on hold for another client, it asks first and says for whom and until when. Click Go back to pick another time or therapist, or Propose anyway if you’re sure.',
+        shot: { src: 'proposal-held.png', caption: 'The therapist’s time is already proposed to another client.' },
+      },
+      {
+        text: 'Click Copy under Summary to send and paste it into your email to the family, or print it: it’s a table of the days and times, services, therapists’ first names, and the sessions and hours a month. A month is counted as 4 weeks. The app sends nothing itself. The therapists’ times are now on hold for this client until the date shown.',
         shot: { src: 'proposal-proposed.png', caption: 'Proposed: on hold for 14 days, with the summary ready to copy.' },
       },
       {
@@ -1855,8 +1859,12 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-sort-days.png', caption: 'Free every Monday except one, and who could take the session that day.' },
       },
       {
-        text: 'Click a session to change it: the day, times, service, therapist or location. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
-        shot: { src: 'proposal-session.png', caption: 'Changing a session: one therapist fits, one almost fits (works until 5 PM).' },
+        text: 'Click a session to change it: the day, times, how often it repeats, service or therapist. The location is the one on the client’s service. If it says No location yet, click Pick it on Goals and Services, set it there and come back. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
+        shot: { src: 'proposal-session.png', caption: 'Changing a session. The location comes from the client’s service.' },
+      },
+      {
+        text: 'To change only the day or time, hold the session and drag it to another place in the week, in steps of 15 minutes. A note beside it says what’s in the way there, or Nothing in the way. Let go to move it. If there’s a warning, it asks first: Move it anyway, or Put it back. Undo in the message that follows puts it back too, and Escape stops a drag. On a phone, open the session instead.',
+        shot: { src: 'proposal-drag.png', caption: 'Dragging a session: what’s in the way at that time shows beside it.' },
       },
       {
         text: 'To see everyone, click the button beside the therapist (See who is available). Once somebody is picked who has a session then, a line under the list says so.',

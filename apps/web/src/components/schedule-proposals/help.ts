@@ -18,12 +18,17 @@ export const PROPOSAL_HELP = {
   },
   hold: {
     title: 'On hold',
-    body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block.',
+    body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block: Mark as proposed asks first when a time is already on hold for another client.',
     note: 'The hold ends when you record the reply or withdraw, or after the hold days set in Settings.',
+  },
+  location: {
+    title: 'Location',
+    body: 'Where the client has this service. It’s set on the service, under Goals and Services, and every session follows it. The therapist is checked against it.',
   },
   summary: {
     title: 'Summary to send',
-    body: 'The days, times, services and therapists’ first names, to paste into an email or print. The app sends nothing itself.',
+    body: 'A table for the family: the days and times, services, therapists’ first names, and how many sessions and hours that is a month. Copy it and paste it into an email, or print it. The app sends nothing itself.',
+    note: 'A month is counted as 4 weeks: 4 sessions for one that comes every week, 2 for one every 2 weeks.',
   },
   reply: {
     title: 'Record the reply',
@@ -71,6 +76,7 @@ export const PROPOSAL_HELP = {
   week: {
     title: 'The week',
     body: 'Days across, hours down. Shaded blocks are the times the client can come; cards are the proposed sessions. A red card has something in the way: click it to see what and change it. A card that says Except and a day is fine every other week: see Days to sort out below.',
+    note: 'While it’s being drafted, hold a card and drag it to another day or time. What’s in the way there shows as you drag, and it asks before moving it somewhere with a warning.',
   },
   sortDays: {
     title: 'Days to sort out',

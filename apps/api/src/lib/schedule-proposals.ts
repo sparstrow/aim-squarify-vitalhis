@@ -4,6 +4,8 @@ import {
   fitsSiblingTrip,
   groupingIssues,
   goTogether,
+  isAssistantService,
+  type NameRules,
   closedAt,
   SLOT_FINDER_MAX_WEEKS,
   sessionSetting,
@@ -14,6 +16,8 @@ import {
   type ProposalGoal,
   type RepeatWeeks,
   type ProposalSession,
+  type ProposalHeld,
+  type ProposalSpot,
   type ProposalStatus,
   type ScheduleProposal,
   type SlotProblem,
@@ -31,6 +35,7 @@ import { evaluateSlot, isoWeekday, toMin, type Booking, type SlotEvaluation } fr
 import { loadClosedDays } from './holidays.ts';
 import { daysToSort, loadWeeklySources, weeklySessions, weeksAfter, type WeeklySources } from './weekly-picks.ts';
 import { groupSession, loadGrouping } from './client-grouping.ts';
+import { usualLocationsByService } from './service-locations.ts';
 
 /**
  * Schedule Proposals (scheduling plan step 11b): load a client's open proposal with every session
@@ -143,10 +148,34 @@ function everyWeek(problems: readonly SlotProblem[], bookings: readonly Booking[
   return { weekly, sessions, sortDays: weekly === 'sort' ? daysToSort(left, sessions) : [] };
 }
 
-/** `from`: the day it starts (accepting it); otherwise the planning week. */
-export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from = p.week_of): Promise<ScheduleProposal> {
+/**
+ * Where each session is: where the client has its service, the same as every booking form. With no answer yet,
+ * what the session was saved with. An assistant's session is where the one it goes with is.
+ */
+async function withPlaces(q: DbClient, client: AgreedClient, rows: readonly SessionRow[], rules: NameRules): Promise<(SessionRow & { needsLocation: boolean })[]> {
+  const { byService } = await usualLocationsByService(q, client.workspace_id, client.clockify_project_id);
+  const own = rows.map((r) => {
+    const usual = byService.get(r.service_name.trim().toLowerCase());
+    return usual === undefined ? { ...r, needsLocation: !isAssistantService(r.service_name, rules) } : { ...r, location: usual?.value ?? null, needsLocation: false };
+  });
+  const at = (r: SessionRow) => ({ weekday: r.weekday, s: toMin(r.start), e: toMin(r.end) });
+  return own.map((r) => {
+    if (!isAssistantService(r.service_name, rules)) return r;
+    const main = own.find((o) => !isAssistantService(o.service_name, rules) && overlaps(at(o), at(r)));
+    return main ? { ...r, location: main.location } : r;
+  });
+}
+
+/** One session of a proposal checked at another day and time, next to the others as they are. Null: it isn't in there any more. */
+export async function checkSpot(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, sessionId: string, spot: ProposalSpot): Promise<ProposalSession | null> {
+  const { sessions } = await loadSessions(q, config, client, p, p.week_of, { id: sessionId, spot });
+  return sessions[0] ?? null;
+}
+
+/** The sessions with everything in their way. `moved`: only that one, as if it were at that spot. */
+async function loadSessions(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from: string, moved?: { id: string; spot: ProposalSpot }) {
   const { nameRules: rules, proposalCheckWeeks: weeks } = await loadClinicSettings(q);
-  const { rows } = await q.query<SessionRow>(
+  const { rows: saved } = await q.query<SessionRow>(
     `SELECT ps.id, ps.weekday, ps.every_weeks, to_char(ps.start_time, 'HH24:MI') AS start,
             CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end,
             ps.service_id, s.name AS service_name, ps.staff_id, st.name AS staff_name, ps.setting, ps.location, ps.cant_do
@@ -157,6 +186,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       ORDER BY ps.weekday, ps.start_time, lower(s.name)`,
     [p.version_id],
   );
+  const rows = await withPlaces(q, client, saved.map((r) => (r.id === moved?.id ? { ...r, ...moved.spot, cant_do: false } : r)), rules);
   const windows = await loadClientAvailability(q, [client.id]);
   const away = await loadClientTimeOff(q, [client.id], p.week_of, addDaysIso(from, 7 * weeks + 6));
   const today = clinicToday(config.timeZone);
@@ -165,6 +195,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
 
   const sessions: ProposalSession[] = [];
   for (const [i, r] of rows.entries()) {
+    if (moved && r.id !== moved.id) continue;
     const date = firstOn(from, r.weekday);
     const dates = checkDates(date, weeks, r.every_weeks);
     // One query batch at a time (the pool is shared).
@@ -194,6 +225,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       staffName: r.staff_name,
       setting: r.setting,
       location: r.location,
+      needsLocation: r.needsLocation,
       problems,
       weekly: fit.weekly,
       inTheWay: fit.sessions,
@@ -210,6 +242,12 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     });
   }
 
+  return { rows, sessions, windows };
+}
+
+/** `from`: the day it starts (accepting it); otherwise the planning week. */
+export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow, from = p.week_of): Promise<ScheduleProposal> {
+  const { rows, sessions, windows } = await loadSessions(q, config, client, p, from);
   const goals = await loadWeekGoals(q, client.id, p.week_of);
   const summaries: ProposalGoal[] = [];
   for (const g of goals) summaries.push(goalSummary(g, await goalServices(q, client.id, g, p.week_of), rows, p.notes));
@@ -348,6 +386,7 @@ export async function recommend(
     for (const s of grouping.siblings)
       siblings.push({ name: s.name, sessions: rows.filter((r) => r.client_id === s.id).map((r) => groupSession(rules, String(r.weekday), r.start, r.start + r.minutes, r.location, r.service)) });
   }
+  const { byService } = await usualLocationsByService(q, client.workspace_id, client.clockify_project_id);
   const names = new Map(goals.flatMap((g) => g.services.map((s) => [s.id, s.name] as const)));
   const asGroup = (serviceId: string, weekday: number, s: number, e: number, location: string | null) => groupSession(rules, String(weekday), s, e, location, names.get(serviceId) ?? null);
   const cache = new Map<string, SlotEvaluation>();
@@ -374,6 +413,8 @@ export async function recommend(
   const place = async (service: { id: string; name: string }, lengths: number[], takenDays: Set<number>, who: 'free' | 'oneDay', every: RepeatWeeks): Promise<{ left: number[]; times: boolean }> => {
     const setting = sessionSetting(service.name, [], rules);
     const len = lengths[0]!;
+    // Where they have the service; with no answer yet, where the client can come then.
+    const usual = byService.get(service.name.trim().toLowerCase());
 
     // Every slot inside the windows (on the half hour), with who fits it.
     type Slot = { weekday: number; s: number; e: number; location: string | null; fits: string[] };
@@ -382,24 +423,25 @@ export async function recommend(
       const date = addDaysIso(weekOf, weekday - 1);
       for (const w of windowsOn(windows, date, weekday)) {
         if (w.setting && setting && w.setting !== setting) continue;
+        const place = usual === undefined ? w.location : (usual?.value ?? null);
         const ws = toMin(w.start);
         const we = w.end === '24:00' ? 24 * 60 : toMin(w.end);
         if (ws + len > we) continue;
         const dates = checkDates(date, weeks, every);
         const { clashes, sources } = await inWindow(date, w.start, w.end, every);
         for (let s = ws; s + len <= we; s += 30) {
-          const key = `${date}|${s}|${len}|${every}|${w.location ?? ''}`;
+          const key = `${date}|${s}|${len}|${every}|${place ?? ''}`;
           let ev = cache.get(`${service.id}|${key}`);
           if (!ev) {
-            ev = await evaluateSlot(q, config, { dates, start: fromMin(s), end: fromMin(s + len), serviceId: service.id, location: w.location, client, ...AS_PICKER });
+            ev = await evaluateSlot(q, config, { dates, start: fromMin(s), end: fromMin(s + len), serviceId: service.id, location: place, client, ...AS_PICKER });
             cache.set(`${service.id}|${key}`, ev);
           }
-          const counts = (d: string) => d >= today && !closedAt(holidays, { date: d, startMin: s, endMin: s + len }, w.location);
+          const counts = (d: string) => d >= today && !closedAt(holidays, { date: d, startMin: s, endMin: s + len }, place);
           const fits = ev.candidates.filter((c) => {
             const { weekly, sortDays } = everyWeek(c.problems, (clashes.get(c.staffId) ?? []).filter((b) => b.from < s + len && s < b.to), dates, counts, sources);
             return who === 'free' ? weekly === 'free' : weekly === 'sort' && sortDays.length === 1;
           });
-          slots.push({ weekday, s, e: s + len, location: w.location, fits: fits.map((c) => c.staffId) });
+          slots.push({ weekday, s, e: s + len, location: place, fits: fits.map((c) => c.staffId) });
         }
       }
     }
@@ -551,4 +593,23 @@ export async function staffHeldAtSpans(
     [staffId, clinicToday(config.timeZone), projectId ?? null],
   );
   return spans.map((s) => rows.some((r) => r.weekday === s.weekday && toMin(r.start) < s.endMin && s.startMin < toMin(r.end)));
+}
+
+/** Before proposing: this version's sessions at a time their therapist is held for another client's proposed schedule. */
+export async function heldForOthers(q: DbClient, config: Config, p: ProposalRow): Promise<ProposalHeld[]> {
+  // An account that holds group program clients can take another one then.
+  const { groupStaffIds } = await loadClinicSettings(q);
+  const { rows } = await q.query<ProposalHeld>(
+    `SELECT mine.id AS "sessionId", c.id AS "clientId", c.name AS "clientName", to_char(ps.start_time, 'HH24:MI') AS start,
+            CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end, to_char(p.hold_until, 'YYYY-MM-DD') AS "holdUntil"
+       FROM schedule_proposal_sessions mine
+       JOIN schedule_proposal_sessions ps ON ps.staff_id = mine.staff_id AND ps.weekday = mine.weekday AND ps.start_time < mine.end_time AND mine.start_time < ps.end_time AND ps.deleted_at IS NULL
+       JOIN schedule_proposal_versions v ON v.id = ps.version_id AND v.status = 'proposed'
+       JOIN schedule_proposals p ON p.id = v.proposal_id AND p.status = 'proposed' AND p.deleted_at IS NULL AND p.hold_until >= $2::date
+       JOIN clients c ON c.id = p.client_id
+      WHERE mine.version_id = $1 AND mine.deleted_at IS NULL AND p.client_id <> $3 AND NOT mine.staff_id = ANY($4::uuid[])
+      ORDER BY mine.weekday, mine.start_time, p.hold_until, lower(c.name)`,
+    [p.version_id, clinicToday(config.timeZone), p.client_id, groupStaffIds],
+  );
+  return rows;
 }

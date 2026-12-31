@@ -50,6 +50,8 @@ export const agreedScheduleKey = (clientId: string) => ['agreed-schedule', clien
 export function saveAgreedSchedule(qc: QueryClient, clientId: string, next: AgreedSchedule) {
   qc.setQueryData(agreedScheduleKey(clientId), next);
   void qc.invalidateQueries({ queryKey: ['clients'] });
+  // Its sessions are where the services are.
+  void qc.invalidateQueries({ queryKey: ['proposal', clientId] });
 }
 
 const today = () => format(new Date(), 'yyyy-MM-dd');

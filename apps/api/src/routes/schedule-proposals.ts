@@ -6,9 +6,13 @@ import {
   proposalAcceptSchema,
   proposalReplySchema,
   proposalSessionInputSchema,
+  proposalProposeSchema,
+  proposalSpotSchema,
   sessionSetting,
   type ClientProposalResponse,
   type ProposalAccepted,
+  type ProposalProposeCheck,
+  type ProposalSpotCheck,
   type ProposalStatus,
   type ProposalList,
   type ProposalListStatus,
@@ -25,7 +29,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
-import { findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
+import { checkSpot, findOpenProposal, findProposal, heldForOthers, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
 import { isoWeekday, toMin } from '../lib/slot-finder.ts';
 
 /**
@@ -42,7 +46,9 @@ type ProposalAction =
   | 'proposal.created'
   | 'proposal.recommended'
   | 'proposal.session_changed'
+  | 'proposal.spot_checked'
   | 'proposal.proposed'
+  | 'proposal.holds_checked'
   | 'proposal.reply_recorded'
   | 'proposal.version_created'
   | 'proposal.withdrawn'
@@ -160,9 +166,9 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, every_weeks)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location, s.everyWeeks],
+        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, every_weeks)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.everyWeeks],
       );
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'added', sessionId: rows[0]!.id });
       return { proposal: await loadProposalView(tx, config, client, p) };
@@ -178,14 +184,27 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rowCount } = await tx.query(
-        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, location = $9, every_weeks = $10, cant_do = false
+        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, every_weeks = $9, cant_do = false,
+                location = CASE WHEN service_id = $6 THEN location END
           WHERE id = $1 AND version_id = $2 AND deleted_at IS NULL`,
-        [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location, s.everyWeeks],
+        [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.everyWeeks],
       );
       if (!rowCount) throw new HttpError(404, 'not_found', 'This session is no longer in the proposal. Reload the page.');
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'updated', sessionId });
       return { proposal: await loadProposalView(tx, config, client, p) };
     });
+  });
+
+  /** While a session is dragged: what would be in its way there. Other clients aren't named. */
+  app.post('/api/proposals/:id/sessions/:sessionId/check', { preHandler: plan }, async (req): Promise<ProposalSpotCheck> => {
+    const { id, sessionId } = sessionParams.parse(req.params);
+    const spot = proposalSpotSchema.parse(req.body);
+    const { proposal: p, client } = await findProposal(db, config, id);
+    drafting(p);
+    const session = await checkSpot(db, config, client, p, sessionId, spot);
+    if (!session) throw new HttpError(404, 'not_found', 'This session is no longer in the proposal. Reload the page.');
+    await audit(req, db, 'proposal.spot_checked', p.id, { sessionId });
+    return { session: { ...session, inTheWay: session.inTheWay.map((x) => ({ ...x, clientId: null, clientName: null })) } };
   });
 
   app.delete('/api/proposals/:id/sessions/:sessionId', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
@@ -205,10 +224,23 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
 
   // ─── 11c: propose, reply, versions ───
 
+  /** Which of its therapists' times are on hold for another client, to ask about before proposing. */
+  app.post('/api/proposals/:id/propose-check', { preHandler: plan }, async (req): Promise<ProposalProposeCheck> => {
+    const { id } = idParams.parse(req.params);
+    const { proposal: p } = await findProposal(db, config, id);
+    drafting(p);
+    const held = await heldForOthers(db, config, p);
+    await audit(req, db, 'proposal.holds_checked', p.id, { version: p.number, held: held.length, clients: new Set(held.map((h) => h.clientId)).size });
+    return { held };
+  });
+
   /** Freeze the drafting version as proposed, and hold its slots for the therapists. */
   app.post('/api/proposals/:id/propose', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
     const { id } = idParams.parse(req.params);
+    const { anyway } = proposalProposeSchema.parse(req.body ?? {});
     return withTransaction(db, async (tx) => {
+      // One at a time: two schedules proposed at the same moment each see the other's holds.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext('proposal-holds'))`);
       const { proposal: p, client } = await findProposal(tx, config, id, true);
       drafting(p);
       const { rows } = await tx.query<{ n: number; open: number }>(
@@ -217,11 +249,13 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       );
       if (!rows[0]!.n) throw new HttpError(409, 'no_sessions', 'Add at least one session before proposing.');
       if (rows[0]!.open) throw new HttpError(409, 'missing_therapist', 'Pick a therapist for every session before proposing.');
+      const held = await heldForOthers(tx, config, p);
+      if (held.length && !anyway) throw new HttpError(409, 'times_on_hold', 'A therapist’s time in this schedule is on hold for another client.');
       const { proposalHoldDays } = await loadClinicSettings(tx);
       const holdUntil = addDaysIso(clinicToday(config.timeZone), proposalHoldDays);
       await tx.query(`UPDATE schedule_proposal_versions SET status = 'proposed', proposed_at = now(), proposed_by = $2 WHERE id = $1`, [p.version_id, req.auth!.user.id]);
       await tx.query(`UPDATE schedule_proposals SET status = 'proposed', hold_until = $2, updated_by = $3 WHERE id = $1`, [p.id, holdUntil, req.auth!.user.id]);
-      await audit(req, tx, 'proposal.proposed', p.id, { version: p.number, sessions: rows[0]!.n, holdDays: proposalHoldDays });
+      await audit(req, tx, 'proposal.proposed', p.id, { version: p.number, sessions: rows[0]!.n, holdDays: proposalHoldDays, ...(held.length ? { held: held.length } : {}) });
       return { proposal: await loadProposalView(tx, config, client, (await findOpenProposal(tx, client.id))!) };
     });
   });

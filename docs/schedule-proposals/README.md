@@ -35,17 +35,20 @@ A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **S
   - **Free every week first.** Only for what's left once every goal has been tried with those therapists, it takes one who is free every week except **one single day** (a one-off session, a day off, a week over their hours or too little time to travel). Never one with two or more such days, or another client every week. Days in the past or when the clinic is closed don't count. This is the [therapist picker](../therapist-picker/README.md)'s weekly answer (`weeklyFit`, `apps/api/src/lib/weekly-picks.ts`).
   - It prefers, in order: therapists already on this client's schedule; one therapist covering the whole goal; the Slot Finder's order (preferred therapists, those who see the client, those under their hours goal, least booked); then the same start time on as many days as possible, spread across the week.
   - The client is never double-booked. Bigger goals are placed first. What it can't place is noted per goal.
+- **Location** comes from the client's service ([service-locations](../service-locations/README.md)) and can't be typed here. It's read each time, also for a proposed schedule and when accepting, so a change on the service carries over, and therapists are checked against it. A service with no answer shows **No location yet** on the page, in the session and when accepting, with a button to Goals and Services; nothing is blocked. An assistant's session is where the session it goes with is. `schedule_proposal_sessions.location` is only used while a service has no answer (what was typed before, or the client's availability).
 - **Goals** shows each goal met or short ("4 of 6 h"), with Recommend's reason.
 - **The week**: days across, hours down. The client's times are shaded and each session is a card. A card with anything in the way is red with a warning sign; "N other fits" counts other free therapists.
 - **Days to sort out**: under the week (and in the session, and when accepting), each therapist who is free every week except single days, picked by Recommend or by hand: the day, what they have then, who could take it and **Give it to them** (the therapist picker's, saved at once for that day only). It's worked out again each time the proposal is read, so a day goes from the list once its session is moved or given away. Its card has an orange outline and says *Except* and the day; it isn't counted as needing a look. A therapist whose other weekly session only starts after the weeks checked gets a red line.
-- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out) or location, or to remove it. **Add session** adds one. Every change is re-checked.
+- **Adjust**: click a card to change its day, times, how often it repeats, service or therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out), or to remove it. **Add session** adds one. Every change is re-checked.
+- **Drag** (while drafting; not on a phone, where the week is a list): hold a card and drag it to another day or time, in 15-minute steps, inside the days and hours the grid shows. The spot it's over is checked by the server (`/check`, the same checks as saving) and what's in the way shows beside the pointer. Dropped with nothing in the way it's saved at once, with **Undo**; otherwise a pop-up lists it and asks **Move it anyway** or **Put it back**. Length, therapist and how often it comes stay the same. On a touch screen it's held first, so a swipe still scrolls. Escape stops a drag.
 
-Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
+Deviations from the plan, kept small on purpose: **Alternatives** (other full schedules to compare) are not built.
 
 ### 11c: propose, reply, propose again
 - **Mark as proposed** (needs at least one session and a therapist on each) freezes the version and sets `hold_until` to today + the clinic's **Proposal hold days** (Settings, default 14, 1–60).
+- **Times already on hold**: Mark as proposed first looks for sessions whose therapist is held at an overlapping time for another client's proposed schedule. If there are any, a pop-up lists them with the other client and the last day of the hold: **Go back** or **Propose anyway**. The server looks again when saving and refuses without `anyway`. A session every 2 weeks counts every week, as its hold does.
 - **Holds**: while proposed and until `hold_until`, each session holds its therapist's time weekly for this client. Other clients see **On hold for a proposal** — a warning, not a block — in the Slot Finder (problem `on_hold`, so the therapist is *Almost fits*), in other proposals' checks and therapist picker, and in the booking form (`onHold` per session in `check-many`). The client's own proposal never counts. Holds end when the reply is recorded, the proposal is withdrawn, or the date passes.
-- **Summary to send**: days, times, services and therapists' first names, with Copy and Print. The app sends nothing.
+- **Summary to send** (`packages/shared/src/proposal-summary.ts`): a table of days and times, services, therapists' first names, and the sessions and hours a month, with Copy and Print. A month is counted as 4 weeks (4 sessions, or 2 when every 2 weeks), and the table says so. Copy puts a formatted table on the clipboard for an email, and plain lines for places that take only text. The app sends nothing.
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
 - **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
 - **Delete** is for a proposal no version of which was ever marked as proposed (a test, a false start), open or withdrawn. It's a soft delete (`deleted_at`): it's gone from the list and the profile, and a client who still needs a schedule is *Needs a schedule* again.
@@ -94,11 +97,13 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | GET | `/api/clients/:id/proposal` | `{ proposal: null }` when there's none |
 | POST | `/api/clients/:id/proposal` | `{weekOf?}` (default next Monday) → 201; 409 `proposal_open` |
 | POST | `/api/proposals/:id/recommend` | Replaces the drafting version's sessions |
-| POST | `/api/proposals/:id/sessions` | `{weekday, start, end, serviceId, staffId?, location?}` → 201; 400 `service_not_taken` |
+| POST | `/api/proposals/:id/sessions` | `{weekday, start, end, serviceId, staffId?, everyWeeks?}` → 201; 400 `service_not_taken` |
 | PUT | `/api/proposals/:id/sessions/:sessionId` | Same body |
+| POST | `/api/proposals/:id/sessions/:sessionId/check` | `{weekday, start, end}` → `{session}` as it would be there; saves nothing, names no other client. 409 `not_drafting` |
 | DELETE | `/api/proposals/:id/sessions/:sessionId` | Soft delete |
 
-| POST | `/api/proposals/:id/propose` | 409 `not_drafting`, `no_sessions`, `missing_therapist` |
+| POST | `/api/proposals/:id/propose-check` | `{held}`: its sessions at a time held for another client, with that client and the hold's last day |
+| POST | `/api/proposals/:id/propose` | `{anyway?}`; 409 `not_drafting`, `no_sessions`, `missing_therapist`, `times_on_hold` (unless `anyway`) |
 | POST | `/api/proposals/:id/reply` | `{reply: changes_requested\|declined, note?, cantDo?: sessionId[]}`; 409 `not_proposed`. Declined returns `{proposal: null}` |
 | POST | `/api/proposals/:id/versions` | → 201; 409 `not_changes_requested` |
 | POST | `/api/proposals/:id/withdraw` | → `{proposal: null}` |
@@ -124,7 +129,9 @@ The checks add:
   - `proposal.created` `{version}`;
   - `proposal.recommended` `{version, sessions, goals, goalsMet, toSort}`;
   - `proposal.session_changed` `{change: added|updated|removed, sessionId}`;
-  - `proposal.proposed` `{version, sessions, holdDays}`;
+  - `proposal.spot_checked` `{sessionId}`: another day and time was checked while dragging;
+  - `proposal.proposed` `{version, sessions, holdDays, held?}` (`held`: sessions proposed at a time on hold for another client);
+  - `proposal.holds_checked` `{version, held, clients}`;
   - `proposal.reply_recorded` `{version, reply, sessionsMarked, note: boolean}` (never the note itself);
   - `proposal.version_created` `{version}`;
   - `proposal.withdrawn` `{version}`;
