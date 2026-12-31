@@ -35,6 +35,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     key: 'clients',
     label: 'Clients',
     ops: {
+      create: { label: 'Add clients (also made in Clockify)', any: ['clients.create'] },
       read: { label: 'See clients', any: ['clients.read'] },
       update: { label: 'Care status and services taken', any: ['clients.edit'] },
     },

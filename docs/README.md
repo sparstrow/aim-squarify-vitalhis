@@ -7,6 +7,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Foundation: sign-in, sessions, roles, audit log | Built | [foundation](foundation/README.md) |
 | Deployment: Supabase database, Coolify hosting | Built | [deployment](deployment/README.md) |
 | API keys: a trusted program (such as the AI assistant) uses the API as one named account, limited to scheduling permissions; made, listed and revoked on the server command line, hashed, expiring and audited | Built | [api-keys](api-keys/README.md) |
+| Field changes: the Audit log also lists every changed field with its old and new value, searchable by record key; written by database triggers, append-only, refused to API keys | Built | [field-changes](field-changes/README.md) |
 | Assistant connector: Claude finds, books, changes and cancels sessions and edits clients through an API key; a save with warnings is held back until someone says to save it anyway (sessions only), and nothing can be deleted | Built | [assistant-connector](assistant-connector/README.md) |
 | Staff last day: saving one sets booking to No new clients (with a pop-up); the day after, the staff member goes inactive, their account is turned off and owners and admins are notified; notification settings by module on Settings | Built | [staff-last-day](staff-last-day/README.md) |
 | Add client: a name and a template on the Clients page make the client here and in Clockify, with the template's services and prices | Built | [clients](clients/README.md) |

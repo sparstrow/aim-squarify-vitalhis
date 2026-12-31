@@ -12,14 +12,17 @@ export const TIGHT = {
   sync: "in-[[data-tight~='2']]:sr-only",
   /** Labels of the less used tools. */
   label: "in-[[data-tight~='3']]:sr-only",
-  /** The dates beside a named range, and "Has warnings" beside its count. */
+  /** The dates beside a named range, "Has warnings" beside its count, and Cards or List. */
   detail: "in-[[data-tight~='4']]:sr-only",
   /** The last tools’ labels. */
   last: "in-[[data-tight~='5']]:sr-only",
   /** Which view is shown: kept longest, so nobody misses that there is another. */
   view: "in-[[data-tight~='6']]:sr-only",
+  /** The space around each tab's name, and part of the search box. */
+  tab: "in-[[data-tight~='7']]:px-1.5",
+  search: "in-[[data-tight~='7']]:md:min-w-24",
 } as const;
-const STEPS = 6;
+const STEPS = 7;
 
 /**
  * A page's table tools on one row. From `md` up it measures itself and shortens words (`TIGHT`) until

@@ -13,6 +13,8 @@ import { authPlugin, CSRF_HEADER } from './auth/plugin.ts';
 import { HttpError } from './lib/errors.ts';
 import { authRoutes } from './routes/auth.ts';
 import { auditRoutes } from './routes/audit.ts';
+import { recordChangeRoutes } from './routes/record-changes.ts';
+import { changeActor } from './lib/change-actor.ts';
 import { healthRoutes } from './routes/health.ts';
 import { appointmentRoutes } from './routes/appointments.ts';
 import { clockifyConfigured, type Jobs } from './jobs/index.ts';
@@ -169,9 +171,15 @@ export async function buildApp({
   });
 
   await app.register(authPlugin, { config, db });
+  // Field changes are logged against whoever is signed in. preHandler, so the body is already read
+  // and the context holds through the route.
+  app.addHook('preHandler', (req, _reply, done) => {
+    changeActor.run(() => ({ email: req.auth?.user.email ?? null, source: req.auth?.apiKeyId ? 'Assistant' : 'App' }), done);
+  });
   await app.register(healthRoutes, { db });
   await app.register(authRoutes, { config, db });
   await app.register(auditRoutes, { config, db });
+  await app.register(recordChangeRoutes, { config, db });
   await app.register(appointmentRoutes, { config, db, jobs });
   await app.register(sessionWarningRoutes, { config, db });
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });

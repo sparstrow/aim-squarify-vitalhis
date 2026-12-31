@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import type { TableColumnDef } from '@/components/data-table';
 import { PHONE_QUERY } from '@/lib/use-media';
+import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 export type ProfileLayout = 'cards' | 'list';
@@ -72,6 +73,7 @@ export function LayoutToggle({ value, onChange }: { value: ProfileLayout; onChan
         variant="outline"
         size="sm"
         aria-pressed={value === 'cards'}
+        title="Cards"
         onClick={() => onChange('cards')}
         className={cn(
           'h-8 gap-1.5 rounded-r-none px-2.5 text-xs focus-visible:z-10',
@@ -81,13 +83,14 @@ export function LayoutToggle({ value, onChange }: { value: ProfileLayout; onChan
         )}
       >
         <LayoutGrid className="size-3.5" aria-hidden="true" />
-        <span>Cards</span>
+        <span className={TIGHT.detail}>Cards</span>
       </Button>
       <Button
         type="button"
         variant="outline"
         size="sm"
         aria-pressed={value === 'list'}
+        title="List"
         onClick={() => onChange('list')}
         className={cn(
           '-ml-px h-8 gap-1.5 rounded-l-none px-2.5 text-xs focus-visible:z-10',
@@ -97,7 +100,7 @@ export function LayoutToggle({ value, onChange }: { value: ProfileLayout; onChan
         )}
       >
         <List className="size-3.5" aria-hidden="true" />
-        <span>List</span>
+        <span className={TIGHT.detail}>List</span>
       </Button>
     </div>
   );

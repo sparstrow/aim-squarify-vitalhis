@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
+import { markActor } from '../lib/change-actor.ts';
 import { ClockifyError, reportEntrySchema, type ClockifyClient, type ProjectForSync } from './client.ts';
 import type { DbClient } from '../db/pool.ts';
 import { syncStaff } from './staff.ts';
@@ -477,6 +478,8 @@ export async function syncWorkspace(
         const client = await db.connect();
         try {
           await client.query('BEGIN');
+          // Field changes: these come from Clockify, whoever asked for the sync.
+          await markActor(client, { email: null, source: 'Clockify sync' });
           const all = [...rows.values()];
           for (let i = 0; i < all.length; i += UPSERT_BATCH) {
             const { rows: out } = await client.query<{ inserted: boolean }>(UPSERT_SQL, [

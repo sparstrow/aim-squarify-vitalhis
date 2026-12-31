@@ -133,6 +133,7 @@ import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
+import { TIGHT, ToolRow } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 
 type PageSize = (typeof CLIENT_PAGE_SIZES)[number];
@@ -473,7 +474,7 @@ export function ClientsPage() {
   const phone = usePhone();
   const [layout, setLayout] = useProfileLayout('vitalhis.clients.layout');
   const canExport = useCan('data.export');
-  const canAdd = useCan('billing.edit') && canEdit;
+  const canAdd = useCan('clients.create');
   const seesMoney = useCan('billing.read');
   const canPlan = useCan('schedule.plan');
   const allColumns = useMemo(() => ALL_COLUMNS.filter((c) => (seesMoney || !PRICING_FIELDS.has(c.key)) && (canPlan || !PLAN_FIELDS.has(c.key))), [seesMoney, canPlan]);
@@ -1148,23 +1149,26 @@ export function ClientsPage() {
       {addOpen && <ClientAddDialog onClose={() => setAddOpen(false)} onAdded={(id) => openClientProfile(id)} />}
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {/* Primary table toolbar: title -> tabs -> search -> Filter -> Advanced | results -> Group by -> Collapse/Expand -> Display -> Views */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* One row: tabs -> search -> Filter -> Advanced | results -> Group by -> Collapse/Expand -> Cards or List -> Display -> Views -> Export -> Add client */}
+        <ToolRow>
           <PageHeader
             inToolbar
             help={CLIENTS_HELP.clients}
             title="Clients"
             actions={
               canAdd && (
-                <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setAddOpen(true)}>
+                <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" title="Add client" onClick={() => setAddOpen(true)}>
                   <Plus className="size-3.5" aria-hidden="true" />
-                  Add client
+                  <span>
+                    Add<span className={TIGHT.last}> client</span>
+                  </span>
                 </Button>
               )
             }
           />
           <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
           <StatusTabs
+          className="md:shrink-0"
             items={tabItems}
             value={tab}
             onChange={(next) => {
@@ -1178,7 +1182,7 @@ export function ClientsPage() {
           </div>
 
           <div className="flex w-full items-center gap-1 md:contents">
-          <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
+          <div className={cn('relative min-w-0 flex-1 md:max-w-52 md:min-w-32', TIGHT.search)}>
             <Label htmlFor="clients-search" className="sr-only">
               Search clients
             </Label>
@@ -1234,7 +1238,8 @@ export function ClientsPage() {
             triggerBadgeCount={advancedBadgeCount}
           />
 
-          <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+          <div className="contents">
+            <span className="ml-auto max-md:hidden" />
             {layout === 'cards' ? (
               <CardSort
                 columns={allColumns}
@@ -1254,7 +1259,7 @@ export function ClientsPage() {
                 }}
               />
             )}
-            <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+            <span className={cn('text-xs text-muted-foreground tabular-nums whitespace-nowrap', TIGHT.results)} aria-live="polite">
               {query.data ? `${total.toLocaleString()} ${total === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
             </span>
 
@@ -1272,6 +1277,7 @@ export function ClientsPage() {
 
             {prefs.groupBy !== 'none' && renderedGroups && renderedGroups.length > 0 && (
               <Button
+                title={allGroupsCollapsed ? 'Expand all' : 'Collapse all'}
                 type="button"
                 variant="outline"
                 size="sm"
@@ -1284,11 +1290,11 @@ export function ClientsPage() {
               >
                 {allGroupsCollapsed ? (
                   <>
-                    <Maximize2 className="size-3.5" aria-hidden="true" /> Expand all
+                    <Maximize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Expand all</span>
                   </>
                 ) : (
                   <>
-                    <Minimize2 className="size-3.5" aria-hidden="true" /> Collapse all
+                    <Minimize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Collapse all</span>
                   </>
                 )}
               </Button>
@@ -1352,9 +1358,10 @@ export function ClientsPage() {
                   className="h-8 gap-1.5 text-xs"
                   disabled={query.isPending || query.isPlaceholderData || query.isError || total === 0 || rows.length === 0}
                   onClick={() => setExportOpen(true)}
+                title="Export"
                 >
                   <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                  <span>Export</span>
+                  <span className={TIGHT.label}>Export</span>
                 </Button>
                 <HelpTarget help={CLIENTS_HELP.export} label="Export">
                   {null}
@@ -1363,7 +1370,7 @@ export function ClientsPage() {
             )}
           </div>
           </PhoneMore>
-        </div>
+        </ToolRow>
 
         {/* Active filter chips */}
         <FilterChips

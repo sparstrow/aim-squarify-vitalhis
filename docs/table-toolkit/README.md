@@ -11,7 +11,7 @@ Toolbar controls (left to right):
 
 ## One row
 
-On Appointments and Weekly recurring sessions every tool is on one row (`ToolRow`, `apps/web/src/components/data-table/tool-row.tsx`), and the page's name and ⓘ are in the top bar (`useTopBarHelp`). It measures itself and, only when it is too narrow, shortens words in a fixed order (`TIGHT`): the number of results, when it last synced, then the labels of the less used tools. A tool never disappears, and a button without its label keeps it in its tooltip and for screen readers. If even that isn't enough (a small tablet), the row wraps. On a phone it wraps as before.
+On Appointments, Weekly recurring sessions, Clients and Staff every tool is on one row (`ToolRow`, `apps/web/src/components/data-table/tool-row.tsx`), and the page's name and ⓘ are in the top bar (`useTopBarHelp`). It measures itself and, only when it is too narrow, shortens words in a fixed order (`TIGHT`): the number of results, when it last synced, then the labels of the less used tools, and last the space around the tabs. A tool never disappears, and a button without its label keeps it in its tooltip and for screen readers. If even that isn't enough (a small tablet, or Clients as cards on a small laptop), the row wraps. On a phone it wraps as before.
 
 ## Every column sorts and filters
 - Each column header is a `SortHeader` (`components/data-table/sort-header.tsx`): the name sorts, and the ⓘ sits beside the button.

@@ -1,5 +1,6 @@
 import type { JobId, JobOutcome } from '@vitalhis/shared';
 import type { Db } from '../db/pool.ts';
+import { changeActor } from '../lib/change-actor.ts';
 
 export type RunCounts = Record<string, number | boolean>;
 export interface RunResult {
@@ -24,7 +25,7 @@ export async function recordRun(db: Db, job: JobId, triggeredBy: string | null, 
   const id = rows[0]!.id;
   let result: RunResult | void;
   try {
-    result = await work();
+    result = await changeActor.run(() => ({ email: null, source: 'Scheduled job' }), work);
   } catch (err) {
     await db.query(`UPDATE job_runs SET finished_at = now(), outcome = 'failed', error_code = $2 WHERE id = $1`, [id, errorCodeOf(err)]);
     throw err;

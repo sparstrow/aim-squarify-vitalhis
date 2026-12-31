@@ -1228,7 +1228,7 @@ export function AppointmentsPage() {
           {/* One row: title -> tabs -> search -> date range -> Filter -> Advanced | results -> Group by -> Collapse/Expand -> Display -> Views -> Export -> Sync -> New session */}
           <ToolRow>
             <PageHeader
-              inToolbar="row"
+              inToolbar
               title="Appointments"
               help={APPOINTMENTS_HELP.appointments}
               actions={
@@ -1353,6 +1353,7 @@ export function AppointmentsPage() {
 
               {effectiveGroupBy !== 'none' && renderedGroups && renderedGroups.length > 0 && (
                 <Button
+                  title={allGroupsCollapsed ? 'Expand all' : 'Collapse all'}
                   type="button"
                   variant="outline"
                   size="sm"
@@ -1365,11 +1366,11 @@ export function AppointmentsPage() {
                 >
                   {allGroupsCollapsed ? (
                     <>
-                      <Maximize2 className="size-3.5" aria-hidden="true" /> Expand all
+                      <Maximize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Expand all</span>
                     </>
                   ) : (
                     <>
-                      <Minimize2 className="size-3.5" aria-hidden="true" /> Collapse all
+                      <Minimize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Collapse all</span>
                     </>
                   )}
                 </Button>
