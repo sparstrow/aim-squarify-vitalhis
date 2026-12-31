@@ -187,6 +187,26 @@ export const proposalSpotSchema = z
   })
   .refine((v) => v.start < v.end, { message: 'The end must be after the start.', path: ['end'] });
 export type ProposalSpot = z.infer<typeof proposalSpotSchema>;
+/** POST /api/proposals/:id/propose. */
+export const proposalProposeSchema = z.object({
+  /** They've seen which of its therapists' times are on hold for another client. */
+  anyway: z.boolean().default(false),
+});
+/** One of its sessions at a time its therapist is held for another client's proposed schedule. */
+export interface ProposalHeld {
+  sessionId: string;
+  clientId: string;
+  clientName: string;
+  start: string;
+  end: string;
+  /** The last day of that hold. */
+  holdUntil: string;
+}
+/** POST /api/proposals/:id/propose-check. */
+export interface ProposalProposeCheck {
+  held: ProposalHeld[];
+}
+
 export interface ProposalSpotCheck {
   session: ProposalSession;
 }

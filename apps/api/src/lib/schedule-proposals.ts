@@ -16,6 +16,7 @@ import {
   type ProposalGoal,
   type RepeatWeeks,
   type ProposalSession,
+  type ProposalHeld,
   type ProposalSpot,
   type ProposalStatus,
   type ScheduleProposal,
@@ -592,4 +593,23 @@ export async function staffHeldAtSpans(
     [staffId, clinicToday(config.timeZone), projectId ?? null],
   );
   return spans.map((s) => rows.some((r) => r.weekday === s.weekday && toMin(r.start) < s.endMin && s.startMin < toMin(r.end)));
+}
+
+/** Before proposing: this version's sessions at a time their therapist is held for another client's proposed schedule. */
+export async function heldForOthers(q: DbClient, config: Config, p: ProposalRow): Promise<ProposalHeld[]> {
+  // An account that holds group program clients can take another one then.
+  const { groupStaffIds } = await loadClinicSettings(q);
+  const { rows } = await q.query<ProposalHeld>(
+    `SELECT mine.id AS "sessionId", c.id AS "clientId", c.name AS "clientName", to_char(ps.start_time, 'HH24:MI') AS start,
+            CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end, to_char(p.hold_until, 'YYYY-MM-DD') AS "holdUntil"
+       FROM schedule_proposal_sessions mine
+       JOIN schedule_proposal_sessions ps ON ps.staff_id = mine.staff_id AND ps.weekday = mine.weekday AND ps.start_time < mine.end_time AND mine.start_time < ps.end_time AND ps.deleted_at IS NULL
+       JOIN schedule_proposal_versions v ON v.id = ps.version_id AND v.status = 'proposed'
+       JOIN schedule_proposals p ON p.id = v.proposal_id AND p.status = 'proposed' AND p.deleted_at IS NULL AND p.hold_until >= $2::date
+       JOIN clients c ON c.id = p.client_id
+      WHERE mine.version_id = $1 AND mine.deleted_at IS NULL AND p.client_id <> $3 AND NOT mine.staff_id = ANY($4::uuid[])
+      ORDER BY mine.weekday, mine.start_time, p.hold_until, lower(c.name)`,
+    [p.version_id, clinicToday(config.timeZone), p.client_id, groupStaffIds],
+  );
+  return rows;
 }

@@ -18,7 +18,7 @@ export const PROPOSAL_HELP = {
   },
   hold: {
     title: 'On hold',
-    body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block.',
+    body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block: Mark as proposed asks first when a time is already on hold for another client.',
     note: 'The hold ends when you record the reply or withdraw, or after the hold days set in Settings.',
   },
   location: {

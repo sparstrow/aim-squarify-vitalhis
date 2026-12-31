@@ -6,10 +6,12 @@ import {
   proposalAcceptSchema,
   proposalReplySchema,
   proposalSessionInputSchema,
+  proposalProposeSchema,
   proposalSpotSchema,
   sessionSetting,
   type ClientProposalResponse,
   type ProposalAccepted,
+  type ProposalProposeCheck,
   type ProposalSpotCheck,
   type ProposalStatus,
   type ProposalList,
@@ -27,7 +29,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
-import { checkSpot, findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
+import { checkSpot, findOpenProposal, findProposal, heldForOthers, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
 import { isoWeekday, toMin } from '../lib/slot-finder.ts';
 
 /**
@@ -46,6 +48,7 @@ type ProposalAction =
   | 'proposal.session_changed'
   | 'proposal.spot_checked'
   | 'proposal.proposed'
+  | 'proposal.holds_checked'
   | 'proposal.reply_recorded'
   | 'proposal.version_created'
   | 'proposal.withdrawn'
@@ -221,10 +224,23 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
 
   // ─── 11c: propose, reply, versions ───
 
+  /** Which of its therapists' times are on hold for another client, to ask about before proposing. */
+  app.post('/api/proposals/:id/propose-check', { preHandler: plan }, async (req): Promise<ProposalProposeCheck> => {
+    const { id } = idParams.parse(req.params);
+    const { proposal: p } = await findProposal(db, config, id);
+    drafting(p);
+    const held = await heldForOthers(db, config, p);
+    await audit(req, db, 'proposal.holds_checked', p.id, { version: p.number, held: held.length, clients: new Set(held.map((h) => h.clientId)).size });
+    return { held };
+  });
+
   /** Freeze the drafting version as proposed, and hold its slots for the therapists. */
   app.post('/api/proposals/:id/propose', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
     const { id } = idParams.parse(req.params);
+    const { anyway } = proposalProposeSchema.parse(req.body ?? {});
     return withTransaction(db, async (tx) => {
+      // One at a time: two schedules proposed at the same moment each see the other's holds.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext('proposal-holds'))`);
       const { proposal: p, client } = await findProposal(tx, config, id, true);
       drafting(p);
       const { rows } = await tx.query<{ n: number; open: number }>(
@@ -233,11 +249,13 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       );
       if (!rows[0]!.n) throw new HttpError(409, 'no_sessions', 'Add at least one session before proposing.');
       if (rows[0]!.open) throw new HttpError(409, 'missing_therapist', 'Pick a therapist for every session before proposing.');
+      const held = await heldForOthers(tx, config, p);
+      if (held.length && !anyway) throw new HttpError(409, 'times_on_hold', 'A therapist’s time in this schedule is on hold for another client.');
       const { proposalHoldDays } = await loadClinicSettings(tx);
       const holdUntil = addDaysIso(clinicToday(config.timeZone), proposalHoldDays);
       await tx.query(`UPDATE schedule_proposal_versions SET status = 'proposed', proposed_at = now(), proposed_by = $2 WHERE id = $1`, [p.version_id, req.auth!.user.id]);
       await tx.query(`UPDATE schedule_proposals SET status = 'proposed', hold_until = $2, updated_by = $3 WHERE id = $1`, [p.id, holdUntil, req.auth!.user.id]);
-      await audit(req, tx, 'proposal.proposed', p.id, { version: p.number, sessions: rows[0]!.n, holdDays: proposalHoldDays });
+      await audit(req, tx, 'proposal.proposed', p.id, { version: p.number, sessions: rows[0]!.n, holdDays: proposalHoldDays, ...(held.length ? { held: held.length } : {}) });
       return { proposal: await loadProposalView(tx, config, client, (await findOpenProposal(tx, client.id))!) };
     });
   });

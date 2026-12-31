@@ -33,6 +33,8 @@ import {
   type AgreedSchedule,
   type ClientProposalResponse,
   type ProposalAccepted,
+  type ProposalHeld,
+  type ProposalProposeCheck,
   type ProposalSession,
   type ProposalSpot,
   type ProposalSpotCheck,
@@ -1095,22 +1097,75 @@ function SummaryTable({ sessions }: { sessions: ProposalSession[] }) {
   );
 }
 
+/** Asked when a schedule being proposed has a therapist at a time held for another client. */
+function HeldDialog({ proposal, held, busy, onAnyway, onClose }: { proposal: ScheduleProposal; held: ProposalHeld[]; busy: boolean; onAnyway: () => void; onClose: () => void }) {
+  const sessions = proposal.sessions.filter((s) => held.some((h) => h.sessionId === s.id)).sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Already proposed to another client</DialogTitle>
+          <DialogDescription>
+            {sessions.length === 1 ? 'This therapist’s time is' : 'These therapists’ times are'} on hold while another family decides. If both say yes, the therapist is double-booked.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-[50dvh] divide-y overflow-y-auto rounded-md border border-warning/50 text-sm">
+          {sessions.map((s) => (
+            <li key={s.id} className="px-3 py-2">
+              <p className="flex items-start gap-1.5 font-medium">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+                {spotText(s)}, {s.staffName}
+              </p>
+              {held
+                .filter((h) => h.sessionId === s.id)
+                .map((h) => (
+                  <p key={`${h.clientId}${h.start}`} className="pl-5 text-muted-foreground">
+                    On hold for {h.clientName}, {formatHm(h.start)}–{formatHm(h.end)}, until {dateText(h.holdUntil)}
+                  </p>
+                ))}
+            </li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            Go back
+          </Button>
+          <Button disabled={busy} onClick={onAnyway}>
+            {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Propose anyway
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** What can happen next, by status: propose, record the reply, make a new version, withdraw. */
 function ProposalActions({ proposal, onChange, onServices }: { proposal: ScheduleProposal; onChange: (r: ClientProposalResponse) => void; onServices: () => void }) {
   const [replying, setReplying] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const queryClient = useQueryClient();
   const status = proposal.status;
+  /** Its times that are on hold for another client: asked about before it's proposed. */
+  const [held, setHeld] = useState<ProposalHeld[] | null>(null);
   const act = useMutation({
-    mutationFn: (what: 'propose' | 'versions' | 'withdraw') =>
-      api<ClientProposalResponse>(`/proposals/${proposal.id}/${what}`, {
+    mutationFn: async (what: 'propose' | 'propose-anyway' | 'versions' | 'withdraw') => {
+      if (what === 'propose') {
+        const found = (await api<ProposalProposeCheck>(`/proposals/${proposal.id}/propose-check`, { method: 'POST' })).held;
+        if (found.length) return { found };
+      }
+      return api<ClientProposalResponse>(`/proposals/${proposal.id}/${what === 'propose-anyway' ? 'propose' : what}`, {
         method: 'POST',
-      }),
+        ...(what === 'propose-anyway' ? { body: { anyway: true } } : {}),
+      });
+    },
     onSuccess: (r, what) => {
+      if ('found' in r) return setHeld(r.found);
+      setHeld(null);
       onChange(r);
       void queryClient.invalidateQueries({ queryKey: ['schedule-proposals'] });
       toast.success(
-        what === 'propose' ? 'Marked as proposed' : what === 'versions' ? `Version ${r.proposal?.version.number ?? ''} started` : 'Proposal withdrawn',
+        what === 'propose' || what === 'propose-anyway' ? 'Marked as proposed' : what === 'versions' ? `Version ${r.proposal?.version.number ?? ''} started` : 'Proposal withdrawn',
       );
     },
     onError: (err) => toast.error(err.message),
@@ -1175,6 +1230,7 @@ function ProposalActions({ proposal, onChange, onServices }: { proposal: Schedul
             </Button>
           </div>
         </div>
+        {held && <HeldDialog proposal={proposal} held={held} busy={act.isPending} onAnyway={() => act.mutate('propose-anyway')} onClose={() => setHeld(null)} />}
       </div>
     );
   }

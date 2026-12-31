@@ -46,6 +46,7 @@ Deviations from the plan, kept small on purpose: **Alternatives** (other full sc
 
 ### 11c: propose, reply, propose again
 - **Mark as proposed** (needs at least one session and a therapist on each) freezes the version and sets `hold_until` to today + the clinic's **Proposal hold days** (Settings, default 14, 1–60).
+- **Times already on hold**: Mark as proposed first looks for sessions whose therapist is held at an overlapping time for another client's proposed schedule. If there are any, a pop-up lists them with the other client and the last day of the hold: **Go back** or **Propose anyway**. The server looks again when saving and refuses without `anyway`. A session every 2 weeks counts every week, as its hold does.
 - **Holds**: while proposed and until `hold_until`, each session holds its therapist's time weekly for this client. Other clients see **On hold for a proposal** — a warning, not a block — in the Slot Finder (problem `on_hold`, so the therapist is *Almost fits*), in other proposals' checks and therapist picker, and in the booking form (`onHold` per session in `check-many`). The client's own proposal never counts. Holds end when the reply is recorded, the proposal is withdrawn, or the date passes.
 - **Summary to send** (`packages/shared/src/proposal-summary.ts`): a table of days and times, services, therapists' first names, and the sessions and hours a month, with Copy and Print. A month is counted as 4 weeks (4 sessions, or 2 when every 2 weeks), and the table says so. Copy puts a formatted table on the clipboard for an email, and plain lines for places that take only text. The app sends nothing.
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
@@ -101,7 +102,8 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | POST | `/api/proposals/:id/sessions/:sessionId/check` | `{weekday, start, end}` → `{session}` as it would be there; saves nothing, names no other client. 409 `not_drafting` |
 | DELETE | `/api/proposals/:id/sessions/:sessionId` | Soft delete |
 
-| POST | `/api/proposals/:id/propose` | 409 `not_drafting`, `no_sessions`, `missing_therapist` |
+| POST | `/api/proposals/:id/propose-check` | `{held}`: its sessions at a time held for another client, with that client and the hold's last day |
+| POST | `/api/proposals/:id/propose` | `{anyway?}`; 409 `not_drafting`, `no_sessions`, `missing_therapist`, `times_on_hold` (unless `anyway`) |
 | POST | `/api/proposals/:id/reply` | `{reply: changes_requested\|declined, note?, cantDo?: sessionId[]}`; 409 `not_proposed`. Declined returns `{proposal: null}` |
 | POST | `/api/proposals/:id/versions` | → 201; 409 `not_changes_requested` |
 | POST | `/api/proposals/:id/withdraw` | → `{proposal: null}` |
@@ -128,7 +130,8 @@ The checks add:
   - `proposal.recommended` `{version, sessions, goals, goalsMet, toSort}`;
   - `proposal.session_changed` `{change: added|updated|removed, sessionId}`;
   - `proposal.spot_checked` `{sessionId}`: another day and time was checked while dragging;
-  - `proposal.proposed` `{version, sessions, holdDays}`;
+  - `proposal.proposed` `{version, sessions, holdDays, held?}` (`held`: sessions proposed at a time on hold for another client);
+  - `proposal.holds_checked` `{version, held, clients}`;
   - `proposal.reply_recorded` `{version, reply, sessionsMarked, note: boolean}` (never the note itself);
   - `proposal.version_created` `{version}`;
   - `proposal.withdrawn` `{version}`;
