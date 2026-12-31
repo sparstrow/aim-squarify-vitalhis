@@ -658,11 +658,10 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
     const [standingStaffId = null] = await standingStaffAtSpans(db, rows[0].workspace_id, projectId, service, [span]);
-    const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, notOffered: null, excluded, genderRule, standingStaffId } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
-    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rules);
-
+    const setting = q.setting !== undefined ? q.setting : sessionSetting(service, rules);
+    const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], { location, setting }, config.timeZone, q.appointmentId);
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, notOffered: null, excluded, genderRule, standingStaffId } satisfies AvailabilityCheck;
     const [schedules, off] = await Promise.all([
       loadScheduleHours(db, [staffId]),
       db.query<{ starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
@@ -775,7 +774,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       staff.workspace_id,
       staff.clockify_user_id,
       q.sessions.map((s) => ({ start: new Date(s.start), end: new Date(s.end) })),
-      q.location,
+      { location: q.location, setting: q.setting !== undefined ? q.setting : sessionSetting(q.service, rules) },
       config.timeZone,
     );
     const group = settings.groupStaffIds.includes(q.staffId);

@@ -1,4 +1,4 @@
-import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, draftNotPublished, goTogether, groupingText, isAssistantService, isOtherLocation, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, draftNotPublished, goTogether, groupingText, isAssistantService, isOtherLocation, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelChecked, travelGapConflict, travelNeeds, travelReach, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -207,7 +207,8 @@ export async function prepareDraftChecks(
   const ignore = ignoreEntryIds?.length ? [...new Set(ignoreEntryIds.filter(Boolean))] : [];
   const rules = await loadNameRules(q);
   const settings = await loadClinicSettings(q);
-  const travelGap = settings.travelGapMinutes;
+  const travel = travelNeeds(settings);
+  const travelGap = travelReach(travel);
   const checks = availabilityChecks(settings);
   const groupAccounts = new Set(settings.groupStaffIds);
   const staffIds = [...new Set(people.map((d) => d.staffId))];
@@ -424,13 +425,14 @@ export async function prepareDraftChecks(
       warnings.push({ kind: 'staff_booked', drafts: mineDrafts.length, clockify: mineClockify.length });
       if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
     }
-    // Travel: the therapist's nearest session at another location that day leaves too little time.
+    // Travel: the therapist's nearest session at another location (or the clinic beside in-home) that day leaves too little time.
     const prefersOne = oneLocation.has(d.staffId);
-    if ((travelGap > 0 || prefersOne) && d.location) {
+    const place = { location: d.location, setting: sessionSetting(d.serviceName, rules) };
+    if ((travelGap > 0 || prefersOne) && travelChecked(place)) {
       const near = [
         ...plain
           .filter((o) => o.id !== d.id && o.staffId === d.staffId && o.date === d.date)
-          .map((o) => ({ start: toMin(o.start), end: toMin(o.start) + o.minutes, location: o.location })),
+          .map((o) => ({ start: toMin(o.start), end: toMin(o.start) + o.minutes, location: o.location, setting: sessionSetting(o.serviceName, rules) })),
         ...(d.clockifyUserId
           ? entriesOn(dayOf(s) - 1, dayOf(e) + 1)
               .filter((x) => x.id !== d.entryId && x.end_at && x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId)
@@ -438,11 +440,12 @@ export async function prepareDraftChecks(
                 start: span.startMin + Math.round((x.start_at.getTime() - s) / 60_000),
                 end: span.startMin + Math.round((x.end_at!.getTime() - s) / 60_000),
                 location: x.location,
+                setting: sessionSetting(x.task_name, rules),
               }))
           : []),
       ];
-      const travel = travelGapConflict(span, d.location, near, travelGap, prefersOne ? { dayStart: 0, dayEnd: 1440 } : null);
-      if (travel) warnings.push({ kind: 'travel_gap', ...travel });
+      const tight = travelGapConflict(span, place, near, travel, prefersOne ? { dayStart: 0, dayEnd: 1440 } : null);
+      if (tight) warnings.push({ kind: 'travel_gap', ...tight });
     }
     // Not a therapist assistant or supervision beside a session: that's how those work.
     const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && !goTogether(o.serviceName, d.serviceName, rules)).length;

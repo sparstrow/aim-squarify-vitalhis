@@ -764,7 +764,7 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
   /** Their other sessions overlapping the new time (count only). */
   booked: z.number().int(),
-  /** Another session of theirs at a different location is too close to leave time to travel. */
+  /** Another session of theirs at a different location (or the clinic beside in-home) is too close to leave time to travel. */
   travel: travelGapSchema.nullable(),
   /** Those sessions as a dyad with this client: null when nothing overlaps. */
   dyad: dyadCheckSchema,
@@ -838,7 +838,7 @@ export const availabilityCheckManySchema = z.object({
       outsideAvailability: z.boolean(),
       /** The therapist's time is held for another client's proposed schedule (a warning). */
       onHold: z.boolean(),
-      /** Another session of theirs at a different location is too close to travel (null: fine, or not checked). */
+      /** Another session of theirs at a different location (or the clinic beside in-home) is too close to travel (null: fine, or not checked). */
       travel: travelGapSchema.nullable(),
       /** Whose standing session with this client and service it is then (our staff id), or null. */
       standingStaffId: z.string().uuid().nullable(),

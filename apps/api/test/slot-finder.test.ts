@@ -211,4 +211,18 @@ describe('travel between locations', () => {
     expect(by(off, 'Zed').problems.map((p) => p.kind)).not.toContain('travel_gap');
     await t.db.query(`UPDATE clinic_settings SET travel_gap_minutes = 45`);
   });
+
+  it('a clinic session too close to an in-home slot is an almost, with or without a location', async () => {
+    await makeZed('Zara', 'Mississauga');
+    // Zara is at the clinic until 4:15 PM; Zoe's session until then is in-home.
+    await t.db.query(`UPDATE clockify_time_entries SET task_name = 'OT - Clinic' WHERE workspace_id = $1 AND clockify_user_id = 'u-zara'`, [WS]);
+    for (const location of ['Mississauga', null]) {
+      const r = (await find(h.scheduler!, { location })).json() as SlotFinderResult;
+      expect(by(r, 'Zara')).toMatchObject({ group: 'almost', problems: [{ kind: 'travel_gap', dates: [TUE], travel: { location: 'Mississauga', gap: 15, needed: 30, side: 'before', other: 'clinic' } }] });
+      expect(by(r, 'Zoe').problems.map((p) => p.kind)).not.toContain('travel_gap');
+    }
+    await t.db.query(`UPDATE clinic_settings SET in_home_travel_minutes = 15`);
+    expect(by((await find(h.scheduler!, { location: null })).json() as SlotFinderResult, 'Zara').problems.map((p) => p.kind)).not.toContain('travel_gap');
+    await t.db.query(`UPDATE clinic_settings SET in_home_travel_minutes = 30`);
+  });
 });

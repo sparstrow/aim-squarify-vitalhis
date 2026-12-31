@@ -3,6 +3,7 @@ import { CLIENT_AWAY_REASONS } from './schedule.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { repeatWeeksSchema } from './repeat.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
+import { travelGapSchema } from './travel.ts';
 
 /**
  * Slot Finder (scheduling plan step 10): who can take this slot? Every active therapist, checked
@@ -48,7 +49,7 @@ export const SLOT_PROBLEMS = [
   'wrong_location',
   'booked',
   'over_max',
-  /** Their session at another location is too close to leave time to travel: a warning, not a block. */
+  /** Their session at another location, or the clinic beside in-home, is too close to leave time to travel: a warning, not a block. */
   'travel_gap',
   /** Held for another client's proposed schedule (Schedule Proposals): a warning, not a block. */
   'on_hold',
@@ -78,8 +79,8 @@ export const slotProblemSchema = z.object({
   date: z.string().optional(),
   /** time_off. */
   status: z.enum(['approved', 'pending']).optional(),
-  /** travel_gap: the other session's location, minutes between, minutes needed. */
-  travel: z.object({ location: z.string(), gap: z.number().int(), needed: z.number().int(), side: z.enum(['before', 'after']), oneLocation: z.boolean().optional() }).optional(),
+  /** travel_gap: the other session's location (or that it's a clinic or in-home one), minutes between, minutes needed. */
+  travel: travelGapSchema.optional(),
   /** over_max: hours that week with this slot, and their maximum. */
   weekHours: z.number().optional(),
   max: z.number().optional(),

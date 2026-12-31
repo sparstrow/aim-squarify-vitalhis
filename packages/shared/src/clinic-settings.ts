@@ -3,7 +3,7 @@ import { ASSISTANT_COVERAGE } from './assistant.ts';
 import { invoicingSchema } from './invoices.ts';
 import { nameRulesSchema } from './name-rules.ts';
 import { statusBillingSchema } from './status-billing.ts';
-import { TRAVEL_GAP_MAX } from './travel.ts';
+import { TRAVEL_GAP_MAX, type TravelNeeds } from './travel.ts';
 import { supervisionHoursSchema } from './supervision.ts';
 import type { AvailabilityChecks } from './staff-profile.ts';
 import { WARNINGS_MAX_WEEKS } from './session-warnings.ts';
@@ -36,6 +36,8 @@ export const clinicSettingsSchema = z.object({
   autoSessionWeeks: z.number().int().min(1).max(12),
   /** Minutes a therapist needs to travel between two clinic locations; 0 turns the travel warning off. */
   travelGapMinutes: z.number().int().min(0).max(TRAVEL_GAP_MAX),
+  /** Minutes a therapist needs between a clinic session and an in-home one; 0 turns that warning off. */
+  inHomeTravelMinutes: z.number().int().min(0).max(TRAVEL_GAP_MAX),
   /**
    * Which checks give a warning on appointments (booked, draft and standing sessions, and booking).
    * Off: not checked. The Slot Finder and Recommend schedule still look for people who work then.
@@ -112,6 +114,9 @@ export const availabilityChecks = (s: Pick<ClinicSettings, 'checkHours' | 'check
   workLocation: s.checkWorkLocation,
   pendingTimeOff: s.checkPendingTimeOff,
 });
+
+/** The travel times, for `travelGapConflict`. */
+export const travelNeeds = (s: Pick<ClinicSettings, 'travelGapMinutes' | 'inHomeTravelMinutes'>): TravelNeeds => ({ locations: s.travelGapMinutes, inHome: s.inHomeTravelMinutes });
 
 /** Change one or more switches; left out = unchanged. nameRules, statusBilling, invoicing and supervisionHours are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();

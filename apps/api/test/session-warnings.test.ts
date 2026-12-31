@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { multiLocationDays, travelBlockGaps, type DraftWarning, type SessionWarnings, type AgreedSchedule, type SessionWarningsList, type UpcomingWarnings, type AppointmentsFacetsResponse, type AppointmentsQuery, type AppointmentsResponse } from '@vitalhis/shared';
+import { multiLocationDays, travelBlockGaps, travelGapConflict, travelGapText, type AvailabilityCheck, type AvailabilityCheckMany, type DraftWarning, type SessionWarnings, type AgreedSchedule, type SessionWarningsList, type UpcomingWarnings, type AppointmentsFacetsResponse, type AppointmentsQuery, type AppointmentsResponse } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -464,6 +464,92 @@ describe('warnings on the appointments list', () => {
     const a = await lastAudit('appointments.viewed');
     expect(a.metadata).toMatchObject({ warnings: 'only', withWarnings: 7, count: 7 });
     expect(JSON.stringify(a)).not.toMatch(/Client|Ann|Bob/);
+  });
+});
+
+describe('travel between the clinic and in-home', () => {
+  const HOME = 'ABA Direct - In home';
+  const d = () => day(8);
+  const only = (w: DraftWarning[]) => w.filter((x) => x.kind === 'travel_gap');
+  const put = (payload: object) => t.app.inject({ method: 'PUT', url: '/api/settings', headers: h.admin!, payload });
+  const s: Record<string, string> = {};
+  beforeAll(async () => {
+    await t.db.query(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, $2, 'client') ON CONFLICT DO NOTHING`, [WS, HOME]);
+    // Bob, all at "Brampton" or no location: clinic 9-10, in-home 10-11, in-home 11-12, clinic 12:20-13, in-home 13:30-14:30.
+    s.clinic = await session('p1', 'u-bob', d(), '09:00', 60);
+    s.home = await session('p2', 'u-bob', d(), '10:00', 60, {}, HOME);
+    s.homeNoPlace = await session('p3', 'u-bob', d(), '11:00', 60, { location: '' }, HOME);
+    s.later = await session('p1', 'u-bob', d(), '12:20', 40);
+    s.inTime = await session('p2', 'u-bob', d(), '13:30', 60, {}, HOME);
+  });
+  afterAll(async () => void (await t.db.query(`DELETE FROM clockify_time_entries WHERE id = ANY($1::uuid[])`, [Object.values(s)])));
+
+  it('flags them closer than the setting on both sides, even at the same location or with none', async () => {
+    expect(only(await warnings(s.clinic!))).toEqual([{ kind: 'travel_gap', gap: 0, needed: 30, location: 'Brampton', side: 'after', other: 'in_home' }]);
+    expect(only(await warnings(s.home!))).toEqual([{ kind: 'travel_gap', gap: 0, needed: 30, location: 'Brampton', side: 'before', other: 'clinic' }]);
+    expect(only(await warnings(s.homeNoPlace!))).toEqual([{ kind: 'travel_gap', gap: 20, needed: 30, location: 'Brampton', side: 'after', other: 'clinic' }]);
+    expect(only(await warnings(s.later!))).toEqual([{ kind: 'travel_gap', gap: 20, needed: 30, location: null, side: 'before', other: 'in_home' }]);
+  });
+
+  it('leaves exactly enough time alone, and follows its own setting', async () => {
+    expect(only(await warnings(s.inTime!))).toEqual([]);
+    expect((await put({ inHomeTravelMinutes: 31 })).statusCode).toBe(200);
+    expect(only(await warnings(s.inTime!))).toEqual([{ kind: 'travel_gap', gap: 30, needed: 31, location: 'Brampton', side: 'before', other: 'clinic' }]);
+    // The time between locations doesn't turn it off; its own 0 does.
+    expect((await put({ inHomeTravelMinutes: 30, travelGapMinutes: 0 })).statusCode).toBe(200);
+    expect(only(await warnings(s.home!))).toHaveLength(1);
+    expect((await put({ inHomeTravelMinutes: 0, travelGapMinutes: 45 })).statusCode).toBe(200);
+    expect(only(await warnings(s.home!))).toEqual([]);
+    expect((await put({ inHomeTravelMinutes: 30 })).statusCode).toBe(200);
+  });
+
+  it('is in the booking and session form checks', async () => {
+    const at = async (time: string) => (await t.db.query<{ at: Date }>(`SELECT ($1::date + $2::time) AT TIME ZONE $3 AS at`, [d(), time, t.config.timeZone])).rows[0]!.at.toISOString();
+    const bob = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-bob'`)).rows[0]!.id;
+    const many = async (service: string) =>
+      ((await t.app.inject({ method: 'POST', url: '/api/staff-availability/check-many', headers: h.scheduler!, payload: { staffId: bob, location: null, projectId: null, service, sessions: [{ start: await at('14:30'), end: await at('15:00') }] } })).json() as AvailabilityCheckMany).results[0]!.travel;
+    expect(await many('OT - Clinic')).toEqual({ gap: 0, needed: 30, location: 'Brampton', side: 'before', other: 'in_home' });
+    expect(await many(HOME)).toBeNull();
+    const one = await t.app.inject({ method: 'POST', url: '/api/staff-availability/check', headers: h.scheduler!, payload: { appointmentId: s.inTime, start: await at('13:15'), end: await at('14:15'), location: 'Brampton' } });
+    expect((one.json() as AvailabilityCheck).travel).toEqual({ gap: 15, needed: 30, location: 'Brampton', side: 'before', other: 'clinic' });
+  });
+
+  it('is on recurring sessions', async () => {
+    const id = async (sql: string, v: string) => (await t.db.query<{ id: string }>(sql, [v])).rows[0]!.id;
+    const bob = await id(`SELECT id FROM staff WHERE clockify_user_id = $1`, 'u-bob');
+    const [c1, c2] = [await id(`SELECT id FROM clients WHERE clockify_project_id = $1`, 'p1'), await id(`SELECT id FROM clients WHERE clockify_project_id = $1`, 'p2')];
+    const add = async (client: string, service: string, start: string, location: string | null) =>
+      t.db.query(
+        `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, starts_on) SELECT $1, id, $2, 3, $3, 60, $4, $5 FROM services WHERE name = $6 AND workspace_id = $7`,
+        [client, bob, start, location, today, service, WS],
+      );
+    await add(c1, 'OT - Clinic', '09:00', 'Brampton');
+    await add(c2, HOME, '10:15', null);
+    const travel = async (client: string) => {
+      const res = await get(`/api/clients/${client}/agreed-schedule`, h.scheduler!);
+      expect(res.statusCode).toBe(200);
+      return (res.json() as AgreedSchedule).standing.flatMap((x) => x.warnings.filter((w) => w.kind === 'travel_gap'));
+    };
+    expect(await travel(c1)).toEqual([{ kind: 'travel_gap', gap: 15, needed: 30, location: null, side: 'after', other: 'in_home' }]);
+    expect(await travel(c2)).toEqual([{ kind: 'travel_gap', gap: 15, needed: 30, location: 'Brampton', side: 'before', other: 'clinic' }]);
+    await t.db.query(`DELETE FROM standing_sessions WHERE staff_id = $1`, [bob]);
+  });
+
+  it('needs the longer time when the locations differ too, and says which', () => {
+    const needs = { locations: 45, inHome: 30 };
+    const at = (location: string | null, setting: 'clinic' | 'in_home' | 'online' | null, start = 0, end = 60) => ({ location, setting, start, end });
+    const check = (gap: number, place: ReturnType<typeof at>, other: ReturnType<typeof at>, one: object | null = null, n = needs) => travelGapConflict({ startMin: 60 + gap, endMin: 120 + gap }, place, [other], n, one);
+    // Another location: 45, said as a location.
+    expect(check(40, at('Mississauga', 'in_home'), at('Brampton', 'clinic'))).toEqual({ gap: 40, needed: 45, location: 'Brampton', side: 'before' });
+    // The locations' check is off: the in-home one still counts.
+    expect(check(20, at('Mississauga', 'in_home'), at('Brampton', 'clinic'), null, { locations: 0, inHome: 30 })).toEqual({ gap: 20, needed: 30, location: 'Brampton', side: 'before', other: 'clinic' });
+    // Two homes, online, and a service that names no setting: nothing to go by at the same location.
+    for (const setting of ['in_home', 'online', null] as const) expect(check(0, at('Brampton', setting), at('Brampton', 'in_home'))).toBeNull();
+    // One location per day doesn't replace it.
+    expect(check(10, at('Brampton', 'in_home'), at('Brampton', 'clinic'), {})).toEqual({ gap: 10, needed: 30, location: 'Brampton', side: 'before', other: 'clinic' });
+    expect(travelGapText({ gap: 0, needed: 30, location: 'Brampton', side: 'after', other: 'in_home' })).toBe('Right before an in-home session: 30 min needed to travel');
+    expect(travelGapText({ gap: 20, needed: 30, location: 'Brampton', side: 'before', other: 'clinic' })).toBe('Only 20 min after a clinic session at Brampton: 30 min needed to travel');
+    expect(travelGapText({ gap: 20, needed: 45, location: 'Mississauga', side: 'before' })).toBe('Only 20 min after a session at Mississauga: 45 min needed to travel');
   });
 });
 

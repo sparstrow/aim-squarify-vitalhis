@@ -19,6 +19,8 @@ import {
   notOffered,
   type OfferedService,
   travelGapConflict,
+  travelNeeds,
+  travelReach,
   type WorkSetting,
   type AgreedSchedule,
   type ClientServiceStaff,
@@ -292,19 +294,20 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   );
   const needsAssistant = new Set(flagged.rows.map((r) => `${r.client_id}|${r.service_id}`));
   const usual = await loadUsualLocations(q, clientIds);
-  // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
+  // Travel: each therapist's other standing sessions, to find ones too close at another location, or the clinic beside in-home.
   const settings = await loadClinicSettings(q);
-  const travelGap = settings.travelGapMinutes;
+  const needs = travelNeeds(settings);
   const checks = availabilityChecks(settings);
   const groupAccounts = new Set(settings.groupStaffIds);
-  const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
+  const placed = (travelReach(needs) > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
-        await q.query<{ id: string; staff_id: string; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
-          `SELECT o.id, o.staff_id, o.weekday, ${repeatColumns('o')}, (extract(epoch FROM o.start_time) / 60)::int AS start, o.minutes, o.location,
+        await q.query<{ id: string; staff_id: string; weekday: number; every_weeks: RepeatWeeks; anchor_week: string | null; start: number; minutes: number; location: string | null; service_name: string; starts_on: string; ends_on: string | null }>(
+          `SELECT o.id, o.staff_id, o.weekday, ${repeatColumns('o')}, (extract(epoch FROM o.start_time) / 60)::int AS start, o.minutes, NULLIF(o.location, '') AS location, sv.name AS service_name,
                   to_char(o.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(o.ends_on, 'YYYY-MM-DD') AS ends_on
              FROM standing_sessions o
              JOIN clients c ON c.id = o.client_id
-            WHERE o.deleted_at IS NULL AND o.location IS NOT NULL AND o.location <> '' AND o.staff_id = ANY($1::uuid[])
+             JOIN services sv ON sv.id = o.service_id
+            WHERE o.deleted_at IS NULL AND o.staff_id = ANY($1::uuid[])
               AND NOT ${stoppedSql('c', 'o.service_id', 'greatest($2::date, o.starts_on)')}`,
           [[...new Set(rows.map((r) => r.staff_id))], today],
         )
@@ -382,9 +385,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (clash) warnings.push({ kind: 'client_clash', count: clash });
       const travel = travelGapConflict(
         span,
-        r.location,
-        placed.filter((o) => !r.stopped && o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && isOnWeek(repeatsOf(o), checkedOn) && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
-        travelGap,
+        { location: r.location, setting: sessionSetting(r.service_name, rules) },
+        placed.filter((o) => !r.stopped && o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && isOnWeek(repeatsOf(o), checkedOn) && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location, setting: sessionSetting(o.service_name, rules) })),
+        needs,
         r.one_location ? {} : null,
       );
       if (travel) warnings.push({ kind: 'travel_gap', ...travel });
