@@ -170,16 +170,30 @@ export const SCHEDULE_HELP = {
   },
   clientAvailability: {
     title: 'Client availability',
-    body: 'The weekly times the family says the client can come, each with where (Clinic, In-home…) and, for clinic, which location. Optional dates cover things like "until school ends".',
+    body: 'The weekly times the family says the client can come, with a card for each place. Click a day to change its times, then Save availability.',
     note: 'Once set, booking, the session form, recurring sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
+  },
+  clientSchedules: {
+    title: 'Dated schedules',
+    body: 'The times that apply between two dates. Add a new schedule when the times change for a while, like a school term or the summer. Schedules can’t overlap in dates, so end the current one first; an empty date means no limit.',
+    note: 'CURRENT marks the one that covers today.',
+  },
+  clientPlaceCard: {
+    title: 'Times by place',
+    body: 'One card for each place the family offers, or Anywhere when it doesn’t matter. The same time can be on two cards when either place is fine. Sessions are checked against the times, not the place.',
+  },
+  clientTimesOutside: {
+    title: 'Sessions outside these times',
+    body: 'Sessions still to come that fit when the client could come before, and won’t after you save. Saving changes only the times. The sessions then show a warning wherever they’re listed.',
+    note: 'Sessions that were already outside, and cancelled ones, aren’t listed.',
   },
   availabilitySetting: {
     title: 'Where',
-    body: 'Where the family wants sessions in this window. Any means it doesn’t matter.',
+    body: 'Where the family wants sessions at these times. Any means it doesn’t matter.',
   },
   availabilityDates: {
     title: 'Dates',
-    body: 'Optional. Leave both empty for every week; set them for a window that only holds for a while, like a school term.',
+    body: 'The first and last day these times apply to. Leave both empty for every week; set them for times that only hold for a while, like a school term.',
   },
   preferredStaff: {
     title: 'Therapists for this service',

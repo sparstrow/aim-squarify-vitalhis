@@ -1,24 +1,26 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { AlertTriangle } from 'lucide-react';
-import type { HoursOutside, HoursPreview, ServicesPreview } from '@vitalhis/shared';
+import type { ClientAvailabilityPreview, HoursOutside, HoursPreview, ServicesPreview } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { clockLabel } from '@/lib/format';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { STAFF_HELP } from './help';
 
 /**
- * Before new hours or services are saved: the standing, booked and draft sessions they'd leave out. A
+ * Before a therapist's new hours or services, or a client's new times, are saved: the standing, booked and draft sessions they'd leave out. A
  * warning only, never a refusal: the sessions stay as they are and are flagged where they show.
  */
 
 const ABOUT = {
   hours: { title: 'outside these hours', change: 'hours', help: STAFF_HELP.hoursOutside },
+  clientTimes: { title: 'outside when they can come', change: 'times', help: SCHEDULE_HELP.clientTimesOutside },
   services: { title: 'for a service they won’t offer then', change: 'services', help: STAFF_HELP.servicesOutside },
 };
 type About = keyof typeof ABOUT;
-type Preview = HoursPreview | ServicesPreview;
+type Preview = HoursPreview | ServicesPreview | ClientAvailabilityPreview;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const outsideTotal = (o: HoursOutside) => o.booked + o.drafts + o.standing;
@@ -64,7 +66,7 @@ function SessionsOutsideDialog({ about, name, today, preview, onClose }: { about
         {soon > 0 && <p className="text-sm font-medium text-amber-800 dark:text-warning">{plural(soon, 'booked session')} {soon === 1 ? 'is' : 'are'} today or tomorrow.</p>}
         <div className="max-h-[50vh] space-y-3 overflow-y-auto" tabIndex={0} role="region" aria-label={`Sessions ${about.title}`}>
           {GROUPS.filter(([, count]) => preview[count] > 0).map(([kind, count, title]) => {
-            const listed = [...preview.sessions].filter((s) => s.kind === kind);
+            const listed = preview.sessions.flatMap((s) => (s.kind === kind ? [s] : []));
             // Weekly ones read Monday first.
             if (kind === 'standing') listed.sort((a, b) => ((at(a.date).getDay() + 6) % 7) - ((at(b.date).getDay() + 6) % 7) || a.start.localeCompare(b.start));
             const more = preview[count] - listed.length;
@@ -80,7 +82,7 @@ function SessionsOutsideDialog({ about, name, today, preview, onClose }: { about
                         {kind === 'standing' ? `${format(at(s.date), 'EEEE')}s` : format(at(s.date), 'EEE, MMM d')}, {clockLabel(s.start)} – {clockLabel(s.end)}
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        {[s.client, s.service, s.location, 'problem' in s && s.problem === 'wrong_location' && 'works at another location then', kind === 'standing' && `from ${format(at(s.date), 'MMM d')}`].filter(Boolean).join(' · ')}
+                        {['client' in s ? s.client : (s.staff ?? 'No therapist yet'), s.service, s.location, 'problem' in s && s.problem === 'wrong_location' && 'works at another location then', kind === 'standing' && `from ${format(at(s.date), 'MMM d')}`].filter(Boolean).join(' · ')}
                       </span>
                     </li>
                   ))}

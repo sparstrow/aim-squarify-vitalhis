@@ -106,6 +106,7 @@ describe('client summary', () => {
     expect(text(lines).ahead).toBe(
       'Away now, until Mon, Dec 28. Away Wed, Dec 30, 2 PM to the end of the day. Alex Rivera stops ABA Direct - Clinic with them after Thu, Dec 31. Marcus Bell starts ABA Direct - Clinic with them on Fri, Jan 1, 2027. Their last day is Fri, Feb 26, 2027.',
     );
+    expect(lines.find((l) => l.key === 'ahead')!.tab).toBe('timeoff');
     expect(run().find((l) => l.key === 'plan')!.tab).toBe('recurring');
     expect(text(lines).about).toContain('They take OT - Clinic. ABA Direct - Clinic is paused until Mon, Jan 11, 2027.');
   });

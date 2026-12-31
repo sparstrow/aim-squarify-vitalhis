@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has one row on top and a row of tabs. The top row says who they are and, in chips, what is switched on for them; All details has the rest. Overview has a Summary in plain English, what needs fixing beside it, and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has one row on top and a row of tabs. The top row says who they are and, in chips, what is switched on for them; All details has the rest. Overview has a Summary in plain English, what needs fixing beside it, and the notes, Schedule the calendar with all their sessions, then Goals and Services, Recurring sessions, Availability, Time off and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     needs: 'clients.read',
     steps: [
@@ -44,7 +44,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-past-recurring.png', caption: 'Show past switched on.' },
       },
       {
-        text: 'Availability is where you enter the weekly times the client can come, and the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
+        text: 'Availability is where you enter the weekly times the client can come, and Time off the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab: the Flags card and therapists to avoid.' },
       },
       {
@@ -61,7 +61,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You can’t plan schedules', shows: 'No Goals and Services, Recurring sessions, Availability or Proposal tabs. The services are on a Services tab instead.' },
+      { when: 'You can’t plan schedules', shows: 'No Goals and Services, Recurring sessions, Availability, Time off or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
       { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and there is no Missing information card.' },
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
@@ -1827,7 +1827,7 @@ export const GUIDES: Guide[] = [
       { when: 'You withdraw a proposal you marked as proposed', shows: 'It ends, its holds are released, and it stays in the list as Withdrawn. It can’t be deleted, because the family may have it.' },
       { when: 'A withdrawn proposal was never marked as proposed', shows: 'Open the client’s Proposal tab and click Delete to clear it from the list.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days in Settings, Configuration, Scheduling rules (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the menu and the Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the menu and the Goals and Services, Recurring sessions, Availability, Time off and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -1894,7 +1894,7 @@ export const GUIDES: Guide[] = [
       { when: 'Nobody can take the one-off session', shows: '“Nobody is free to take it: move it, or start later.” Once it’s moved or given away, the day goes from the list.' },
       { when: 'You give away a one-off session before the family says yes', shows: 'It’s handed over right away, for that day only. The question reminds you the new schedule isn’t agreed yet: you can also do it once they accept.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability, Time off and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -1907,15 +1907,23 @@ export const GUIDES: Guide[] = [
     needs: 'schedule.plan',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Goals and Services tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
-        shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
+        text: 'Open the client’s profile and go to the Goals and Services tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and click Add times.',
       },
       {
-        text: 'Pick the day, type the from and to times (or turn on Until end of day), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
+        text: 'Pick Where: Any, Clinic, In-home, Online, Community or School, with a location for the clinic, and click Add and set times. Type the from and to times (or turn on Until end of day), pick every day with the same times under Same hours on, and click Apply.',
+        shot: { src: 'client-availability-add.png', caption: 'The same time on two days.' },
       },
       {
-        text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
-        shot: { src: 'client-availability-list.png', caption: 'Four weekly times, with Time off beside them.' },
+        text: 'Each place has a card with the week as bars, like a therapist’s hours. Click a day to change it, or Add place for somewhere else. Nothing is saved until you click Save availability.',
+        shot: { src: 'client-availability-list.png', caption: 'The weekly times at the clinic.' },
+      },
+      {
+        text: 'If the times only hold for a while, like a school term, click Edit dates. For different times later, give the current schedule an end date, then click New schedule, change the times and save.',
+        shot: { src: 'client-availability-dates.png', caption: 'A new schedule that starts with the times of the current one.' },
+      },
+      {
+        text: 'If sessions ahead no longer fit the new times, a pop-up lists them before anything is saved. Click Save anyway to keep them with a warning, or Go back.',
+        shot: { src: 'client-availability-outside.png', caption: 'The sessions the new times would leave out.' },
       },
       {
         text: 'On the Goals and Services tab, under Services and goals, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
@@ -1926,7 +1934,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
       },
       {
-        text: 'When the family will be away, go back to the Availability tab and click Add under Time off. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        text: 'When the family will be away, open the Time off tab and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
       {
@@ -1939,16 +1947,18 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You add a time that’s already there', shows: '“This time is already on the list.” A different place or different dates is fine.' },
-      { when: 'No times are set yet', shows: '“Not set yet”. Nothing is checked against availability until at least one time is added.' },
+      { when: 'Two times overlap on a day at the same place', shows: '“These hours overlap.” The same time at another place is fine.' },
+      { when: 'The dates overlap another schedule', shows: '“Overlaps another schedule”, with its dates. Change one of them first.' },
+      { when: 'Two schedules share days because times were added one by one', shows: 'A line says so. On those days, the times of both count.' },
+      { when: 'No times are set yet', shows: '“No availability set”. Nothing is checked against availability until at least one time is added.' },
       { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
-      { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
+      { when: 'A schedule’s dates have passed', shows: 'It’s marked Ended and no longer counts. If no time is in effect that day, nothing is flagged.' },
       { when: 'The family tells you too late to cancel for free', shows: 'A recurring session goes on as a normal one with a warning. You decide if it’s a late cancellation.' },
       { when: 'They come back sooner, or the trip is off', shows: 'Change or remove the time off. The pop-up lists the sessions cancelled for it, and puts the ticked ones back.' },
       { when: 'Both the client and the therapist are away', shows: 'It counts as cancelled by the client: nobody has to cover it.' },
       { when: 'You’d rather leave these sessions out', shows: 'An admin can switch off Keep sessions while a client is away in Settings, Scheduling rules.' },
       { when: 'The therapist you want isn’t in the Therapists picker for a service', shows: 'They’re already listed, on the avoid list, not taking sessions, or don’t offer that service.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Goals and Services, Recurring sessions, Availability, Time off and Proposal tabs aren’t shown.' },
     ],
   },
   {

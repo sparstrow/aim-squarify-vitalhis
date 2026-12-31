@@ -13,7 +13,10 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 ### 11a: when the client can come
 On the client profile (**Availability** tab, and the services on **Goals and Services**):
 
-- **Client availability**: weekly times the family offers: a weekday, typed from and to (quarter hours, or *Until end of day*), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term). The exact same time, place and dates can't be listed twice (409 `already_listed`).
+- **Client availability**: weekly times the family offers, shown and entered like a therapist's hours (`components/hours/week-hours.tsx` is shared). A card per place (Any, Clinic, In-home, Online, Community, School, with an optional location), a bar per time; click a day to type its times (quarter hours, or *Until end of day*) and copy them to other days. **Save availability** saves them together.
+  - **Schedules**: the times that share the same dates (for a school term, say). There is no table for them: the dates are on each time. Like a therapist's, new dates can't overlap another schedule. Times added one at a time (the assistant, or before this page) may still share days; then the times of both count, and a line says so.
+  - The same time may be at two places (either is fine for the family); it counts once in the weekly total. Times at one place can't overlap.
+  - **Before saving**, the booked, draft and recurring sessions ahead that fit before and wouldn't after are listed, with **Save anyway** or **Go back** (`clientSessionsOutside` in `apps/api/src/lib/client-availability.ts`, also used by the assistant). They're kept and flagged. Not asked when the clinic setting for client availability is off.
 - **Preferred therapists**: set per service, in the service's pop-up (pencil, on the Goals and Services tab), with an optional team note each. Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a service also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
 - **Session shape** is the goal's session length, as before: the goal card reads "6 h a week · 2 h sessions (3 a week)", or adds "any length" when no length is set (no separate switch was added).
 
@@ -88,6 +91,7 @@ All need `schedule.plan`. Each write returns the client's whole agreed schedule 
 | POST | `/api/clients/:id/availability` | `{weekday, start, end, setting?, location?, startsOn?, endsOn?}` → 201 |
 | PUT | `/api/clients/:id/availability/:windowId` | Same body |
 | DELETE | `/api/clients/:id/availability/:windowId` | Soft delete |
+| PUT | `/api/clients/:id/availability/schedule` | What the page uses. `{replaces: {startsOn, endsOn} or null, startsOn, endsOn, windows: [{weekday, start, end, setting, location}]}` saves one schedule as a whole; no windows deletes it. Answers the agreed schedule with `outside` (counts). `?preview=true` saves nothing and lists the sessions left out. 404 `not_found`, 409 `schedule_overlap`. Audited as `client.availability_updated` or `client.availability_previewed` (counts only) |
 | PUT | `/api/clients/:id/service-staff` | `{rows:[{serviceId, staffId, keep, note?}]}` replaces the client's therapists per service. 400 `service_not_taken` / `bad_choice`; 409 `client_excluded` (avoid list) |
 
 Proposals (each returns `{ proposal }`, the open proposal with every session checked and the goal summary):

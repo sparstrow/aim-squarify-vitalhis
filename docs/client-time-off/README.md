@@ -5,7 +5,7 @@ Plan: [scheduling-plan.md](../scheduling-plan.md) (the first step after the sche
 ## Overview
 Days, or part of one day, a client is away ("we're away the week of Mar 15", "no session Tuesday after 3"). The scheduling team records it once; families don't sign in.
 
-- **Where it's entered:** the **Time off** section on the profile's **Availability** tab, beside Client availability, or in the Agreed schedule side sheet from the Client view. Add, change or remove; upcoming and current entries only (past ones aren't listed).
+- **Where it's entered:** the profile's **Time off** tab, or in the Agreed schedule side sheet from the Client view. Add, change or remove; upcoming and current entries only (past ones aren't listed).
 - **Fields:** first and last day; **Part of the day** (typed from / to, quarter hours, or **Until end of day**), only for a single day; a **reason** (*Vacation*, *Sick*, *School / activity*, *Other*); an optional short **note** for the team, never clinical details.
 - **What it does:**
   - **Recurring sessions still go on the schedule, as cancelled by the client:** in a draft they show struck through with a note (nothing to do), and publishing (by hand, or *Make sessions ahead*) saves them in Clockify with the **Status with enough notice** from the cancellation rules, not billed. The therapist and the room count as free. So the team sees what was missed instead of a gap.

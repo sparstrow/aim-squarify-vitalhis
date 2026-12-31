@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AgreedSchedule, DraftWeek } from '@vitalhis/shared';
+import type { AgreedSchedule, ClientAvailabilityPreview, DraftWeek, HoursOutside } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
@@ -144,6 +144,105 @@ describe('when the client can come', () => {
     expect((res.json() as AgreedSchedule).availability.map((w) => w.weekday)).toEqual([3]);
     expect(await lastAudit('client.availability_updated')).toEqual({ change: 'deleted', availabilityId: mon });
     expect((await req('DELETE', `/api/clients/${client}/availability/${mon}`, h.scheduler!)).statusCode).toBe(404);
+  });
+});
+
+describe('a whole schedule at once', () => {
+  let two: string;
+  const put = (body: object, query = '', headers = h.scheduler!) => req('PUT', `/api/clients/${two}/availability/schedule${query}`, headers, body);
+  const always = { startsOn: null, endsOn: null };
+  const block = (weekday: number, start: string, end: string, setting: string | null = 'clinic', location: string | null = 'Main Clinic') => ({ weekday, start, end, setting, location });
+  const rows = async () => (await t.db.query<{ id: string; weekday: number }>(`SELECT id, weekday FROM client_availability WHERE client_id = $1 AND deleted_at IS NULL ORDER BY weekday, start_time`, [two])).rows;
+  const listed = async () => ((await req('GET', `/api/clients/${two}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule).availability.map(({ id: _, ...w }) => w);
+
+  beforeAll(async () => {
+    two = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p2', 'Client Two') RETURNING id`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [two, service]);
+    await t.db.query(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 1, '10:00', 60, $4)`, [two, service, ann, W]);
+    for (const [start, status] of [['10:00', null], ['14:00', null], ['10:00', 'Free Emergency Cancellation']] as const)
+      await t.db.query(
+        `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, session_status, raw, source_hash)
+         VALUES ($1, gen_random_uuid()::text, 'p2', 'u-ann', 'OT - Clinic', ($2::date + $3::time) AT TIME ZONE $4, ($2::date + $3::time) AT TIME ZONE $4 + interval '1 hour', $5, '{}', 'h')`,
+        [WS, W, start, t.config.timeZone, status],
+      );
+  });
+
+  it('needs schedule.plan, and refuses bad times, dates and overlaps at one place', async () => {
+    const ok = { replaces: null, ...always, windows: [block(1, '09:00', '12:00')] };
+    expect((await put(ok, '', h.staff!)).statusCode).toBe(403);
+    for (const bad of [
+      { ...ok, windows: [block(1, '12:00', '09:00')] },
+      { ...ok, windows: [block(1, '09:10', '12:00')] },
+      { ...ok, windows: [block(1, '09:00', '12:00'), block(1, '11:00', '13:00', 'clinic', 'main clinic')] },
+      { ...ok, startsOn: '2027-06-01', endsOn: '2027-05-01' },
+    ])
+      expect((await put(bad)).statusCode).toBe(400);
+    expect((await put({ ...ok, replaces: always })).statusCode).toBe(404);
+  });
+
+  it('the preview lists the sessions left out by therapist, and saves nothing', async () => {
+    const res = await put({ replaces: null, ...always, windows: [block(1, '13:00', '17:00')] }, '?preview=true');
+    expect(res.statusCode).toBe(200);
+    expect(res.json() as ClientAvailabilityPreview).toEqual({
+      booked: 1,
+      drafts: 0,
+      standing: 1,
+      sessions: [
+        { kind: 'standing', date: W, start: '10:00', end: '11:00', staff: 'Ann', service: 'OT - Clinic', location: null },
+        { kind: 'booked', date: W, start: '10:00', end: '11:00', staff: 'Ann', service: 'OT - Clinic', location: null },
+      ],
+    });
+    expect(await rows()).toEqual([]);
+    expect(await lastAudit('client.availability_previewed')).toEqual({ booked: 1, drafts: 0, standing: 1, listed: 2 });
+    // Not checked by the clinic: nothing to ask about.
+    await t.db.query(`UPDATE clinic_settings SET check_client_availability = false`);
+    expect((await put({ replaces: null, ...always, windows: [block(1, '13:00', '17:00')] }, '?preview=true')).json()).toMatchObject({ booked: 0, standing: 0 });
+    await t.db.query(`UPDATE clinic_settings SET check_client_availability = true`);
+  });
+
+  it('saves it, the same time at two places included, and flags what no longer fits', async () => {
+    const res = await put({ replaces: null, ...always, windows: [block(1, '13:00', '17:00'), block(1, '13:00', '17:00', 'in_home', null), block(3, '15:00', '24:00')] });
+    expect(res.statusCode).toBe(200);
+    const saved = res.json() as AgreedSchedule & { outside: HoursOutside };
+    expect(saved.outside).toEqual({ booked: 1, drafts: 0, standing: 1 });
+    expect(saved.availability).toHaveLength(3);
+    expect(saved.standing[0]!.warnings).toContainEqual({ kind: 'outside_availability' });
+    expect(await lastAudit('client.availability_updated')).toEqual({ change: 'schedule', added: 3, removed: 0, kept: 0, datesChanged: false, outside: 2 });
+  });
+
+  it('keeps the times that stay, and moves them to new dates', async () => {
+    const before = await rows();
+    // The 2 PM one stops fitting; the 10 AM ones were already outside, so they aren't counted again.
+    const res = await put({ replaces: always, ...always, windows: [block(3, '15:00', '24:00'), block(5, '09:00', '12:00')] });
+    expect(res.json().outside).toEqual({ booked: 1, drafts: 0, standing: 0 });
+    let now = await rows();
+    expect(now.map((r) => r.weekday)).toEqual([3, 5]);
+    expect(now[0]!.id).toBe(before.find((r) => r.weekday === 3)!.id);
+    const term = { startsOn: W, endsOn: '2027-06-30' };
+    expect((await put({ replaces: always, ...term, windows: [block(3, '15:00', '24:00'), block(5, '09:00', '12:00')] })).statusCode).toBe(200);
+    expect((await rows()).map((r) => r.id)).toEqual(now.map((r) => r.id));
+    expect((await listed()).every((w) => w.startsOn === W && w.endsOn === '2027-06-30')).toBe(true);
+    now = await rows();
+
+    // Another schedule leaves this one alone, and two can't share days.
+    expect((await put({ replaces: null, startsOn: '2027-07-01', endsOn: null, windows: [block(2, '09:00', '12:00')] })).statusCode).toBe(200);
+    const same = await put({ replaces: null, ...term, windows: [block(2, '09:00', '12:00')] });
+    expect([same.statusCode, same.json().error.code]).toEqual([409, 'schedule_overlap']);
+    expect((await put({ replaces: { startsOn: '2027-07-01', endsOn: null }, ...term, windows: [block(2, '09:00', '12:00')] })).statusCode).toBe(409);
+    expect((await put({ replaces: null, ...always, windows: [block(2, '09:00', '12:00')] })).statusCode).toBe(409);
+    expect(await rows()).toHaveLength(3);
+  });
+
+  it('one that already shares days can still be changed', async () => {
+    // Added one time at a time, as the assistant does.
+    expect((await req('POST', `/api/clients/${two}/availability`, h.scheduler!, { weekday: 6, start: '09:00', end: '12:00' })).statusCode).toBe(201);
+    expect((await put({ replaces: always, ...always, windows: [block(6, '09:00', '13:00', null, null)] })).statusCode).toBe(200);
+    expect((await put({ replaces: always, ...always, windows: [] })).statusCode).toBe(200);
+  });
+
+  it('no times deletes the schedule', async () => {
+    expect((await put({ replaces: { startsOn: '2027-07-01', endsOn: null }, startsOn: '2027-07-01', endsOn: null, windows: [] })).statusCode).toBe(200);
+    expect((await listed()).map((w) => w.weekday)).toEqual([3, 5]);
   });
 });
 

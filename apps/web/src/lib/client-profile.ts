@@ -15,7 +15,7 @@ declare module '@tanstack/react-router' {
   }
 }
 
-export const CLIENT_PROFILE_TABS = ['overview', 'details', 'schedule', 'agreed', 'recurring', 'availability', 'preferences', 'proposal', 'services', 'billing'] as const;
+export const CLIENT_PROFILE_TABS = ['overview', 'details', 'schedule', 'agreed', 'recurring', 'availability', 'timeoff', 'preferences', 'proposal', 'services', 'billing'] as const;
 export type ClientProfileTab = (typeof CLIENT_PROFILE_TABS)[number];
 
 /** `list` is the list they were picked from: Previous / Next on the profile follow it. */
