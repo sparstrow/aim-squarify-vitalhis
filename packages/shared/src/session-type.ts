@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * What kind of session it is. A session that belongs to a standing session says so by itself:
  * `standing` with that session's own therapist, `coverage` with anyone else. Otherwise it's the
- * Session Type saved in Clockify, then (older sessions) a coverage tag; null = not set.
+ * Session Type saved in Clockify; null = not set.
  */
 export const SESSION_TYPES = ['standing', 'one_time', 'coverage'] as const;
 export type SessionType = (typeof SESSION_TYPES)[number];

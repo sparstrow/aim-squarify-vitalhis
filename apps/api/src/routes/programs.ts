@@ -79,8 +79,6 @@ interface ProgramHeaderRow {
   project_name: string | null;
   service_id: string | null;
   service_name: string | null;
-  clockify_tag_id: string | null;
-  clockify_tag_name: string | null;
   location: string | null;
   room: string | null;
 }
@@ -102,20 +100,6 @@ interface DayStaffRow {
   book_error: string | null;
   booked: boolean;
   entry_id: string | null;
-  entry_raw: Record<string, unknown> | null;
-}
-
-function entryHasTag(raw: Record<string, unknown>, tagId: string): boolean {
-  if (Array.isArray(raw.tags)) {
-    for (const t of raw.tags) {
-      if (t && typeof t === 'object') {
-        const id = (t as Record<string, unknown>)._id ?? (t as Record<string, unknown>).id;
-        if (String(id ?? '') === tagId) return true;
-      }
-    }
-  }
-  if (Array.isArray(raw.tagIds) && raw.tagIds.includes(tagId)) return true;
-  return false;
 }
 
 interface DayClientRow {
@@ -202,7 +186,6 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
             to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version,
             p.client_id, c.name AS project_name,
             p.service_id, sv.name AS service_name,
-            p.clockify_tag_id, p.clockify_tag_name,
             p.location, p.room
        FROM programs p
        LEFT JOIN clients c ON c.id = p.client_id
@@ -239,7 +222,7 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
       `SELECT pds.id, pds.day_id, pds.staff_id, st.name AS staff_name,
               pds.clockify_entry_id, pds.book_error,
               ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')} AS booked,
-              te.id AS entry_id, te.raw AS entry_raw
+              te.id AS entry_id
          FROM program_day_staff pds
          JOIN staff st ON st.id = pds.staff_id
          LEFT JOIN clockify_time_entries te
@@ -250,7 +233,6 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
     );
     for (const r of staffRows) {
       const booked = r.booked;
-      const tagMissing = !isOwnOnly && booked && !!prog.clockify_tag_id && r.entry_raw !== null && !entryHasTag(r.entry_raw, prog.clockify_tag_id);
       const item: ProgramDayStaff = isOwnOnly
         ? { staffId: r.staff_id, name: r.staff_name, booked }
         : {
@@ -259,7 +241,6 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
             booked,
             entryId: r.entry_id,
             bookError: booked ? null : r.book_error,
-            ...(tagMissing ? { tagMissing: true } : {}),
             ...(checks ? { warnings: checks.staffWarnings.get(`${r.day_id}|${r.staff_id}`) ?? [] } : {}),
           };
       const list = staffByDay.get(r.day_id);
@@ -369,10 +350,6 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
     canEdit,
     project: isOwnOnly || !prog.client_id ? null : { clientId: prog.client_id, name: prog.project_name! },
     service: isOwnOnly || !prog.service_id ? null : { id: prog.service_id, name: prog.service_name! },
-    tag:
-      isOwnOnly || (prog.clockify_tag_id === null && prog.clockify_tag_name === null)
-        ? null
-        : { id: prog.clockify_tag_id ?? '', name: prog.clockify_tag_name ?? '' },
     location: prog.location,
     room: prog.room,
     weekly,
@@ -648,16 +625,14 @@ export async function programRoutes(
       const w = input.weekly;
       if (w) await assertActiveStaff(tx, w.leadStaffId);
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, created_by, updated_by,
+        `INSERT INTO programs (name, client_id, service_id, location, room, created_by, updated_by,
                                weekday, weekly_start, weekly_minutes, weekly_starts_on, weekly_ends_on, lead_staff_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10::time, $11, $12, $13, $14)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8::time, $9, $10, $11, $12)
          RETURNING id`,
         [
           input.name,
           input.clientId,
           input.serviceId,
-          input.tagId,
-          input.tagName,
           input.location,
           input.room,
           req.auth!.user.id,
@@ -668,7 +643,6 @@ export async function programRoutes(
       await audit(req, tx, 'program.created', programId, {
         hasProject: input.clientId !== null,
         hasService: input.serviceId !== null,
-        hasTag: input.tagId !== null || input.tagName !== null,
         hasLocation: input.location !== null,
         hasRoom: input.room !== null,
         weekly: w !== null,
@@ -689,13 +663,11 @@ export async function programRoutes(
         name: string;
         client_id: string | null;
         service_id: string | null;
-        clockify_tag_id: string | null;
-        clockify_tag_name: string | null;
         location: string | null;
         room: string | null;
         booking_running: boolean;
       }>(
-        `SELECT name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room,
+        `SELECT name, client_id, service_id, location, room,
                 ${LIVE_BOOKING_CLAIM_SQL} AS booking_running
            FROM programs WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
         [id],
@@ -708,8 +680,6 @@ export async function programRoutes(
         name: input.name !== undefined ? input.name : before.name,
         clientId: input.clientId !== undefined ? input.clientId : before.client_id,
         serviceId: input.serviceId !== undefined ? input.serviceId : before.service_id,
-        tagId: input.tagId !== undefined ? input.tagId : before.clockify_tag_id,
-        tagName: input.tagName !== undefined ? input.tagName : before.clockify_tag_name,
         location: input.location !== undefined ? input.location : before.location,
         room: input.room !== undefined ? input.room : before.room,
       };
@@ -719,7 +689,6 @@ export async function programRoutes(
           ['name', next.name !== before.name],
           ['project', next.clientId !== before.client_id],
           ['service', next.serviceId !== before.service_id],
-          ['tag', next.tagId !== before.clockify_tag_id || next.tagName !== before.clockify_tag_name],
           ['location', next.location !== before.location],
           ['room', next.room !== before.room],
         ] as const
@@ -746,9 +715,9 @@ export async function programRoutes(
       if (changed.length > 0) {
         await tx.query(
           `UPDATE programs
-              SET name = $2, client_id = $3, service_id = $4, clockify_tag_id = $5, clockify_tag_name = $6, location = $7, room = $8, updated_by = $9
+              SET name = $2, client_id = $3, service_id = $4, location = $5, room = $6, updated_by = $7
             WHERE id = $1`,
-          [id, next.name, next.clientId, next.serviceId, next.tagId, next.tagName, next.location, next.room, req.auth!.user.id],
+          [id, next.name, next.clientId, next.serviceId, next.location, next.room, req.auth!.user.id],
         );
         await audit(req, tx, 'program.updated', id, { changed });
       }

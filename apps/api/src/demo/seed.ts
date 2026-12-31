@@ -346,12 +346,11 @@ await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, sessi
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;
-async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean; status?: string | null; type?: 'Standing' | 'One-time' | 'Coverage'; covers?: string } = {}) {
+async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { billable?: boolean; status?: string | null; type?: 'Standing' | 'One-time' | 'Coverage'; covers?: string } = {}) {
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
   const clockifyId = `demoentry${String(entryNo).padStart(5, '0')}`;
-  const tags = opts.tags ?? [];
   const billable = opts.billable ?? service !== 'Admin Hours';
   const status = opts.status === undefined ? 'Completed' : opts.status;
   const rows = await q<{ id: string; s: Date; e: Date }>(
@@ -364,7 +363,7 @@ async function entry(c: string | null, service: string, st: string, date: string
   const taskId = `demotask${svc[service]!.replaceAll('-', '')}`;
   const raw = {
     _id: clockifyId, userId: s.user, userName: st, projectId, projectName, taskId, taskName: service, billable, description: '',
-    tags: tags.map((name) => ({ name })), timeInterval: { start: startAt.toISOString(), end: endAt.toISOString(), duration: minutes * 60 },
+    timeInterval: { start: startAt.toISOString(), end: endAt.toISOString(), duration: minutes * 60 },
     rate: billable ? rate[service] : 0, amount: billable ? Math.round((rate[service]! * minutes) / 60) : 0, currency: 'CAD',
     customFields: [
       { customFieldId: 'demo-location-field', value: l },
@@ -375,9 +374,9 @@ async function entry(c: string | null, service: string, st: string, date: string
   };
   await q(
     `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
-       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, session_status, raw, source_hash, session_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo', $20) RETURNING id`,
-    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw, opts.type ?? null],
+       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, location, room, session_status, raw, source_hash, session_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, 'demo', $19) RETURNING id`,
+    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, l, room, status, raw, opts.type ?? null],
   );
   if (opts.covers) await q(`INSERT INTO session_coverage (entry_id, covered_staff_id, created_by) SELECT id, $2, $3 FROM clockify_time_entries WHERE clockify_id = $1 RETURNING entry_id AS id`, [clockifyId, staff[opts.covers]!.id, ownerId]);
   return clockifyId;
@@ -555,8 +554,8 @@ const demoCampId = await one(
 await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [demoCampId, svc['Holiday Camp'], ownerId]);
 
 const holidayCampId = await one(
-  `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, created_by, updated_by)
-   VALUES ('Holiday Camp', $1, $2, 'demotag4', 'Holiday camp', 'Main Clinic', 'Gym', $3, $3) RETURNING id`,
+  `INSERT INTO programs (name, client_id, service_id, location, room, created_by, updated_by)
+   VALUES ('Holiday Camp', $1, $2, 'Main Clinic', 'Gym', $3, $3) RETURNING id`,
   [demoCampId, svc['Holiday Camp'], ownerId],
 );
 const campPrepaid = ['AT', 'BC', 'DB', 'EF', 'FW'] as const;
@@ -606,8 +605,8 @@ const demoGroupsId = await one(
 await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [demoGroupsId, svc['Group Program'], ownerId]);
 const groupStart = addDays(thisMonday, -21);
 const skillsId = await one(
-  `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, weekday, weekly_start, weekly_minutes, weekly_starts_on, lead_staff_id, created_by, updated_by)
-   VALUES ('School Skills Group', $1, $2, 'demotag5', 'Weekly group', 'Main Clinic', 'Gym', 1, '16:30', 60, $3, $4, $5, $5) RETURNING id`,
+  `INSERT INTO programs (name, client_id, service_id, location, room, weekday, weekly_start, weekly_minutes, weekly_starts_on, lead_staff_id, created_by, updated_by)
+   VALUES ('School Skills Group', $1, $2, 'Main Clinic', 'Gym', 1, '16:30', 60, $3, $4, $5, $5) RETURNING id`,
   [demoGroupsId, svc['Group Program'], groupStart, staff['Sam Okafor']!.id, ownerId],
 );
 await addClientService('FW', 'Social Skills Group');

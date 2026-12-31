@@ -24,8 +24,7 @@ const oneOf = (expr: string, names: readonly string[]) => {
 /** SQL text: the type of an entry (one of SESSION_TYPES), or NULL when not set. */
 export const sessionTypeSql = (e: string, rules: NameRules) => `coalesce(
     (SELECT CASE WHEN ls.clockify_user_id = ${e}.clockify_user_id THEN 'standing' ELSE 'coverage' END FROM ${linkFrom(e)} LIMIT 1),
-    CASE ${SESSION_TYPES.map((t) => `WHEN ${oneOf(`${e}.session_type`, rules.sessionTypes[t])} THEN '${t}'`).join(' ')}
-         WHEN ${e}.session_type IS NULL AND EXISTS (SELECT 1 FROM unnest(${e}.tags) AS ct(name) WHERE ${oneOf('ct.name', rules.coverageTags)}) THEN 'coverage' END)`;
+    CASE ${SESSION_TYPES.map((t) => `WHEN ${oneOf(`${e}.session_type`, rules.sessionTypes[t])} THEN '${t}'`).join(' ')} END)`;
 
 /** SQL text: our staff id of the therapist an entry covered for, or NULL. Only means something for coverage. */
 export const coveredStaffSql = (e: string) => `coalesce(

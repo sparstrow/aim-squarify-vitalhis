@@ -36,7 +36,7 @@ export function seesWarnings(req: FastifyRequest): boolean {
 
 /**
  * Whether a session is billable needs billing.status. Without it, routes leave it out, refuse to filter,
- * group or change by it, and drop it from tag names (lib/billing-tags.ts).
+ * group or change by it, and drop it from status names (lib/billing-words.ts).
  */
 export function seesBillable(req: FastifyRequest): boolean {
   return can(req.auth!.user.permissions, 'billing.status');

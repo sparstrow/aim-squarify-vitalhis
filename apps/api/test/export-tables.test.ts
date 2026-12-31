@@ -71,7 +71,6 @@ class FakeClockify implements ClockifyClient {
   };
   listProjects = async () => [];
   listTasks = async () => [];
-  listTags = async () => [];
 }
 
 function makeEntry(opts: {
@@ -87,7 +86,6 @@ function makeEntry(opts: {
   amountCents?: number;
   location?: string | null;
   room?: string | null;
-  tags?: string[];
 }) {
   const start = new Date(opts.startIso);
   const end = opts.seconds === null ? null : new Date(start.getTime() + opts.seconds * 1000).toISOString();
@@ -104,7 +102,6 @@ function makeEntry(opts: {
     timeInterval: { start: start.toISOString(), end, duration: opts.seconds },
     rate: 16000,
     amount: opts.amountCents ?? 16000,
-    tags: (opts.tags ?? []).map((name, i) => ({ _id: `tag-${i}`, name })),
     customFields: [
       ...(opts.location ? [{ customFieldId: 'cf-loc', value: opts.location }] : []),
       ...(opts.room ? [{ customFieldId: 'cf-room', value: opts.room }] : []),
@@ -384,7 +381,6 @@ beforeAll(async () => {
       amountCents: 24000,
       location: 'Oakville',
       room: '101',
-      tags: ['In-Clinic', 'Supervised'],
     }),
     makeEntry({
       id: 'e-ben-nonbill',
@@ -399,7 +395,6 @@ beforeAll(async () => {
       amountCents: 9900,
       location: 'Oakville',
       room: '101',
-      tags: [],
     }),
     makeEntry({
       id: 'e-ana-room-overlap',
@@ -414,7 +409,6 @@ beforeAll(async () => {
       amountCents: 8000,
       location: 'Oakville',
       room: '101',
-      tags: ['Urgent'],
     }),
     makeEntry({
       id: 'e-overnight',
@@ -717,7 +711,7 @@ describe('appointments export', () => {
       headers: owner,
       payload: {
         scope: 'selected',
-        columns: ['client', 'date', 'start', 'end', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'duration', 'amount'],
+        columns: ['client', 'date', 'start', 'end', 'service', 'staff', 'location', 'room', 'billable', 'duration', 'amount'],
         ids: [apptBenNonBillableId, MISSING_UUID, apptDeletedId, apptOtherWsId, apptFormulaRunningId, apptOvernightId, apptAnaBillableId],
       },
     });
@@ -730,7 +724,7 @@ describe('appointments export', () => {
     expect(wb.name).toBe('Appointments');
     expect(wb.frozenRows).toBe(1);
     expect(wb.rows[0]!.map((c) => c?.value)).toEqual([
-      'Client', 'Date', 'Start', 'End', 'Service', 'Staff', 'Location', 'Room', 'Billable', 'Tags', 'Duration', 'Amount',
+      'Client', 'Date', 'Start', 'End', 'Service', 'Staff', 'Location', 'Room', 'Billable', 'Duration', 'Amount',
     ]);
     expect(wb.rows[0]!.every((c) => c?.bold)).toBe(true);
 
@@ -748,32 +742,30 @@ describe('appointments export', () => {
     expect(benRow![6]?.value).toBe('Oakville');
     expect(benRow![7]?.value).toBe('101');
     expect(benRow![8]?.value).toBe('Non-billable');
-    expect(benRow![9]).toBeNull();
-    expect(benRow![10]?.numFmt).toBe('[h]:mm');
-    expect(benRow![10]?.value).toBeCloseTo(2700 / 86_400, 6);
-    expect(benRow![11]).toBeNull();
+    expect(benRow![9]?.numFmt).toBe('[h]:mm');
+    expect(benRow![9]?.value).toBeCloseTo(2700 / 86_400, 6);
+    expect(benRow![10]).toBeNull();
 
     // Formula + running session: string cell (no formula!), End = 'Running', Duration = null
     expect(runningRow![0]?.value).toBe('=HYPERLINK("http://evil") Child');
     expect(runningRow![0]?.t).toBe('s');
     expect(runningRow![0]?.isFormula).toBe(false);
     expect(runningRow![3]?.value).toBe('Running');
-    expect(runningRow![10]).toBeNull();
+    expect(runningRow![9]).toBeNull();
 
     // Overnight session: 2026-01-15T04:30:00Z -> 2026-01-14 11:30 PM to 12:30 AM +1d
     expect(serialToIsoDate(overnightRow![1]!.value as number)).toBe('2026-01-14');
     expect(overnightRow![2]?.value).toBe('11:30 PM');
     expect(overnightRow![3]?.value).toBe('12:30 AM +1d');
 
-    // Ana billable: 2026-01-16T02:00:00Z -> 2026-01-15 9:00 PM - 10:30 PM, Tags, Duration 1:30, Amount $240.00
+    // Ana billable: 2026-01-16T02:00:00Z -> 2026-01-15 9:00 PM - 10:30 PM, Duration 1:30, Amount $240.00
     expect(serialToIsoDate(anaRow![1]!.value as number)).toBe('2026-01-15');
     expect(anaRow![2]?.value).toBe('9:00 PM');
     expect(anaRow![3]?.value).toBe('10:30 PM');
     expect(anaRow![8]?.value).toBe('Billable');
-    expect(anaRow![9]?.value).toBe('In-Clinic, Supervised');
-    expect(anaRow![10]?.value).toBeCloseTo(5400 / 86_400, 6);
-    expect(anaRow![11]?.value).toBe(240);
-    expect(anaRow![11]?.numFmt).toBe('$#,##0.00');
+    expect(anaRow![9]?.value).toBeCloseTo(5400 / 86_400, 6);
+    expect(anaRow![10]?.value).toBe(240);
+    expect(anaRow![10]?.numFmt).toBe('$#,##0.00');
 
     // Scope 'all' with search + filter + page=5 (ignored)
     const allRes = await t.app.inject({

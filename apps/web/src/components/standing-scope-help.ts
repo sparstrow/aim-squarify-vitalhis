@@ -19,7 +19,7 @@ export const SCOPE_HELP = {
       },
       { value: 'chosen', label: 'Selected appointments', desc: 'Tick the dates to change; the same change (time, therapist, room…) is made to each. A recurring session stays as it is.' },
     ],
-    note: 'Only the things you changed are applied to the others: a new day moves each by the same number of days in its own week, a new time or length sets the same time or length. Tags aren’t changed on the others. A new therapist creates each session again for them and deletes the old one.',
+    note: 'Only the things you changed are applied to the others: a new day moves each by the same number of days in its own week, a new time or length sets the same time or length. A new therapist creates each session again for them and deletes the old one.',
   },
   list: {
     title: 'Occurrences to come',

@@ -88,7 +88,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
         rows: [service],
       } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws]);
       if (!service) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
-      const setting = sessionSetting(service.name, [], rules);
+      const setting = sessionSetting(service.name, rules);
       let clientNotes: SlotFinderResult['client'] = null;
       if (client) {
         clientNotes = {

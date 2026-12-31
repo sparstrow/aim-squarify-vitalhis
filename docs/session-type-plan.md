@@ -26,14 +26,13 @@ Created by the clinic on 2026-12-22 and checked: id `6b2a8c7563d45f3f15889fa1`, 
 - **Blank means Not set.** There is no "Not set" option, and no default: a default would label every old and copied session wrongly.
 - **No option for a moved session.** A standing session whose time changes for one day is still `Standing`; the app shows where it moved from.
 - **Covering for** is kept in this app, not in Clockify: a dropdown of therapists there would need updating with every hire.
-- The option names are read from Clockify, and which name means which type is set in Settings, Clockify names, like the session statuses. The field's id goes in the server's settings (`CLOCKIFY_TYPE_FIELD_ID`), in dev and live. Without it, the field is hidden and types come from the tag and standing sessions only.
+- The option names are read from Clockify, and which name means which type is set in Settings, Clockify names, like the session statuses. The field's id goes in the server's settings (`CLOCKIFY_TYPE_FIELD_ID`), in dev and live. Without it, the field is hidden and types come from standing sessions only.
 
 ## Step 1. Session type on appointments
 **Which type a session has,** first match wins:
 1. the saved Session Type;
-2. a Coverage tag: Coverage;
-3. it belongs to a standing session, with that session's own therapist: Standing; with another therapist: Coverage, for the standing session's therapist;
-4. otherwise: Not set.
+2. it belongs to a standing session, with that session's own therapist: Standing; with another therapist: Coverage, for the standing session's therapist;
+3. otherwise: Not set.
 
 **Filled in by the app** when a session is saved here:
 - booked with Repeats weekly, made ahead or published from a standing session: Standing;
@@ -49,7 +48,7 @@ Created by the clinic on 2026-12-22 and checked: id `6b2a8c7563d45f3f15889fa1`, 
 
 **Time changed for one day:** stays Standing and says "Moved from Tue 4:00 PM".
 
-**The Coverage tag:** replaced by the field. The clinic only used it to see who covered. The app still reads it on older sessions, and never adds it.
+**The Coverage tag:** replaced by the field. The clinic only used it to see who covered. The app doesn't read or add it.
 
 **Existing sessions** show the type worked out above. Nothing is written to Clockify for them until someone saves one.
 

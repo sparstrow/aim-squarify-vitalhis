@@ -21,7 +21,7 @@ class FakeClockify {
   }
   async createEntry(_ws: string, userId: string, body: EntryUpdate): Promise<ApiEntry> {
     this.creates.push({ userId, body });
-    return { id: `c${++this.seq}`, projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: [], timeInterval: { start: body.start, end: body.end }, customFieldValues: [] };
+    return { id: `c${++this.seq}`, projectId: body.projectId, taskId: body.taskId, billable: body.billable, timeInterval: { start: body.start, end: body.end }, customFieldValues: [] };
   }
 }
 

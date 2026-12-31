@@ -420,7 +420,7 @@ function ReviewCard({ list, open }: { list: LeftOff[]; open: OpenSession }) {
 
 const sessionText = (s: LeftOff) => [`${formatDate(s.startAt)}, ${formatTime(s.startAt)}`, s.serviceName ?? 'No service', s.staffName, formatDuration(s.durationSeconds)].filter(Boolean).join(' · ');
 const whyReview = (s: LeftOff) =>
-  s.reason === 'unknown_status' ? `Status: ${s.status}` : s.tag ? `Status “${s.status}”, tag “${s.tag}”` : `Status “${s.status}”, on a cancellation fee service`;
+  s.reason === 'unknown_status' ? `Status: ${s.status}` : `Status “${s.status}”, on a cancellation fee service`;
 
 function LeftOffCard({ week, open }: { week: InvoiceWeek; open: OpenSession }) {
   const qc = useQueryClient();
@@ -451,7 +451,7 @@ function LeftOffCard({ week, open }: { week: InvoiceWeek; open: OpenSession }) {
                 {g.list.map((s) => (
                   <li key={s.id}>
                     <SessionLink id={s.id} open={open}>
-                      {[s.clientName ?? 'No client', sessionText(s), s.reason === 'tag' ? s.tag : s.status].filter(Boolean).join(' · ')}
+                      {[s.clientName ?? 'No client', sessionText(s), s.status].filter(Boolean).join(' · ')}
                     </SessionLink>
                   </li>
                 ))}

@@ -99,7 +99,7 @@ export const SETTINGS_AREAS: SettingsArea[] = [
       },
       {
         label: 'Billing',
-        pages: [{ to: '/settings/invoices', label: 'Invoices', icon: Receipt, permission: 'users.manage', keywords: 'invoice square title due days round rounding description registration number service names groups session status billed tags billing' }],
+        pages: [{ to: '/settings/invoices', label: 'Invoices', icon: Receipt, permission: 'users.manage', keywords: 'invoice square title due days round rounding description registration number service names groups session status billed billing' }],
       },
       {
         label: 'Communications',
@@ -108,7 +108,7 @@ export const SETTINGS_AREAS: SettingsArea[] = [
       {
         label: 'Integrations',
         pages: [
-          { to: '/settings/name-rules', label: 'Clockify names', icon: Tags, permission: 'users.manage', keywords: 'name rules assistant service cancelled cancellation fees tags setting words' },
+          { to: '/settings/name-rules', label: 'Clockify names', icon: Tags, permission: 'users.manage', keywords: 'name rules assistant service cancelled cancellation fees status setting words' },
           { to: '/settings/ask-vitalhis', label: 'Ask VitalHIS', icon: Sparkles, permission: 'users.manage', keywords: 'ai chat questions provider' },
         ],
       },

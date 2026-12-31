@@ -75,9 +75,6 @@ function InvoicingForm({ settings, disabled, onSave }: { settings: ClinicSetting
 
       <SettingsCard id="invoice-skip" title="What is billed" help={HELP.invoiceSkip}>
           <StatusSummary settings={settings} />
-          <Row wide id="invoice-skip-tags" label="Not billed without a status: these tags" help={HELP.invoiceSkipTags}>
-            <ListField lines id="invoice-skip-tags" value={v.skipTags} disabled={disabled} onEdit={draft.edit('skipTags')} />
-          </Row>
           <Row wide id="invoice-skip-services" label="Never billed: these services" help={HELP.invoiceSkipServices}>
             <ListField lines id="invoice-skip-services" value={v.skipServices} disabled={disabled} onEdit={draft.edit('skipServices')} />
           </Row>

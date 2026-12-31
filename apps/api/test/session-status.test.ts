@@ -116,7 +116,7 @@ class FakeClockify implements ClockifyClient {
       customFieldValues: e.custom,
     };
   }
-  async updateEntry(_ws: string, id: string, body: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, body: EntryUpdate & { tagIds: string[] }) {
     this.updates.push({ id, body });
     const e = this.entries.get(id)!;
     Object.assign(e, {
@@ -138,7 +138,7 @@ class FakeClockify implements ClockifyClient {
       projectId: body.projectId!,
       taskId: body.taskId,
       billable: body.billable,
-      tagIds: body.tagIds,
+      tagIds: [],
       start: body.start,
       end: body.end,
       custom: body.customFields,
@@ -150,9 +150,6 @@ class FakeClockify implements ClockifyClient {
   }
   async listTasks(_ws: string, projectId: string) {
     return TASKS[projectId] ?? [];
-  }
-  async listTags() {
-    return TAGS;
   }
   async deleteEntry() {}
   async listProjectsForSync() {
@@ -376,8 +373,8 @@ describe('Session Status (configured)', () => {
       label: 'Cancellation - Less than 24hr Notice (Billable)',
       kind: 'cancelled',
     });
-    expect(ownerById.get(await idOf('past-legacy-tag')).status).toBeNull();
-    expect(ownerById.get(await idOf('past-legacy-cancel')).status).toEqual({ label: 'Cancelled', kind: 'cancelled' });
+    // No status, only tags: tags aren't read.
+    for (const id of ['past-legacy-tag', 'past-legacy-cancel']) expect(ownerById.get(await idOf(id)).status).toEqual({ label: 'Completed', kind: 'completed' });
 
     // No-billing user sees stripped status in list, detail, calendar and export.
     const cancelId = await idOf('past-cancel-bill');
@@ -414,52 +411,45 @@ describe('Session Status (configured)', () => {
       cid: string;
       status: string | null;
       task: string | null;
-      tags: string[];
       start: string;
       end: string | null;
     }[] = [
-      { cid: 'c1', status: null, task: 'Speech Therapy - Clinic', tags: [], start: past(0), end: past(1) },
-      { cid: 'c2', status: null, task: 'Speech Therapy - Clinic', tags: [], start: future(0), end: future(1) },
-      { cid: 'c3', status: null, task: 'Speech Therapy - Clinic', tags: [], start: past(0), end: null },
-      { cid: 'c4', status: 'Completed', task: 'Speech Therapy - Clinic', tags: [], start: past(0), end: past(1) },
-      { cid: 'c5', status: 'completed', task: 'Speech Therapy - Clinic', tags: [], start: future(0), end: future(1) },
-      { cid: 'c6', status: 'Completed', task: 'Speech Therapy - Clinic', tags: ['Booked off'], start: past(0), end: past(1) },
-      { cid: 'c7', status: null, task: 'Speech Therapy - Clinic', tags: ['Booked off'], start: past(0), end: past(1) },
-      { cid: 'c8', status: null, task: 'Speech Therapy - Clinic', tags: ['Booked off'], start: future(0), end: future(1) },
-      { cid: 'c9', status: null, task: 'Speech Therapy - Clinic', tags: ['Cancel - 24hr'], start: past(0), end: past(1) },
-      { cid: 'c10', status: null, task: 'Speech Therapy - Clinic', tags: ['Cancel - 24hr'], start: future(0), end: future(1) },
-      { cid: 'c11', status: null, task: 'Cancellation fee - Late', tags: [], start: past(0), end: past(1) },
-      { cid: 'c12', status: 'No Show', task: 'Speech Therapy - Clinic', tags: [], start: past(0), end: past(1) },
-      { cid: 'c13', status: 'To Be Confirmed', task: 'Speech Therapy - Clinic', tags: [], start: future(0), end: future(1) },
-      { cid: 'c14', status: 'Cancellation - More than 24hr Notice (Non-Billable)', task: 'Speech Therapy - Clinic', tags: [], start: past(0), end: past(1) },
-      { cid: 'c15', status: 'Cancellation - Less than 24hr Notice (Billable)', task: 'Speech Therapy - Clinic', tags: [], start: future(0), end: future(1) },
-      { cid: 'c16', status: 'Free Emergency Cancellation', task: 'Speech Therapy - Clinic', tags: [], start: past(0), end: past(1) },
+      { cid: 'c1', status: null, task: 'Speech Therapy - Clinic', start: past(0), end: past(1) },
+      { cid: 'c2', status: null, task: 'Speech Therapy - Clinic', start: future(0), end: future(1) },
+      { cid: 'c3', status: null, task: 'Speech Therapy - Clinic', start: past(0), end: null },
+      { cid: 'c4', status: 'Completed', task: 'Speech Therapy - Clinic', start: past(0), end: past(1) },
+      { cid: 'c5', status: 'completed', task: 'Speech Therapy - Clinic', start: future(0), end: future(1) },
+      { cid: 'c11', status: null, task: 'Cancellation fee - Late', start: past(0), end: past(1) },
+      { cid: 'c12', status: 'No Show', task: 'Speech Therapy - Clinic', start: past(0), end: past(1) },
+      { cid: 'c13', status: 'To Be Confirmed', task: 'Speech Therapy - Clinic', start: future(0), end: future(1) },
+      { cid: 'c14', status: 'Cancellation - More than 24hr Notice (Non-Billable)', task: 'Speech Therapy - Clinic', start: past(0), end: past(1) },
+      { cid: 'c15', status: 'Cancellation - Less than 24hr Notice (Billable)', task: 'Speech Therapy - Clinic', start: future(0), end: future(1) },
+      { cid: 'c16', status: 'Free Emergency Cancellation', task: 'Speech Therapy - Clinic', start: past(0), end: past(1) },
     ];
     for (const c of cases) {
       await t.db.query(
-        `INSERT INTO clockify_time_entries (workspace_id, clockify_id, task_name, tags, start_at, end_at, billable, session_status, raw, source_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, true, $7, '{}'::jsonb, 'test')`,
-        [WS, c.cid, c.task, c.tags, c.start, c.end, c.status],
+        `INSERT INTO clockify_time_entries (workspace_id, clockify_id, task_name, start_at, end_at, billable, session_status, raw, source_hash)
+         VALUES ($1, $2, $3, $4, $5, true, $6, '{}'::jsonb, 'test')`,
+        [WS, c.cid, c.task, c.start, c.end, c.status],
       );
     }
     const { rows } = await t.db.query<{
       clockify_id: string;
       session_status: string | null;
       task_name: string | null;
-      tags: string[];
       end_at: Date | null;
       sql_billable: string | null;
       sql_nobill: string | null;
     }>(
-      `SELECT e.clockify_id, e.session_status, e.task_name, e.tags, e.end_at,
+      `SELECT e.clockify_id, e.session_status, e.task_name, e.end_at,
               ${shownStatusSql('e', DEFAULT_NAME_RULES, true)} AS sql_billable,
               ${shownStatusSql('e', DEFAULT_NAME_RULES, false)} AS sql_nobill
          FROM clockify_time_entries e`,
     );
     expect(rows).toHaveLength(cases.length);
     for (const r of rows) {
-      expect(r.sql_billable, `${r.clockify_id} billable`).toBe(rowStatus(r, DEFAULT_NAME_RULES, true)?.label ?? null);
-      expect(r.sql_nobill, `${r.clockify_id} no-billing`).toBe(rowStatus(r, DEFAULT_NAME_RULES, false)?.label ?? null);
+      expect(r.sql_billable, `${r.clockify_id} billable`).toBe(rowStatus(r, DEFAULT_NAME_RULES, true).label);
+      expect(r.sql_nobill, `${r.clockify_id} no-billing`).toBe(rowStatus(r, DEFAULT_NAME_RULES, false).label);
     }
   });
 
@@ -474,18 +464,6 @@ describe('Session Status (configured)', () => {
       })
     ).json();
     expect(sched.appointments.map((a: any) => a.status?.label)).toEqual(['Scheduled']);
-
-    // Filter: is_empty (null status from legacy non-cancel tag)
-    const empty = (
-      await t.app.inject({
-        method: 'POST',
-        url: '/api/appointments/query',
-        headers: owner,
-        payload: { ...queryRange, filter: { match: 'all', items: [{ field: 'status', op: 'is_empty', values: [] }] } },
-      })
-    ).json();
-    expect(empty.appointments).toHaveLength(1);
-    expect(empty.appointments[0].status).toBeNull();
 
     // Filter by stripped name works for no-billing user; "(Billable)" does not leak.
     const noBillLeak = (
@@ -517,12 +495,10 @@ describe('Session Status (configured)', () => {
     ).json();
     expect(grouped.groups.map((g: any) => g.key)).toEqual([
       'Cancellation - Less than 24hr Notice (Billable)',
-      'Cancelled',
       'Completed',
       'No Show',
       'Scheduled',
       'To Be Confirmed',
-      null,
     ]);
 
     // Sort by status asc (nulls last)
@@ -536,19 +512,18 @@ describe('Session Status (configured)', () => {
     ).json();
     expect(sorted.appointments.map((a: any) => a.status?.label ?? null)).toEqual([
       'Cancellation - Less than 24hr Notice (Billable)',
-      'Cancelled',
+      'Completed',
+      'Completed',
       'Completed',
       'No Show',
       'Scheduled',
       'To Be Confirmed',
-      null,
     ]);
 
-    // Facets: no-billing user gets stripped names, null last
+    // Facets: no-billing user gets stripped names
     const facets = (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: noBill, payload: queryRange })).json();
     expect(facets.status.map((b: any) => b.value)).not.toContain('Cancellation - Less than 24hr Notice (Billable)');
     expect(facets.status.map((b: any) => b.value)).toContain('Cancellation - Less than 24hr Notice');
-    expect(facets.status.at(-1)).toEqual({ value: null, count: 1 });
 
     // Search is unaffected by status
     const searched = (
@@ -582,7 +557,6 @@ describe('Session Status (configured)', () => {
         start: before.start,
         end: before.end,
         billable: true,
-        tagIds: [],
         location: 'Main Clinic',
         room: 'Room 1',
         status: 'No Show',
@@ -622,7 +596,6 @@ describe('Session Status (configured)', () => {
         start: before.start,
         end: before.end,
         billable: true,
-        tagIds: [],
         location: 'West Clinic',
         room: null,
       },
@@ -643,7 +616,6 @@ describe('Session Status (configured)', () => {
         taskId: 't1',
         start: before.start,
         end: before.end,
-        tagIds: [],
         location: 'West Clinic',
         room: null,
         status: 'Made Up Status',
@@ -673,7 +645,6 @@ describe('Session Status (configured)', () => {
         taskId: 't1',
         start: before.start,
         end: before.end,
-        tagIds: [],
         location: 'Main Clinic',
         room: 'Room 1',
         status: 'Cancellation - Less than 24hr Notice',
@@ -724,7 +695,6 @@ describe('Session Status (configured)', () => {
         staffId,
         projectId: 'p1',
         taskId: 't1',
-        tagIds: [],
         location: null,
         room: null,
         sessions: [{ start: future(5), end: future(6) }],
@@ -747,7 +717,6 @@ describe('Session Status (configured)', () => {
         staffId,
         projectId: 'p1',
         taskId: 't1',
-        tagIds: [],
         location: null,
         room: null,
         status: 'Cancellation - Less than 24hr Notice',
@@ -769,7 +738,6 @@ describe('Session Status (configured)', () => {
         staffId,
         projectId: 'p1',
         taskId: 't1',
-        tagIds: [],
         location: null,
         room: null,
         status: 'Invalid',
@@ -892,7 +860,6 @@ describe('Session Status (options unavailable when none chosen)', () => {
         staffId,
         projectId: 'p1',
         taskId: 't1',
-        tagIds: [],
         location: null,
         room: null,
         sessions: [{ start: future(9), end: future(10) }],
@@ -969,7 +936,7 @@ describe('Session Status (not configured)', () => {
       method: 'PATCH',
       url: `/api/appointments/${entryId}`,
       headers: owner,
-      payload: { projectId: 'p1', taskId: 't1', start: e.start, end: e.end, tagIds: [], location: null, room: null, status: 'No Show' },
+      payload: { projectId: 'p1', taskId: 't1', start: e.start, end: e.end, location: null, room: null, status: 'No Show' },
     });
     expect(p.statusCode).toBe(409);
     expect(p.json().error.code).toBe('not_configured');
@@ -991,7 +958,6 @@ describe('Session Status (not configured)', () => {
         staffId,
         projectId: 'p1',
         taskId: 't1',
-        tagIds: [],
         location: null,
         room: null,
         status: 'No Show',

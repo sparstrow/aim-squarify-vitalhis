@@ -95,7 +95,7 @@ export const clinicSettingsSchema = z.object({
     .refine((n) => n === 0 || (n >= IDLE_SIGN_OUT_MIN && n <= IDLE_SIGN_OUT_MAX), { message: `Pick ${IDLE_SIGN_OUT_MIN} to ${IDLE_SIGN_OUT_MAX} minutes, or 0 for off` }),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
-  /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */
+  /** How the app reads Clockify service and status names (assistant service, cancellations, settings). */
   nameRules: nameRulesSchema,
   /** Cancellation policy: what picking a Session Status does to billing. */
   statusBilling: statusBillingSchema,

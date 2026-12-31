@@ -36,4 +36,4 @@ Booking itself is unchanged: the form calls `POST /api/appointments` once for th
 
 ## Notes
 - Cancellation-tagged sessions are still treated as sessions until they are made non-billable or removed.
-- The assistant's session takes the same location, room, tags and billable setting as the therapist's.
+- The assistant's session takes the same location, room and billable setting as the therapist's.

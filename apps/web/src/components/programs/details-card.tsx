@@ -3,7 +3,6 @@ import { PROGRAM_NAME_MAX, type NamedOption, type ProgramDetail, type ProgramOpt
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
 import { HelpTarget } from '@/components/help/help-target';
 import { hasAnyBookedRow, hasAnyBookedStaff, type DraftDetails } from './draft';
 import { PROGRAMS_HELP } from './help';
@@ -14,17 +13,11 @@ export function DetailsCard({
   detail,
   details,
   options,
-  tags,
-  tagsLoading,
-  tagsUnavailable,
   onChange,
 }: {
   detail: ProgramDetail;
   details: DraftDetails;
   options: ProgramOptions;
-  tags: readonly NamedOption[];
-  tagsLoading: boolean;
-  tagsUnavailable: boolean;
   onChange: (patch: Partial<DraftDetails>) => void;
 }) {
   const ids = useId();
@@ -95,30 +88,6 @@ export function DetailsCard({
                 />
               </div>
             </LockedHint>
-          </div>
-
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor={`${ids}-tag`}>
-              <HelpTarget help={PROGRAMS_HELP.tag}>Tag</HelpTarget>
-            </Label>
-            {tagsLoading ? (
-              <Skeleton className="h-9 w-full" />
-            ) : (
-              <LockedHint locked={lockCampFields} reason={LOCKED_BOOKED_DETAILS_REASON} className="w-full">
-                <div className="w-full">
-                  <OptionalCombobox
-                    id={`${ids}-tag`}
-                    value={details.tagId}
-                    fallbackName={details.tagName}
-                    options={tags}
-                    placeholder={tagsUnavailable && !details.tagId ? 'Unavailable' : 'Not set'}
-                    searchPlaceholder="Search tags…"
-                    disabled={lockCampFields || (tagsUnavailable && !details.tagId)}
-                    onChange={(tagId, tagName) => onChange({ tagId, tagName })}
-                  />
-                </div>
-              </LockedHint>
-            )}
           </div>
 
           {/* A weekly group's place changes with its pattern: Change group. */}

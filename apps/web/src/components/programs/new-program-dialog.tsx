@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 import { PROGRAMS_HELP } from './help';
 import { OptionalCombobox, ProgramLocationSelect, ProgramRoomSelect } from './pickers';
 import { WeeklyFields, weeklyInput, weeklyIssue, type WeeklyValues } from './weekly-fields';
-import { programDetailKey, programsListKey, useProgramOptions, useProgramTags } from './queries';
+import { programDetailKey, programsListKey, useProgramOptions } from './queries';
 
 const newWeekly = (): WeeklyValues => ({ weekday: 1, start: '16:00', end: '17:00', startsOn: toInputDate(new Date()), endsOn: '', leadStaffId: null });
 
@@ -29,22 +29,17 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [name, setName] = useState('');
   const [clientId, setClientId] = useState<string | null>(null);
   const [serviceId, setServiceId] = useState<string | null>(null);
-  const [tagId, setTagId] = useState<string | null>(null);
-  const [tagName, setTagName] = useState<string | null>(null);
   const [location, setLocation] = useState<string | null>(null);
   const [room, setRoom] = useState<string | null>(null);
   const [repeats, setRepeats] = useState(false);
   const [weekly, setWeekly] = useState<WeeklyValues>(newWeekly);
 
   const options = useProgramOptions(open);
-  const tagsQuery = useProgramTags(open);
 
   const reset = () => {
     setName('');
     setClientId(null);
     setServiceId(null);
-    setTagId(null);
-    setTagName(null);
     setLocation(null);
     setRoom(null);
     setRepeats(false);
@@ -73,8 +68,6 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
       name: name.trim(),
       clientId,
       serviceId,
-      tagId,
-      tagName,
       location,
       room,
       weekly: repeats ? weeklyInput(weekly) : null,
@@ -175,43 +168,18 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor={`${ids}-service`}>
-                  <HelpTarget help={PROGRAMS_HELP.service}>Service</HelpTarget>
-                </Label>
-                <OptionalCombobox
-                  id={`${ids}-service`}
-                  value={serviceId}
-                  options={options.data.services}
-                  placeholder="Not set"
-                  searchPlaceholder="Search services…"
-                  onChange={(id) => setServiceId(id)}
-                />
-              </div>
-
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor={`${ids}-tag`}>
-                  <HelpTarget help={PROGRAMS_HELP.tag}>Tag</HelpTarget>
-                </Label>
-                {tagsQuery.isLoading ? (
-                  <Skeleton className="h-9 w-full" />
-                ) : (
-                  <OptionalCombobox
-                    id={`${ids}-tag`}
-                    value={tagId}
-                    fallbackName={tagName}
-                    options={tagsQuery.tags}
-                    placeholder={tagsQuery.unavailable ? 'Unavailable' : 'Not set'}
-                    searchPlaceholder="Search tags…"
-                    disabled={tagsQuery.unavailable}
-                    onChange={(id, label) => {
-                      setTagId(id);
-                      setTagName(label);
-                    }}
-                  />
-                )}
-              </div>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={`${ids}-service`}>
+                <HelpTarget help={PROGRAMS_HELP.service}>Service</HelpTarget>
+              </Label>
+              <OptionalCombobox
+                id={`${ids}-service`}
+                value={serviceId}
+                options={options.data.services}
+                placeholder="Not set"
+                searchPlaceholder="Search services…"
+                onChange={(id) => setServiceId(id)}
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

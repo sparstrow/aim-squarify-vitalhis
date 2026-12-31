@@ -25,13 +25,13 @@ export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
  * `startTime` / `endTime` are clinic clock times ("HH:MM"); `amount` is in dollars and needs billing access.
  * `warnings` is a warning kind (notes left out), empty = nothing to check; it needs `schedule.plan`.
  */
-export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'type', 'coveringFor', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date', 'warnings'] as const;
+export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'type', 'coveringFor', 'billable', 'startTime', 'endTime', 'duration', 'amount', 'date', 'warnings'] as const;
 export type AppointmentFilterField = (typeof APPOINTMENT_FILTER_FIELDS)[number];
 
 export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'date', 'billable'] as const;
 export type AppointmentGroupBy = (typeof APPOINTMENT_GROUP_BY)[number];
 
-export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'billable', 'tags', 'duration', 'amount', 'warnings'] as const;
+export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'billable', 'duration', 'amount', 'warnings'] as const;
 export type AppointmentSortKey = (typeof APPOINTMENT_SORT_KEYS)[number];
 
 export const appointmentFilterTreeSchema = filterTreeSchema(APPOINTMENT_FILTER_FIELDS);
@@ -103,7 +103,6 @@ export const appointmentSchema = z.object({
   room: z.string().nullable(),
   /** What to show (`shownStatus`), without "(Billable)" words for people without billing.status. Null: not known. */
   status: z.object({ label: z.string(), kind: z.enum(SESSION_STATUS_KINDS) }).nullable(),
-  tags: z.array(z.string()),
   /** Null without billing.status. */
   billable: z.boolean().nullable(),
   amountCents: z.number().int().nullable(),
@@ -196,7 +195,6 @@ export const appointmentsFacetsResponseSchema = z.object({
   type: z.array(facetBucketSchema),
   /** Coverage only: whose session it was (null = not known). */
   coveringFor: z.array(facetBucketSchema),
-  tags: z.array(facetBucketSchema),
   startTime: z.array(facetBucketSchema),
   endTime: z.array(facetBucketSchema),
   /** Sessions per warning kind (null = nothing to check). Only with `schedule.plan`. */
@@ -249,7 +247,6 @@ export type SyncStatus = z.infer<typeof syncStatusSchema>;
 export const appointmentDetailSchema = appointmentSchema.extend({
   projectId: z.string().nullable(),
   taskId: z.string().nullable(),
-  tagIds: z.array(z.string()),
   /** The Session Status saved in Clockify (same words left out as `status`), or null when blank. */
   savedStatus: z.string().nullable(),
   /** Locked in Clockify (approved, or in a locked period): can't be edited here. */
@@ -265,7 +262,7 @@ const optionalText = z
   .nullable()
   .transform((v) => (v ? v.replace(/\s+/g, ' ') : null));
 
-/** The full editable state of a session. Fields not here (staff, notes) are kept as they are in Clockify. */
+/** The full editable state of a session. Fields not here (staff, notes, Clockify's tags) are kept as they are in Clockify. */
 export const appointmentUpdateSchema = z
   .object({
     projectId: clockifyId,
@@ -274,7 +271,6 @@ export const appointmentUpdateSchema = z
     end: z.iso.datetime({ offset: true }),
     /** Left out to keep it as it is. Needs billing.status. */
     billable: z.boolean().optional(),
-    tagIds: z.array(clockifyId).max(50),
     location: optionalText,
     room: optionalText,
     /** One of the edit options' statuses, as listed there. Left out to keep it as it is. */
@@ -302,7 +298,6 @@ export type AppointmentSaved = AppointmentDetail & { cancellations?: Cancellatio
 
 /** Most sessions one bulk edit can change (the largest page). */
 export { BULK_EDIT_MAX };
-export const TAG_MODES = ['add', 'remove', 'replace'] as const;
 
 /** Only the fields present are changed; everything else on each session stays as it is. */
 export const appointmentBulkChangesSchema = z
@@ -317,10 +312,8 @@ export const appointmentBulkChangesSchema = z
     /** As on a single session: false charges the fee and keeps each client's free one. */
     useFree: z.boolean().optional(),
     ...sessionTypeChange,
-    tags: z.object({ mode: z.enum(TAG_MODES), tagIds: z.array(clockifyId).max(50) }).optional(),
   })
-  .refine((c) => Object.entries(c).some(([k, v]) => k !== 'useFree' && v !== undefined), { message: 'pick at least one field to change' })
-  .refine((c) => !c.tags || c.tags.mode === 'replace' || c.tags.tagIds.length > 0, { message: 'pick tags', path: ['tags'] });
+  .refine((c) => Object.entries(c).some(([k, v]) => k !== 'useFree' && v !== undefined), { message: 'pick at least one field to change' });
 export type AppointmentBulkChanges = z.input<typeof appointmentBulkChangesSchema>;
 
 export const appointmentBulkUpdateSchema = z.object({
@@ -371,11 +364,9 @@ export type AppointmentBulkDeleteResult = z.infer<typeof appointmentBulkDeleteRe
 export const namedOptionSchema = z.object({ id: z.string(), name: z.string() });
 export type NamedOption = z.infer<typeof namedOptionSchema>;
 
-/** Choices for the edit form: Clockify projects (clients) and tags. Services come per client. */
+/** Choices for the edit form: Clockify projects (clients) and statuses. Services come per client. */
 export const editOptionsSchema = z.object({
   clients: z.array(namedOptionSchema),
-  /** `canAdd` false: an old tag, which can only be taken off a session. */
-  tags: z.array(namedOptionSchema.extend({ canAdd: z.boolean() })),
   /** Session Status choices, in Clockify's order. Empty when the field isn't set up: hide the control. */
   statuses: z.array(z.string()),
   /** The one a new session gets unless another is picked; null when the field isn't set up. */
@@ -413,7 +404,7 @@ const sessionTime = z
   .refine((t) => new Date(t.end).getTime() - new Date(t.start).getTime() <= 24 * 3_600_000, { message: 'a session is at most 24 hours', path: ['end'] });
 
 /**
- * New sessions for one therapist and client: the same service, place and tags at each time in
+ * New sessions for one therapist and client: the same service and place at each time in
  * `sessions` (one for a single booking, several for a repeating series).
  */
 export const appointmentCreateSchema = z
@@ -425,7 +416,6 @@ export const appointmentCreateSchema = z
     taskId: clockifyId,
     /** Billable unless said otherwise. Needs billing.status. */
     billable: z.boolean().optional(),
-    tagIds: z.array(clockifyId).max(50),
     location: optionalText,
     room: optionalText,
     /** Left out: the default status. */

@@ -40,7 +40,6 @@ export interface BookSessionInput {
   staff: { clockifyUserId: string; name: string };
   project: { id: string; name: string };
   task: { id: string; name: string };
-  tags: { id: string; name: string }[];
   billable: boolean;
   start: Date;
   end: Date;
@@ -75,7 +74,6 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
     staff,
     project,
     task,
-    tags,
     billable,
     start,
     end,
@@ -140,7 +138,6 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       description: '',
       projectId: project.id,
       taskId: task.id,
-      tagIds: tags.map((t) => t.id),
       customFields,
     });
   } catch (err) {
@@ -161,7 +158,6 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       staff,
       project,
       task,
-      tags,
       billable,
       end: end.toISOString(),
       customFields,

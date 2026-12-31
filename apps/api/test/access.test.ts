@@ -33,7 +33,6 @@ const entries = [
     timeInterval: { start: new Date(Date.now() - DAY).toISOString(), end: new Date(Date.now() - DAY + 3600_000).toISOString(), duration: 3600 },
     rate: 18000,
     amount: 18000,
-    tags: [],
   },
 ];
 
@@ -63,7 +62,6 @@ class FakeClockify implements ClockifyClient {
   };
   listProjects = async () => [];
   listTasks = async () => [];
-  listTags = async () => [];
 }
 
 class FakeMailer implements Mailer {

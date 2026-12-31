@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  canAddTag,
   closedAt,
   isTherapistOff,
   serviceKey,
@@ -33,8 +32,7 @@ import { loadOtherWays } from '../lib/other-ways.ts';
 import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
-import { byTherapistSql, during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql, withoutCancelTags } from '../lib/time-off-sessions.ts';
-import { rawTags } from '../lib/clockify-entry.ts';
+import { byTherapistSql, during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
 import { followProgramRow } from '../lib/program-booking.ts';
 import type { EntryRow, Target } from './appointment-edit.ts';
 
@@ -69,7 +67,6 @@ export const asItIs = (row: EntryRow): Target => ({
   start: row.start_at.toISOString(),
   end: row.end_at!.toISOString(),
   billable: row.billable,
-  tagIds: rawTags(row.raw).map((t) => t.id),
   location: row.location,
   room: row.room,
   status: row.session_status,
@@ -301,7 +298,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     return task;
   }
 
-  /** Books the session in place of a marked or cancelled one: same client, service (or the same therapy somewhere else), length, tags (not the ones that say cancelled) and billing. */
+  /** Books the session in place of a marked or cancelled one: same client, service (or the same therapy somewhere else), length and billing. */
   async function bookInPlace(
     req: FastifyRequest,
     row: EntryRow,
@@ -360,7 +357,6 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
       project: { id: row.clockify_project_id, name: row.project_name },
       task,
-      tags: rawTags(row.raw).filter((x) => canAddTag(x.name, settings.nameRules)),
       billable: before.billable,
       start,
       end,
@@ -385,7 +381,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       // They had it, cancelled, and can take it after all: that session goes ahead again.
       const back = await kit.loadRow(res.entry.id);
       const billing = { ...(undoBefore(back) ?? { taskId: back.clockify_task_id, billable: before.billable }), ...(d.serviceId ? { taskId: task.id } : {}) };
-      await kit.apply(req, back, { ...asItIs(back), ...billing, tagIds: withoutCancelTags(rawTags(back.raw), settings.nameRules).map((x) => x.id), location: d.location, room: d.room, status }, settings, { via: 'time_off' }, null);
+      await kit.apply(req, back, { ...asItIs(back), ...billing, location: d.location, room: d.room, status }, settings, { via: 'time_off' }, null);
       return back.id;
     }
     if (taken[0]?.off) throw new HttpError(409, 'duplicate_cancelled', 'There’s a cancelled session with this therapist at that time. Change its status instead, or pick another time.');

@@ -41,7 +41,6 @@ function makeEntry(
     timeInterval: { start: start.toISOString(), end: new Date(start.getTime() + dur * 1000).toISOString(), duration: dur },
     rate: opts.amount ?? 16000,
     amount: opts.amount ?? (opts.billable === false ? 0 : 16000),
-    tags: [],
     customFields: [
       ...(opts.location !== undefined ? [{ customFieldId: LOC, value: opts.location }] : []),
       ...(opts.room !== undefined ? [{ customFieldId: ROOM, value: opts.room }] : []),
@@ -87,7 +86,6 @@ class FakeClockify implements ClockifyClient {
   };
   listProjects = async () => [];
   listTasks = async () => [];
-  listTags = async () => [];
 }
 
 const RANGE = { from: '2026-06-01T00:00:00.000Z', to: '2026-06-30T00:00:00.000Z' };
@@ -272,16 +270,7 @@ describe('appointments: every column sorts and filters', () => {
   };
   const where = (field: string, values: string[], op = 'is') => ({ filter: { match: 'all', items: [{ field, op, values }] } });
 
-  beforeAll(async () => {
-    await t.db.query(`UPDATE clockify_time_entries SET tags = '{Parent meeting,Virtual}' WHERE clockify_id = 'a1'`);
-    await t.db.query(`UPDATE clockify_time_entries SET tags = '{virtual}' WHERE clockify_id = 'a3'`);
-  });
-  afterAll(async () => void (await t.db.query(`UPDATE clockify_time_entries SET tags = '{}'`)));
-
-  it('filters by tag, clock time and amount', async () => {
-    expect((await ids(where('tags', ['VIRTUAL']))).sort()).toEqual((await rowIds('a1', 'a3')).sort());
-    expect((await ids(where('tags', ['Parent meeting'], 'is_not'))).sort()).toEqual((await rowIds('a2', 'a3', 'a4', 'a5')).sort());
-    expect((await ids(where('tags', [], 'is_empty'))).sort()).toEqual((await rowIds('a2', 'a4', 'a5')).sort());
+  it('filters by clock time and amount', async () => {
     // 10:00 clinic time is 14:00 UTC.
     expect(await ids(where('startTime', ['10:00']))).toEqual(await rowIds('a1'));
     expect(await ids(where('endTime', ['11:00']))).toEqual(await rowIds('a1'));
@@ -294,14 +283,17 @@ describe('appointments: every column sorts and filters', () => {
     expect((await ids({ sort: { key: 'startTime', dir: 'asc' } }))[0]).toBe((await rowIds('a1'))[0]);
     expect((await ids({ sort: { key: 'startTime', dir: 'desc' }, groupBy: 'client' }))).toHaveLength(5);
     expect((await ids({ sort: { key: 'endTime', dir: 'asc' }, groupBy: 'date' }))).toHaveLength(5);
-    expect((await ids({ sort: { key: 'tags', dir: 'asc' } })).slice(0, 2)).toEqual(await rowIds('a1', 'a3'));
     for (const key of ['location', 'room', 'billable']) expect(await ids({ sort: { key, dir: 'asc' } })).toHaveLength(5);
   });
 
-  it('offers tags and clock times in the facets', async () => {
+  it('no longer knows tags', async () => {
+    const ask = (extra: object) => t.app.inject({ method: 'POST', url: '/api/appointments/query', headers: headersA, payload: { ...RANGE, ...extra } });
+    expect((await ask(where('tags', ['x']))).statusCode).toBe(400);
+    expect((await ask({ sort: { key: 'tags', dir: 'asc' } })).statusCode).toBe(400);
+  });
+
+  it('offers clock times in the facets', async () => {
     const body = (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersA, payload: RANGE })).json();
-    expect(body.tags).toContainEqual({ value: 'Parent meeting', count: 1 });
-    expect(body.tags.at(-1)).toEqual({ value: null, count: 3 });
     expect(body.startTime).toContainEqual({ value: '10:00', count: 1 });
   });
 });

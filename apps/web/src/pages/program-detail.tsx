@@ -42,7 +42,7 @@ import {
 } from '@/components/programs/draft-actions';
 import { PROGRAMS_HELP } from '@/components/programs/help';
 import { LOCKED_BOOKED_DETAILS_REASON, LockedHint } from '@/components/programs/locked-hint';
-import { programDetailKey, programsListKey, useProgramDetail, useProgramOptions, useProgramTags } from '@/components/programs/queries';
+import { programDetailKey, programsListKey, useProgramDetail, useProgramOptions } from '@/components/programs/queries';
 import { ProgramReadOnlyView } from '@/components/programs/read-only-view';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api, ApiRequestError } from '@/lib/api';
@@ -63,7 +63,6 @@ export function ProgramDetailPage() {
   const canEdit = detail?.canEdit ?? false;
 
   const optionsQuery = useProgramOptions(allowed && canEdit);
-  const tagsQuery = useProgramTags(allowed && canEdit);
 
   const [base, setBase] = useState<ProgramDetail | null>(null);
   const [draft, setDraft] = useState<ProgramDraft | null>(null);
@@ -362,9 +361,6 @@ export function ProgramDetailPage() {
         detail={currentBase}
         details={currentDraft.details}
         options={options}
-        tags={tagsQuery.tags}
-        tagsLoading={tagsQuery.isLoading}
-        tagsUnavailable={tagsQuery.unavailable}
         onChange={(patch) => patchDraft((p) => ({ ...p, details: { ...p.details, ...patch } }))}
       />
 

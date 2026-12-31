@@ -35,7 +35,7 @@ import { clinicMonthOf, usedFreeSql } from './status-billing.ts';
  * Hours are rounded on the invoice only: the session keeps its real time. The price is the one on
  * the session (Clockify's, or ours until the sync has read it).
  *
- * The Session Status decides what is billed (`billedAs`). Tags only count for a session without one.
+ * The Session Status decides what is billed (`billedAs`).
  *
  * A cancelled session never becomes a therapy line. Late cancellations and no-shows go on an
  * invoice of their own (kind late_fees) that calls them a fee.
@@ -58,7 +58,6 @@ interface Row {
   billable: boolean;
   rate_cents: string | null;
   currency: string | null;
-  tags: string[];
   session_status: string | null;
 }
 
@@ -86,34 +85,24 @@ export interface WeekScope {
 type Built = Pick<InvoiceWeek, 'leftOff' | 'notInvoiced'> & { proposed: Proposal[] };
 
 /** Which invoice a session belongs on, or why none. */
-type BilledAs = { kind: InvoiceKind } | { off: LeftOffReason; tag?: string };
+type BilledAs = { kind: InvoiceKind } | { off: LeftOffReason };
 
 /**
- * What a session's status means for its invoice. Without a status, its tags say (how it was done
- * before the field existed). A status that its tag or service contradicts is held back: billing it
- * either way could be wrong.
+ * What a session's status means for its invoice. No status means it went ahead, unless it's on a
+ * fee service. A status that its service contradicts is held back: billing it either way could be wrong.
  */
-export function billedAs(r: Pick<Row, 'task_name' | 'tags' | 'session_status'>, { nameRules, statusBilling, invoicing }: Pick<ClinicSettings, 'nameRules' | 'statusBilling' | 'invoicing'>): BilledAs {
+export function billedAs(r: Pick<Row, 'task_name' | 'session_status'>, { nameRules, statusBilling }: Pick<ClinicSettings, 'nameRules' | 'statusBilling'>): BilledAs {
   const service = r.task_name ? serviceName(r.task_name) : null;
   const fee = statusBilling.fees.some((f) => normName(f.fee) === normName(service)) || startsWithAny(service, nameRules.cancellationServices);
-  const skipTag = r.tags.find((t) => invoicing.skipTags.some((s) => normName(s) === normName(t)));
-  const cancelTag = r.tags.find((t) => startsWithAny(t, nameRules.cancellationTags));
   const status = r.session_status;
 
-  if (!status) {
-    if (skipTag) return { off: 'tag', tag: skipTag };
-    if (fee || isLate(r, statusBilling)) return { kind: 'late_fees' };
-    if (cancelTag) return { off: 'tag', tag: cancelTag };
-    const open = r.tags.find((t) => startsWithAny(t, nameRules.unconfirmedStatuses));
-    return open ? { off: 'unconfirmed', tag: open } : { kind: 'sessions' };
-  }
+  if (!status) return { kind: fee ? 'late_fees' : 'sessions' };
   if (normName(status) === normName(statusBilling.freeStatus) || startsWithAny(status, statusBilling.notBilled)) return { off: 'status' };
-  if (isLate(r, statusBilling)) return skipTag ? { off: 'mismatch', tag: skipTag } : { kind: 'late_fees' };
+  if (isLate(r, statusBilling)) return { kind: 'late_fees' };
   if (startsWithAny(status, cancelledStatusNames(nameRules))) return { off: 'status' };
   if (startsWithAny(status, nameRules.unconfirmedStatuses)) return { off: 'unconfirmed' };
   if (normName(status) !== normName(nameRules.completedStatus)) return { off: 'unknown_status' };
-  const tag = skipTag ?? cancelTag;
-  return tag ? { off: 'mismatch', tag } : fee ? { off: 'mismatch' } : { kind: 'sessions' };
+  return fee ? { off: 'mismatch' } : { kind: 'sessions' };
 }
 
 /** What the week's billable sessions that aren't on an invoice yet would make. */
@@ -123,7 +112,7 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
   // A late one that isn't billable is read too, to say that no fee is charged.
   const { rows } = await db.query<Row>(
     `SELECT e.id, c.id AS client_id, coalesce(c.name, e.project_name) AS client_name, c.invoiced, coalesce(s.kind = 'internal', false) AS internal,
-            e.task_name, e.user_name, e.start_at, e.end_at, e.duration_seconds, e.billable, e.rate_cents, e.currency, e.tags, e.session_status
+            e.task_name, e.user_name, e.start_at, e.end_at, e.duration_seconds, e.billable, e.rate_cents, e.currency, e.session_status
        FROM clockify_time_entries e
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
        LEFT JOIN services s ON s.workspace_id = e.workspace_id AND s.name = regexp_replace(btrim(e.task_name), '\\s+', ' ', 'g')
@@ -156,8 +145,8 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
   for (const r of rows) {
     if (r.internal) continue;
     const service = r.task_name ? serviceName(r.task_name) : null;
-    const leave = (reason: LeftOffReason, tag: string | null = null) =>
-      leftOff.push({ id: r.id, clientId: r.client_id, clientName: r.client_name, startAt: r.start_at.toISOString(), serviceName: r.task_name, staffName: r.user_name, durationSeconds: r.duration_seconds, status: r.session_status, reason, tag });
+    const leave = (reason: LeftOffReason) =>
+      leftOff.push({ id: r.id, clientId: r.client_id, clientName: r.client_name, startAt: r.start_at.toISOString(), serviceName: r.task_name, staffName: r.user_name, durationSeconds: r.duration_seconds, status: r.session_status, reason });
     if (!r.client_id) { leave('no_client'); continue; }
     if (!r.invoiced) {
       if (r.billable) notInvoiced.set(r.client_id, r.client_name!);
@@ -166,7 +155,7 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
     if (skipServices.has(normName(service))) { leave('service'); continue; }
     const as = billedAs(r, settings);
     const ended = r.end_at <= new Date();
-    if ('off' in as && (ended || !isReviewReason(as.off))) { leave(as.off, as.tag); continue; }
+    if ('off' in as && (ended || !isReviewReason(as.off))) { leave(as.off); continue; }
     if (!ended) { leave('upcoming'); continue; }
     if ('off' in as) continue; // Said above.
     if (!r.billable) { leave('late_not_billable'); continue; }
@@ -353,10 +342,8 @@ export async function loadInvoices(db: DbClient, scope: WeekScope, where: { week
 /** Per invoice, its sessions that are no longer as they were billed. */
 async function changedSessions(db: DbClient, invoiceIds: string[]): Promise<Map<string, number>> {
   const settings = await loadClinicSettings(db);
-  // Tags like "Paid" are often added once the invoice exists: they don't change what was billed.
-  const rules = { ...settings, invoicing: { ...settings.invoicing, skipTags: [] } };
-  const { rows } = await db.query<{ invoice_id: string; kind: InvoiceKind; changed: boolean; task_name: string | null; tags: string[]; session_status: string | null }>(
-    `SELECT x.invoice_id, i.kind, e.task_name, e.tags, e.session_status,
+  const { rows } = await db.query<{ invoice_id: string; kind: InvoiceKind; changed: boolean; task_name: string | null; session_status: string | null }>(
+    `SELECT x.invoice_id, i.kind, e.task_name, e.session_status,
             (e.deleted_in_source_at IS NOT NULL OR NOT e.billable OR (e.start_at, e.duration_seconds, e.task_name, e.rate_cents) IS DISTINCT FROM (x.start_at, x.duration_seconds, x.service_name, x.rate_cents)) AS changed
        FROM invoice_sessions x JOIN invoices i ON i.id = x.invoice_id JOIN clockify_time_entries e ON e.id = x.entry_id
       WHERE x.invoice_id = ANY($1::uuid[]) AND x.released_at IS NULL`,
@@ -364,7 +351,7 @@ async function changedSessions(db: DbClient, invoiceIds: string[]): Promise<Map<
   );
   const out = new Map<string, number>();
   for (const r of rows) {
-    const as = billedAs(r, rules);
+    const as = billedAs(r, settings);
     if (r.changed || !('kind' in as) || as.kind !== r.kind) out.set(r.invoice_id, (out.get(r.invoice_id) ?? 0) + 1);
   }
   return out;

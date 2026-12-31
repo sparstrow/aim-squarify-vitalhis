@@ -36,14 +36,14 @@ const fake = {
 
 let monday: string;
 let seq = 0;
-const entry = (o: { project?: string; service?: string; rate?: number; billable?: boolean; tags?: string[]; day?: number; hour?: number; hours?: number; id?: string; status?: string } = {}) => {
+const entry = (o: { project?: string; service?: string; rate?: number; billable?: boolean; day?: number; hour?: number; hours?: number; id?: string; status?: string } = {}) => {
   const p = projects.find((x) => x.id === (o.project ?? 'p-a'))!;
   const start = new Date(clinicMidnight(t.config.timeZone, addDaysIso(monday, o.day ?? 0)).getTime() + (o.hour ?? 9) * 3_600_000);
   const hours = o.hours ?? 2;
   const rate = o.rate ?? 6500;
   return {
     _id: o.id ?? `i${++seq}`, userId: 'u1', userName: 'Therapist One', projectId: p.id, projectName: p.name, taskId: 't1', taskName: o.service ?? ABA,
-    billable: o.billable ?? true, rate, amount: Math.round(rate * hours), currency: 'CAD', tags: (o.tags ?? []).map((name) => ({ name })),
+    billable: o.billable ?? true, rate, amount: Math.round(rate * hours), currency: 'CAD',
     status: o.status,
     timeInterval: { start: start.toISOString(), end: new Date(start.getTime() + hours * 3_600_000).toISOString(), duration: Math.round(hours * 3600) },
   };
@@ -103,7 +103,7 @@ describe('what a week makes', () => {
   });
 
   it('a late cancellation is never written as therapy: it is a fee, on an invoice of its own', async () => {
-    await sync([entry(), entry({ day: 1, tags: [LATE] }), entry({ day: 2, service: FEE, rate: 3250 }), entry({ day: 3 }), entry({ day: 4, tags: ['Cancelled by clinic'] })]);
+    await sync([entry(), entry({ day: 1, status: LATE }), entry({ day: 2, service: FEE, rate: 3250 }), entry({ day: 3 }), entry({ day: 4, status: 'Therapist Cancellation' })]);
     await t.db.query(`UPDATE clockify_time_entries SET session_status = 'No Show' WHERE clockify_id = $1`, [entries[3]!._id]);
     const { proposed, leftOff } = await week();
     const [aba, fees] = proposed;
@@ -117,7 +117,7 @@ describe('what a week makes', () => {
       expect(l).toMatchObject({ quantity: 1, amountCents: 6500 });
     }
     // Cancelled some other way: on no invoice at all.
-    expect(leftOff.map((l) => [l.reason, l.tag])).toEqual([['tag', 'Cancelled by clinic']]);
+    expect(leftOff.map((l) => [l.reason, l.status])).toEqual([['status', 'Therapist Cancellation']]);
 
     // Even when Settings gives the fee service the name of a therapy.
     const invoicing = { ...DEFAULT_INVOICING, groups: [{ name: 'ABA', description: '', services: [{ service: ABA, label: 'ABA Services (Clinic)' }, { service: FEE, label: 'ABA Services (Clinic) ' }] }] };
@@ -129,11 +129,11 @@ describe('what a week makes', () => {
   });
 
   it('leaves off what isn’t invoiced and says why', async () => {
-    await sync([entry({ tags: ['Paid'] }), entry({ day: 1, service: 'Floater Session' }), entry({ day: 2, hours: 0.1 }), entry({ day: 3 })]);
-    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Holiday' WHERE clockify_id = $1`, [entries[3]!._id]);
+    await sync([entry({ day: 1, service: 'Floater Session' }), entry({ day: 2, hours: 0.1 }), entry({ day: 3 })]);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Holiday' WHERE clockify_id = $1`, [entries[2]!._id]);
     const w = await week();
     expect(w.proposed).toEqual([]);
-    expect(w.leftOff.map((l) => l.reason)).toEqual(['tag', 'service', 'too_short', 'status']);
+    expect(w.leftOff.map((l) => l.reason)).toEqual(['service', 'too_short', 'status']);
     await sync([entry()]);
     const { clientId } = (await week()).proposed[0]!;
     expect((await req('PUT', `/api/invoices/clients/${clientId}`, { invoiced: false })).statusCode).toBe(200);
@@ -147,48 +147,39 @@ describe('what a week makes', () => {
 });
 
 describe('the Session Status decides', () => {
-  const reasons = async () => (await week()).leftOff.map((l) => [l.reason, l.status, l.tag]);
+  const reasons = async () => (await week()).leftOff.map((l) => [l.reason, l.status]);
 
-  it('each status, without any tag, whatever the billable switch says', async () => {
+  it('each status, whatever the billable switch says', async () => {
     const off = ['Cancellation - More than 24hr Notice (Non-Billable)', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Therapist time off', 'Holiday'];
     await sync([entry({ status: 'Completed' }), entry({ day: 1, status: LATE }), entry({ day: 2, status: 'No Show' }), ...off.map((status, i) => entry({ project: 'p-b', hour: 8 + i, hours: 1, status }))]);
     const w = await week();
     expect(w.proposed.map((p) => [p.kind, p.sessions.length, p.totalCents])).toEqual([['sessions', 1, 13000], ['late_fees', 2, 13000]]);
-    expect(await reasons()).toEqual(off.map((s) => ['status', s, null]));
+    expect(await reasons()).toEqual(off.map((s) => ['status', s]));
   });
 
   it('holds back what isn’t confirmed, doesn’t match or isn’t known, and invoices the rest', async () => {
     await sync([
       entry({ status: 'Completed' }),
       entry({ day: 1, hour: 8, status: 'To Be Confirmed' }),
-      entry({ day: 1, hour: 11, tags: ['To be confirmed'] }),
-      entry({ day: 2, hour: 8, status: 'Completed', tags: ['Holiday'] }),
-      entry({ day: 2, hour: 11, status: 'Completed', tags: [LATE] }),
       entry({ day: 3, hour: 8, status: 'Completed', service: FEE, rate: 3250 }),
-      entry({ day: 3, hour: 11, status: LATE, tags: ['Waive off'] }),
       entry({ day: 4, status: 'Something new' }),
     ]);
     const w = await week();
     expect(w.proposed).toMatchObject([{ kind: 'sessions', totalCents: 13000, problems: ['no_customer'] }]);
     expect(await reasons()).toEqual([
-      ['unconfirmed', 'To Be Confirmed', null],
-      ['unconfirmed', null, 'To be confirmed'],
-      ['mismatch', 'Completed', 'Holiday'],
-      ['mismatch', 'Completed', LATE],
-      ['mismatch', 'Completed', null],
-      ['mismatch', LATE, 'Waive off'],
-      ['unknown_status', 'Something new', null],
+      ['unconfirmed', 'To Be Confirmed'],
+      ['mismatch', 'Completed'],
+      ['unknown_status', 'Something new'],
     ]);
     // Decided: it is on the next invoice.
-    await sync([entry({ status: 'Completed', tags: [] })]);
+    await sync([entry({ status: 'Completed' })]);
     expect(await reasons()).toEqual([]);
   });
 
-  it('a status wins over an old tag that agrees or no longer matters', async () => {
-    await sync([entry({ status: LATE, tags: [LATE] }), entry({ day: 1, status: 'Free Emergency Cancellation', tags: [LATE, 'Free Emergency Cancellation'] }), entry({ day: 2, status: 'Completed', tags: ['Coverage'] })]);
-    const w = await week();
-    expect(w.proposed.map((p) => [p.kind, p.totalCents])).toEqual([['sessions', 13000], ['late_fees', 6500]]);
-    expect(await reasons()).toEqual([['status', 'Free Emergency Cancellation', null]]);
+  it('no status counts as completed, whatever its tags in Clockify say', async () => {
+    await sync([{ ...entry(), tags: [{ name: LATE }, { name: 'Holiday' }] } as never, { ...entry({ day: 1, status: 'Completed' }), tags: [{ name: 'Paid' }] } as never]);
+    expect((await week()).proposed.map((p) => [p.kind, p.totalCents])).toEqual([['sessions', 26000]]);
+    expect(await reasons()).toEqual([]);
   });
 
   it('a late one that isn’t billable is named, never charged', async () => {
@@ -215,19 +206,19 @@ describe('the Session Status decides', () => {
     expect((await req('POST', '/api/invoices', { ...body, accept: [] })).statusCode).toBe(200);
   });
 
-  it('a status changed after the invoice was made is noticed; a “Paid” tag isn’t a change', async () => {
+  it('a status changed after the invoice was made is noticed', async () => {
     const e = entry({ status: 'Completed' });
     await sync([e]);
     await link();
     await make();
-    const changed = async (status: string, tags: string[]) => {
-      await t.db.query(`UPDATE clockify_time_entries SET session_status = $2, tags = $3 WHERE clockify_id = $1`, [e._id, status, tags]);
+    const changed = async (status: string) => {
+      await t.db.query(`UPDATE clockify_time_entries SET session_status = $2 WHERE clockify_id = $1`, [e._id, status]);
       return (await week()).invoices[0]!.changedSessions;
     };
-    expect(await changed('Completed', ['Paid'])).toBe(0);
-    expect(await changed('No Show', [])).toBe(1);
-    expect(await changed('To Be Confirmed', [])).toBe(1);
-    expect(await changed('Free Emergency Cancellation', [])).toBe(1);
+    expect(await changed('Completed')).toBe(0);
+    expect(await changed('No Show')).toBe(1);
+    expect(await changed('To Be Confirmed')).toBe(1);
+    expect(await changed('Free Emergency Cancellation')).toBe(1);
   });
 });
 

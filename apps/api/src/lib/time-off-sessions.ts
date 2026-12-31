@@ -20,13 +20,12 @@ export const therapistOffSql = (e: string, rules: NameRules) => {
  * are on time off themselves, their session is marked and asks for the decision, so this one doesn't as well.
  */
 export const byTherapistSql = (r: string, rules: NameRules) =>
-  `(${startsWithAnySql(`${r}.session_status`, rules.therapistCancelStatuses)}
-     OR (${r}.session_status IS NULL AND EXISTS (SELECT 1 FROM unnest(${r}.tags) AS tt(name) WHERE ${startsWithAnySql('tt.name', rules.therapistCancelStatuses)})))`;
+  startsWithAnySql(`${r}.session_status`, rules.therapistCancelStatuses);
 
 /** Therapist cancellations further back than this stay plain cancelled sessions unless something was decided: they were dealt with at the time. */
 const ASK_BACK_DAYS = 7;
 
-/** SQL text: does the status say the therapist cancelled? (Tags don't count here: the status is what somebody picked.) */
+/** SQL text: does the status say the therapist cancelled? */
 const cancelledByThemSql = (e: string, rules: NameRules) => `(${startsWithAnySql(`${e}.session_status`, rules.therapistCancelStatuses)} AND NOT ${therapistOffSql(e, rules)})`;
 
 /**
@@ -47,10 +46,6 @@ export const therapistOutSql = (e: string, rules: NameRules) => `(${therapistOff
 
 /** Does this status ask for that decision? */
 export const isTherapistOut = (status: string | null | undefined, rules: NameRules) => isTherapistOff(status, rules) || startsWithAny(status, rules.therapistCancelStatuses);
-
-/** A session that goes ahead doesn't keep tags that say it was cancelled: it would read as cancelled itself. */
-export const withoutCancelTags = <T extends { name: string }>(tags: readonly T[], rules: NameRules): T[] =>
-  tags.filter((t) => !startsWithAny(t.name, [...rules.cancellationTags, ...rules.therapistCancelStatuses]));
 
 /** SQL text: cancelled, other than for its own therapist's time off. */
 const goneSql = (r: string, rules: NameRules) => `(${cancelledSql(r, rules)} AND NOT ${therapistOffSql(r, rules)})`;

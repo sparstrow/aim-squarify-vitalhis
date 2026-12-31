@@ -37,14 +37,13 @@ class FakeClockify {
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
   listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }, ...this.moreTasks];
   moreTasks: { id: string; name: string }[] = [];
-  listTags = async () => [{ id: 'tc', name: 'Therapist Cancellation' }, { id: 'tx', name: 'Community' }];
   listCustomFields = async () => [
     { id: TYPE, name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Standing', 'One-time', 'Coverage'], defaultValue: null },
     { id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: this.statuses, defaultValue: 'Completed' },
   ];
   async createEntry(ws: string, user: string, b: EntryUpdate): Promise<ApiEntry> {
     const id = `c${++this.seq}`;
-    this.entries.set(id, { id, user, projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: b.tagIds, start: b.start, end: b.end, fields: b.customFields });
+    this.entries.set(id, { id, user, projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: [], start: b.start, end: b.end, fields: b.customFields });
     return this.getEntry(ws, id);
   }
   async getEntry(_ws: string, id: string): Promise<ApiEntry> {
@@ -52,7 +51,7 @@ class FakeClockify {
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
     return { id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, tagIds: e.tagIds, isLocked: false, timeInterval: { start: e.start, end: e.end }, customFieldValues: e.fields };
   }
-  async updateEntry(_ws: string, id: string, b: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, b: EntryUpdate & { tagIds: string[] }) {
     Object.assign(this.entries.get(id)!, { projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: b.tagIds, start: b.start, end: b.end, fields: b.customFields });
   }
   async deleteEntry(_ws: string, id: string) {
@@ -73,7 +72,7 @@ const at = async (date: string, time: string) => (await t.db.query<{ s: Date }>(
 const book = async (date: string, time: string, extra: object = {}, who = 'Ann', projectId = 'p1') => {
   const s = await at(date, time);
   const r = await send('POST', '/api/appointments', {
-    staffId: staff[who], projectId, taskId: 'tot', tagIds: [], location: null, room: null,
+    staffId: staff[who], projectId, taskId: 'tot', location: null, room: null,
     sessions: [{ start: s.toISOString(), end: new Date(s.getTime() + 3_600_000).toISOString() }],
     ...extra,
   });
@@ -83,7 +82,7 @@ const book = async (date: string, time: string, extra: object = {}, who = 'Ann',
 const detail = async (id: string) => (await send('GET', `/api/appointments/${id}`)).json() as AppointmentDetail;
 const patch = async (id: string, change: object) => {
   const d = await detail(id);
-  return send('PATCH', `/api/appointments/${id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, tagIds: d.tagIds, location: d.location, room: d.room, ...change });
+  return send('PATCH', `/api/appointments/${id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, location: d.location, room: d.room, ...change });
 };
 const clockify = async (id: string) => {
   const c = (await t.db.query<{ c: string }>(`SELECT clockify_id AS c FROM clockify_time_entries WHERE id = $1`, [id])).rows[0]!.c;
@@ -438,24 +437,13 @@ describe('when the therapist cancelled', () => {
     expect((await preview({ startsOn: W, endsOn: W, hours: [] })).mark).toEqual([]);
   });
 
-  /** Tagged in Clockify, by hand. */
-  const tagged = async (id: string) => {
-    const { rows } = await t.db.query<{ clockify_id: string }>(
-      `UPDATE clockify_time_entries SET tags = '{Therapist Cancellation,Community}', raw = jsonb_set(raw, '{tags}', '[{"_id": "tc", "name": "Therapist Cancellation"}, {"_id": "tx", "name": "Community"}]') WHERE id = $1 RETURNING clockify_id`,
-      [id],
-    );
-    fake.entries.get(rows[0]!.clockify_id)!.tagIds = ['tc', 'tx'];
-  };
-
-  it('books a cover that is billed and has no old tags', async () => {
+  it('books a cover that is billed', async () => {
     const id = await cancelled({ billable: false });
-    await tagged(id);
     expect((await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) })).statusCode).toBe(200);
     const by = (await state(id))!;
     expect(by).toMatchObject({ state: 'covered', therapistCancelled: true, by: { staffName: 'Ben', sameTime: true } });
     expect(await clockify(by.by!.id)).toEqual({ user: 'u-Ben', billable: true, status: 'Completed', type: 'Coverage' });
     const cover = await detail(by.by!.id);
-    expect(cover.tagIds).toEqual(['tx']);
     expect(cover.insteadOf).toMatchObject({ id, kind: 'cover', staffName: 'Ann' });
     expect(await kinds(id)).toEqual([]);
     expect(await clockify(id)).toMatchObject({ user: 'u-Ann', billable: false, status: CANCELLED });
@@ -505,18 +493,14 @@ describe('when the therapist cancelled', () => {
     expect(await state(byHand)).toBeUndefined();
   });
 
-  it('the one covering can take it after all, without the tag that said they cancelled', async () => {
+  it('the one covering can take it after all', async () => {
     const id = await cancelled();
     const again = { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) };
     await decide(id, again);
     const cover = (await state(id))!.by!.id;
     await patch(cover, { status: CANCELLED });
-    // Somebody tagged it in Clockify: the app doesn't add such tags itself.
-    expect((await patch(cover, { tagIds: ['tc'] })).json().error.code).toBe('old_tag');
-    await tagged(cover);
     expect((await decide(id, again)).statusCode).toBe(200);
     expect(await state(id)).toMatchObject({ state: 'covered', by: { id: cover } });
-    expect((await detail(cover)).tagIds).toEqual(['tx']);
   });
 
   it('forgets the decision when it goes ahead again, and keeps it when it becomes time off', async () => {

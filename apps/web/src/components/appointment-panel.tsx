@@ -16,7 +16,6 @@ import {
   Pencil,
   ReceiptText,
   Repeat,
-  Tag,
   Trash2,
   UserRound,
   X,
@@ -98,7 +97,6 @@ interface FormState {
   durationMinutes: number | null;
   /** Null without billing.status: not shown, and kept as it is. */
   billable: boolean | null;
-  tagIds: string[];
   location: string;
   room: string;
   /** Non-null only when the person picked a status different from the preselected one. */
@@ -124,7 +122,6 @@ function toForm(a: AppointmentDetail): FormState {
     startTime: hhmmOf(start),
     durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60_000)),
     billable: a.billable,
-    tagIds: a.tagIds,
     location: a.location ?? '',
     room: a.room ?? '',
     status: null,
@@ -153,7 +150,6 @@ function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null
     start: start.toISOString(),
     end: new Date(start.getTime() + minutes * 60_000).toISOString(),
     ...(f.billable === null ? {} : { billable: f.billable }),
-    tagIds: f.tagIds,
     location: f.location.trim() || null,
     room: f.room.trim() || null,
     ...(f.status !== null ? { status: f.status, ...(f.useFree ? {} : { useFree: false }) } : {}),
@@ -176,7 +172,7 @@ export function therapistChange(a: AppointmentDetail, staffId: string, from: str
   return body && { ...body, start: a.startAt, end: a.endAt };
 }
 
-const sameForm = (a: FormState, b: FormState) => JSON.stringify({ ...a, tagIds: [...a.tagIds].sort() }) === JSON.stringify({ ...b, tagIds: [...b.tagIds].sort() });
+const sameForm = (a: FormState, b: FormState) => JSON.stringify(a) === JSON.stringify(b);
 
 export const minutesOf = (hhmm: string) => {
   const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
@@ -424,7 +420,7 @@ export function Combobox(props: {
 }
 
 /** A multi-select: a searchable list, with the picks shown as removable badges. */
-export function TagPicker(props: {
+export function MultiPicker(props: {
   id: string;
   value: string[];
   options: NamedOption[];
@@ -436,23 +432,23 @@ export function TagPicker(props: {
   /** Name for openFill (missing-info.tsx). */
   fill?: string;
   /** Optional symbol and hover text per picked badge (e.g. where a service came from). */
-  tagDecor?: (id: string) => { icon?: ReactNode; title?: string; className?: string } | undefined;
+  badgeDecor?: (id: string) => { icon?: ReactNode; title?: string; className?: string } | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = (id: string) => props.onChange(props.value.includes(id) ? props.value.filter((x) => x !== id) : [...props.value, id]);
-  const name = (id: string) => props.options.find((o) => o.id === id)?.name ?? props.unknownLabel ?? 'Unknown tag';
+  const name = (id: string) => props.options.find((o) => o.id === id)?.name ?? props.unknownLabel ?? 'Unknown';
   return (
     <div className="space-y-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button id={props.id} data-fill={props.fill} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
-            <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : (props.placeholder ?? 'Add tags')}</span>
+            <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : (props.placeholder ?? 'Pick')}</span>
             <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
           <Command>
-            <CommandInput placeholder={props.searchPlaceholder ?? 'Search tags…'} />
+            <CommandInput placeholder={props.searchPlaceholder ?? 'Search…'} />
             <CommandList>
               <CommandEmpty>No match.</CommandEmpty>
               <CommandGroup>
@@ -470,7 +466,7 @@ export function TagPicker(props: {
       {props.value.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {props.value.map((id) => {
-            const decor = props.tagDecor?.(id);
+            const decor = props.badgeDecor?.(id);
             return (
             <Badge key={id} variant="secondary" className={cn('max-w-full gap-1 pr-1 font-normal', decor?.className)} title={decor?.title}>
               {decor?.icon}
@@ -646,8 +642,6 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
     entryId: a.id,
   };
   const statuses = options.data?.statuses ?? [];
-  // The session's own tags can be taken off; only a few can still be added.
-  const tagOptions = (options.data?.tags ?? []).filter((t) => t.canAdd || a.tagIds.includes(t.id));
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const manualBillingChange =
     form.clientId !== initial.clientId || form.serviceId !== initial.serviceId || form.billable !== initial.billable;
@@ -866,12 +860,11 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
           start={start}
           end={end}
           location={form.location}
-          // The form's setting once its lists are loaded (the service or tags may have changed); until then the session's own.
+          // The form's setting once its lists are loaded (the service may have changed); until then the session's own.
           setting={
             options.data
               ? sessionSetting(
                   services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null),
-                  options.data.tags.filter((t) => form.tagIds.includes(t.id)).map((t) => t.name),
                   rules,
                 )
               : undefined
@@ -951,15 +944,6 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
               <FreeCancellationTick preview={statusPreview.data} checked={form.useFree} onChange={(useFree) => set({ useFree })} />
             )}
             {form.status && <TherapistCancelHint status={form.status} staffId={a.staffId} staffName={a.staffName} />}
-          </div>
-        )}
-
-        {tagOptions.length > 0 && (
-          <div className="space-y-1.5">
-            <HelpTarget help={APPOINTMENTS_HELP.tags}>
-              <Label htmlFor={`${ids}-tags`}>Tags</Label>
-            </HelpTarget>
-            <TagPicker id={`${ids}-tags`} value={form.tagIds} options={tagOptions} placeholder="Change tags" onChange={(tagIds) => set({ tagIds })} />
           </div>
         )}
 
@@ -1156,19 +1140,6 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen, onDuplicat
                 )}
               </DetailRow>
             )}
-            <DetailRow icon={<Tag />} label="Tags">
-              {a.tags.length ? (
-                <span className="flex flex-wrap gap-1">
-                  {a.tags.map((t) => (
-                    <Badge key={t} variant="secondary" className="font-normal">
-                      {t}
-                    </Badge>
-                  ))}
-                </span>
-              ) : (
-                <span className="text-muted-foreground">None</span>
-              )}
-            </DetailRow>
           </div>
           <div className="mt-4 border-t pt-4 empty:hidden">
             <RecordChats type="appointment" id={a.id} label={`${a.clientName ?? 'Appointment'} · ${longDate.format(new Date(a.startAt))}`} />

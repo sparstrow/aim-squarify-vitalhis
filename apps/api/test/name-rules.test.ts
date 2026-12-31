@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DEFAULT_NAME_RULES as R,
   isAssistantService,
-  canAddTag,
   isCancelledSession,
   isFeeService,
   nameRulesSchema,
@@ -30,10 +29,9 @@ const req = (method: 'GET' | 'PUT', url: string, headers: Record<string, string>
 const custom: NameRules = {
   ...R,
   assistantService: 'Behaviour Assistant',
-  cancellationTags: ['No show', 'Cancel'],
+  cancellationServices: ['No show', 'Cancellation fee'],
   feeServices: ['Parking fee'],
-  settingWords: { ...R.settingWords, in_home: ['Home visit'] },
-  settingTags: { ...R.settingTags, school: ['School', 'Daycare'] },
+  settingWords: { ...R.settingWords, in_home: ['Home visit'], school: ['Daycare'] },
 };
 
 beforeAll(async () => {
@@ -55,61 +53,57 @@ describe('name rules (shared helpers)', () => {
   });
 
   it('read cancellations, fees and settings as the old fixed rules did by default', () => {
-    expect(isCancelledSession('Cancellation Fee - ABA', [], R)).toBe(true);
-    expect(isCancelledSession('ABA Direct - Clinic', ['Cancellation - 24hr Notice (Non-Billable)'], R)).toBe(true);
-    expect(isCancelledSession('ABA Direct - Clinic', ['Unit 411'], R)).toBe(false);
-    // With a status, the status decides and the tag is ignored.
-    expect(isCancelledSession('ABA Direct - Clinic', ['Cancellation - 24hr Notice (Non-Billable)'], R, 'Completed')).toBe(false);
-    expect(isCancelledSession('ABA Direct - Clinic', [], R, 'Therapist Cancellation')).toBe(true);
-    expect([canAddTag('community', R), canAddTag('Holiday', R), canAddTag('Coverage', R)]).toEqual([true, false, false]);
+    expect(isCancelledSession('Cancellation Fee - ABA', R)).toBe(true);
+    expect(isCancelledSession('ABA Direct - Clinic', R)).toBe(false);
+    expect(isCancelledSession('ABA Direct - Clinic', R, 'Therapist Cancellation')).toBe(true);
     expect(isFeeService('Late pick up', R)).toBe(true);
     expect(isFeeService('Late Pickup Fee', R)).toBe(true);
     expect(isFeeService('ABA Direct', R)).toBe(false);
-    expect(sessionSetting('ABA Direct - Inhome', [], R)).toBe('in_home');
-    expect(sessionSetting('Speech Therapy (Clinic)', [], R)).toBe('clinic');
-    expect(sessionSetting('Clinical Supervision', [], R)).toBeNull(); // whole words only
-    expect(sessionSetting('Cancellation fee - Clinic', [], R)).toBeNull();
+    expect(sessionSetting('ABA Direct - Inhome', R)).toBe('in_home');
+    expect(sessionSetting('Speech Therapy (Clinic)', R)).toBe('clinic');
+    expect(sessionSetting('Clinical Supervision', R)).toBeNull(); // whole words only
+    expect(sessionSetting('Cancellation fee - Clinic', R)).toBeNull();
   });
 
   it('follow the clinic’s own rules', () => {
     expect(isAssistantService('Behaviour Assistant', custom)).toBe(true);
     expect(isAssistantService('Therapy Assistance', custom)).toBe(false);
-    expect(isCancelledSession('ABA', ['No-show'], custom)).toBe(true);
+    expect(isCancelledSession('No-show - ABA', custom)).toBe(true);
     expect(isFeeService('Parking Fee', custom)).toBe(true);
-    expect(sessionSetting('ABA - Home Visit', [], custom)).toBe('in_home');
-    expect(sessionSetting('ABA - In home', [], custom)).toBeNull();
-    expect(sessionSetting('ABA - Clinic', ['daycare'], custom)).toBe('school');
+    expect(sessionSetting('ABA - Home Visit', custom)).toBe('in_home');
+    expect(sessionSetting('ABA - In home', custom)).toBeNull();
+    expect(sessionSetting('ABA - Daycare', custom)).toBe('school');
   });
 
   it('validates: no empty or punctuation-only names, no unknown keys, each word once', () => {
     expect(nameRulesSchema.safeParse({ ...R, assistantService: ' ' }).success).toBe(false);
     expect(nameRulesSchema.safeParse({ ...R, feeServices: ['---'] }).success).toBe(false);
-    expect(nameRulesSchema.safeParse({ ...R, extra: 1 }).success).toBe(false);
+    expect(nameRulesSchema.safeParse({ ...R, cancellationTags: [] }).success).toBe(false);
     expect(nameRulesSchema.safeParse({ ...R, settingWords: { ...R.settingWords, garden: [] } }).success).toBe(false);
-    expect(nameRulesSchema.parse({ ...R, cancellationTags: ['Cancel', 'cancel', 'CANCEL!'] }).cancellationTags).toEqual(['Cancel']);
+    expect(nameRulesSchema.parse({ ...R, feeServices: ['Cancel', 'cancel', 'CANCEL!'] }).feeServices).toEqual(['Cancel']);
   });
 });
 
 describe('name rules in SQL', () => {
-  const rows: [string | null, string[], string | null][] = [
-    ['Cancellation Fee - ABA', [], null],
-    ['ABA Direct', ['Cancellation - 24hr Notice (Non-Billable)'], null],
-    ['ABA Direct', ['No-Show'], null],
-    ['ABA Direct', ['Unit 411'], null],
-    [null, [], null],
-    ["O'Brien’s fee", ["Parent's request"], null],
-    ['ABA Direct', [], 'Cancellation - More than 24hr Notice (Non-Billable)'],
-    ['ABA Direct', [], 'Free Emergency Cancellation'],
-    ['ABA Direct', [], 'No Show'],
+  const rows: [string | null, string | null][] = [
+    ['Cancellation Fee - ABA', null],
+    ['No-Show', null],
+    ['ABA Direct', null],
+    [null, null],
+    ["O'Brien’s fee", null],
+    ['ABA Direct', 'Completed'],
+    ['ABA Direct', 'Cancellation - More than 24hr Notice (Non-Billable)'],
+    ['ABA Direct', 'Free Emergency Cancellation'],
+    ['ABA Direct', 'No Show'],
   ];
   it('cancelledSql agrees with isCancelledSession, for the defaults and for custom rules', async () => {
     for (const rules of [R, custom]) {
-      for (const [task, tags, status] of rows) {
+      for (const [task, status] of rows) {
         const { rows: out } = await t.db.query<{ c: boolean }>(
-          `SELECT ${cancelledSql('e', rules)} AS c FROM (VALUES ($1::text, $2::text[], $3::text)) AS e(task_name, tags, session_status)`,
-          [task, tags, status],
+          `SELECT ${cancelledSql('e', rules)} AS c FROM (VALUES ($1::text, $2::text)) AS e(task_name, session_status)`,
+          [task, status],
         );
-        expect(out[0]!.c, `${task} ${tags.join('|')} ${status}`).toBe(isCancelledSession(task, tags, rules, status));
+        expect(out[0]!.c, `${task} ${status}`).toBe(isCancelledSession(task, rules, status));
       }
     }
   });

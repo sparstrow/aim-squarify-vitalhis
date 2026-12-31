@@ -18,14 +18,13 @@ export function demoClockify(db: Db): ClockifyClient {
     { id: 'demofeetaskot', name: 'Cancellation Fee - OT' },
     { id: 'demofeetaskslp', name: 'Cancellation Fee - SLP' },
   ];
-  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change', 'Holiday camp', 'Weekly group', 'Holiday'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
   const toApi = (raw: Record<string, any>, id: string): ApiEntry => ({
     id,
     description: raw.description ?? '',
     projectId: raw.projectId ?? null,
     taskId: raw.taskId ?? null,
     billable: raw.billable ?? true,
-    tagIds: (raw.tags ?? []).map((t: { name: string }) => tags.find((x) => x.name === t.name)?.id).filter(Boolean),
+    tagIds: [],
     isLocked: false,
     timeInterval: { start: raw.timeInterval.start, end: raw.timeInterval.end },
     customFieldValues: (raw.customFields ?? []).map((f: { customFieldId: string; value: unknown }) => ({ customFieldId: f.customFieldId, value: f.value })),
@@ -76,7 +75,7 @@ export function demoClockify(db: Db): ClockifyClient {
         projectId: e.projectId,
         taskId: e.taskId,
         billable: e.billable,
-        tagIds: e.tagIds,
+        tagIds: [],
         isLocked: false,
         timeInterval: { start: e.start, end: e.end },
         customFieldValues: e.customFields,
@@ -98,9 +97,6 @@ export function demoClockify(db: Db): ClockifyClient {
         if (!have.has(fee.name.toLowerCase())) list.push(fee);
       }
       return list.sort((a, b) => a.name.localeCompare(b.name));
-    },
-    async listTags() {
-      return tags;
     },
     async deleteEntry() {},
     async createProjectFromTemplate() {

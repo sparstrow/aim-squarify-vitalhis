@@ -33,7 +33,6 @@ const fake: ClockifyClient = {
   deleteEntry: async () => {},
   listProjects: async () => projects.map((p) => ({ id: p.id, name: p.name })),
   listTasks: async () => [],
-  listTags: async () => [],
   createProjectFromTemplate: async (_ws, name, template) => {
     if (fail) throw fail;
     made.push({ name, template });

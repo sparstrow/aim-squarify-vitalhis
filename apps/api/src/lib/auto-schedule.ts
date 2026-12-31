@@ -358,7 +358,7 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
       instants.set(key, had);
       return had;
     },
-    setting: (service) => sessionSetting(service, [], rules),
+    setting: (service) => sessionSetting(service, rules),
     assistant: (service) => isAssistantService(service, rules),
     joins: (service) => isAssistantService(service, rules) || isSupervisionService(service, rules),
     together: (a, b) => goTogether(a, b, rules),

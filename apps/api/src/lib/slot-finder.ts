@@ -87,7 +87,7 @@ export interface SlotQuery {
   serviceId: string | null;
   location: string | null;
   client?: SlotClient;
-  /** Where it takes place, when more than the service's name says it (a session's tags). */
+  /** Where it takes place, when more than the service's name says it (the form's). */
   setting?: WorkSetting | null;
   /**
    * Covering a session on the day: proposal holds don't count, unpublished drafts do. For an
@@ -206,7 +206,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     ? (await db.query<{ id: string; name: string; dyad_allowed: boolean }>(`SELECT id, name, dyad_allowed FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws])).rows[0]
     : null;
   if (service === undefined) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
-  const setting = q.setting !== undefined ? q.setting : service ? sessionSetting(service.name, [], rules) : null;
+  const setting = q.setting !== undefined ? q.setting : service ? sessionSetting(service.name, rules) : null;
 
   // Covering an assistant's session: the family's preferred assistants, not the therapists of the service.
   const preferredAssistants = withDrafts && isAssistantService(service?.name, rules);

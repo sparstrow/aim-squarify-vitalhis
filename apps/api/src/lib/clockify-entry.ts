@@ -6,11 +6,6 @@ import { HttpError } from './errors.ts';
 
 /** Reading and deleting one session in Clockify safely: never over someone else's newer change there. */
 
-export const rawTags = (raw: Record<string, unknown>) =>
-  (Array.isArray(raw.tags) ? raw.tags : [])
-    .map((t) => (t && typeof t === 'object' ? { id: String((t as Record<string, unknown>)._id ?? (t as Record<string, unknown>).id ?? ''), name: String((t as Record<string, unknown>).name ?? '') } : null))
-    .filter((t): t is { id: string; name: string } => !!t?.id);
-
 /** Custom field values as a map; blank and null are the same ("not set"). */
 function fieldMap(list: unknown): Map<string, string> {
   const m = new Map<string, string>();
@@ -24,13 +19,12 @@ function fieldMap(list: unknown): Map<string, string> {
   return m;
 }
 
-export const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 const sameMap = (a: Map<string, string>, b: Map<string, string>) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 const ms = (s: unknown) => (typeof s === 'string' ? new Date(s).getTime() : null);
 
 /**
  * True if the entry in Clockify still matches what we last synced, so an edit made here doesn't
- * silently overwrite a change made in Clockify since. Compares everything a PUT would send.
+ * silently overwrite a change made in Clockify since. Compares everything a PUT would change (tags go back as they are).
  */
 export function unchangedSinceSync(raw: Record<string, unknown>, fresh: ApiEntry): boolean {
   const interval = (raw.timeInterval ?? {}) as { start?: unknown; end?: unknown };
@@ -41,7 +35,6 @@ export function unchangedSinceSync(raw: Record<string, unknown>, fresh: ApiEntry
     (raw.taskId ?? null) === (fresh.taskId ?? null) &&
     !!raw.billable === !!fresh.billable &&
     ((raw.description as string | null) || '') === (fresh.description || '') &&
-    sameSet(rawTags(raw).map((t) => t.id), fresh.tagIds ?? []) &&
     sameMap(fieldMap(raw.customFields), fieldMap(fresh.customFieldValues))
   );
 }

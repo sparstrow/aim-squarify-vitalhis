@@ -219,7 +219,7 @@ See [where-they-work](where-they-work/README.md). Built with the revision below:
 
 **Technical notes:**
 - `staff.work_settings` (text[]) and `staff.preferred_location_id`.
-- The session's setting comes from its service name (Clinic / In home / Online) and tags (Community).
+- The session's setting comes from its service name (Clinic / In home / Online).
 
 **Booking:** warns when the service's setting (Clinic / In home / Online) or the location isn't one they work in; the therapist picker sorts people who fit to the top.
 

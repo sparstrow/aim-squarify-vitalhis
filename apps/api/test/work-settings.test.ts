@@ -24,12 +24,12 @@ let communityEntry: string;
 const req = (method: 'GET' | 'POST' | 'PUT', url: string, headers: Record<string, string>, payload?: unknown) =>
   t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
 const audits = async () => (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id`)).rows.map((r) => r.metadata);
-const entry = async (id: string, task: string, tags: string[], start: string, end: string) =>
+const entry = async (id: string, task: string, start: string, end: string) =>
   (
     await t.db.query<{ id: string }>(
-      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, tags, start_at, end_at, raw, source_hash)
-       VALUES ($1, $2, 'p1', 'u-ann', $3, $4, $5, $6, '{}', 'h') RETURNING id`,
-      [WS, id, task, tags, start, end],
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
+       VALUES ($1, $2, 'p1', 'u-ann', $3, $4, $5, '{}', 'h') RETURNING id`,
+      [WS, id, task, start, end],
     )
   ).rows[0]!.id;
 
@@ -49,25 +49,24 @@ beforeAll(async () => {
     (await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, $2, $3, now()) RETURNING id`, [WS, u, name])).rows[0]!.id;
   ann = await staff('u-ann', 'Ann');
   bob = await staff('u-bob', 'Bob');
-  onlineEntry = await entry('e1', 'ABA Direct - Online', [], '2027-03-02T15:00:00Z', '2027-03-02T16:00:00Z');
-  communityEntry = await entry('e2', 'ABA Direct - In home', ['Community'], '2027-03-03T15:00:00Z', '2027-03-03T16:00:00Z');
+  onlineEntry = await entry('e1', 'ABA Direct - Online', '2027-03-02T15:00:00Z', '2027-03-02T16:00:00Z');
+  communityEntry = await entry('e2', 'ABA Direct - In the community', '2027-03-03T15:00:00Z', '2027-03-03T16:00:00Z');
   // Off by default (Settings page); these tests are about the checks, so turn it on.
-  expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true })).statusCode).toBe(200);
+  expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true, nameRules: { ...R, settingWords: { ...R.settingWords, community: ['Community'] } } })).statusCode).toBe(200);
 });
 afterAll(async () => t?.close());
 
 describe('session setting', () => {
-  it('reads the setting from tags first, then the service name', () => {
-    expect(sessionSetting('ABA Direct - Clinic', [], R)).toBe('clinic');
-    expect(sessionSetting('Speech Therapy - In home', [], R)).toBe('in_home');
-    expect(sessionSetting('OT - In-Home', [], R)).toBe('in_home');
-    expect(sessionSetting('ABA Direct - Online', [], R)).toBe('online');
-    expect(sessionSetting('ABA Direct - In home', ['Unit 411', 'community'], R)).toBe('community');
-    expect(sessionSetting('ABA Direct - Clinic', ['School'], R)).toBe('school');
+  it('reads the setting from the service name', () => {
+    expect(sessionSetting('ABA Direct - Clinic', R)).toBe('clinic');
+    expect(sessionSetting('Speech Therapy - In home', R)).toBe('in_home');
+    expect(sessionSetting('OT - In-Home', R)).toBe('in_home');
+    expect(sessionSetting('ABA Direct - Online', R)).toBe('online');
+    expect(sessionSetting('ABA Direct - In the community', { ...R, settingWords: { ...R.settingWords, community: ['community'] } })).toBe('community');
     // Cancellation fees and services that name no setting aren't checked.
-    expect(sessionSetting('Cancellation Fee - ABA Clinic', [], R)).toBeNull();
-    expect(sessionSetting('ABA Supervision', [], R)).toBeNull();
-    expect(sessionSetting(null, [], R)).toBeNull();
+    expect(sessionSetting('Cancellation Fee - ABA Clinic', R)).toBeNull();
+    expect(sessionSetting('ABA Supervision', R)).toBeNull();
+    expect(sessionSetting(null, R)).toBeNull();
     expect(settingMismatch('in_home', ['clinic'])).toBe('in_home');
     expect(settingMismatch('clinic', ['clinic'])).toBeNull();
     expect(settingMismatch('in_home', [])).toBeNull();

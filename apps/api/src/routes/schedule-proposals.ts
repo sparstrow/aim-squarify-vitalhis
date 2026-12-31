@@ -83,7 +83,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       const { rowCount } = await tx.query(`SELECT 1 FROM staff WHERE id = $1 AND workspace_id = $2 AND active AND deleted_at IS NULL`, [s.staffId, client.workspace_id]);
       if (!rowCount) throw new HttpError(404, 'not_found', 'This therapist is no longer active. Pick another.');
     }
-    return sessionSetting(rows[0].name, [], rules);
+    return sessionSetting(rows[0].name, rules);
   };
 
   /** With no open proposal: how the client's last one ended. */

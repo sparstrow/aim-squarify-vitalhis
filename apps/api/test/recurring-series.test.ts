@@ -41,9 +41,6 @@ class FakeClockify {
   async listTasks() {
     return [{ id: 'tot', name: 'OT - Clinic' }];
   }
-  async listTags() {
-    return [];
-  }
   async listCustomFields() {
     return [];
   }
@@ -55,7 +52,7 @@ class FakeClockify {
   async getEntry(_ws: string, id: string): Promise<ApiEntry> {
     const e = this.entries.get(id);
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
-    return { id: e.id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, tagIds: [], isLocked: e.locked, timeInterval: { start: e.start, end: e.end }, customFieldValues: [] };
+    return { id: e.id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, isLocked: e.locked, timeInterval: { start: e.start, end: e.end }, customFieldValues: [] };
   }
   async updateEntry(_ws: string, id: string, body: EntryUpdate) {
     this.updates.push(id);
@@ -92,7 +89,7 @@ const book = async (key: string, weeks: number, thursdays = false) => {
       sessions.push({ start: iso(s), end: iso(s, 60) });
     }
   }
-  const res = await send(owner, 'POST', '/api/appointments', { staffId: ann, projectId: project(key), taskId: 'tot', tagIds: [], location: null, room: null, sessions });
+  const res = await send(owner, 'POST', '/api/appointments', { staffId: ann, projectId: project(key), taskId: 'tot', location: null, room: null, sessions });
   expect(res.statusCode).toBe(200);
   const body = res.json() as AppointmentCreateResult;
   expect(body.created).toBe(sessions.length);
@@ -110,7 +107,7 @@ const sessionsOf = async (key: string) =>
 /** PATCH one session to a new local date and start, with a scope. */
 const edit = async (key: string, s: { id: string }, date: string, start: string, extra: Record<string, unknown> = {}, h = owner) => {
   const from = await at(date, start);
-  return send(h, 'PATCH', `/api/appointments/${s.id}`, { projectId: project(key), taskId: 'tot', start: iso(from), end: iso(from, 60), tagIds: [], location: null, room: null, ...extra });
+  return send(h, 'PATCH', `/api/appointments/${s.id}`, { projectId: project(key), taskId: 'tot', start: iso(from), end: iso(from, 60), location: null, room: null, ...extra });
 };
 const auditCount = async (action: string) => (await t.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = $1`, [action])).rows[0]!.n;
 
@@ -132,7 +129,7 @@ describe('the link', () => {
   it('links the sessions of one weekly booking, shows the recurring symbol on them, and not on a single booking', async () => {
     const ids = await book('LINK', 3);
     const single = await at(addDaysIso(W1, 4), '15:00');
-    const one = (await send(owner, 'POST', '/api/appointments', { staffId: ann, projectId: project('LINK'), taskId: 'tot', tagIds: [], location: null, room: null, sessions: [{ start: iso(single), end: iso(single, 60) }] })).json() as AppointmentCreateResult;
+    const one = (await send(owner, 'POST', '/api/appointments', { staffId: ann, projectId: project('LINK'), taskId: 'tot', location: null, room: null, sessions: [{ start: iso(single), end: iso(single, 60) }] })).json() as AppointmentCreateResult;
 
     const { rows } = await t.db.query<{ n: number; series: number }>(`SELECT count(*)::int AS n, count(DISTINCT series_id)::int AS series FROM booked_series_entries`);
     expect(rows[0]).toEqual({ n: 3, series: 1 });

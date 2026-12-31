@@ -29,7 +29,6 @@ export function programBookErrorText(code: string | null | undefined): string | 
   return PROGRAM_BOOK_ERRORS[code] ?? PROGRAM_BOOK_ERRORS.clockify_failed!;
 }
 
-export const TAG_MISSING_TEXT = 'Already in Clockify, without the tag. Add it on Appointments.';
 export const NOT_BILLABLE_TEXT = "The linked session isn't billable in Clockify, so it won't be billed.";
 export const PREPAID_CLIENT_HAS_SESSION_TEXT = "Already has a session then. Check it isn't billed twice.";
 
@@ -50,14 +49,10 @@ export interface ProgramNoticeItem {
 export function staffRowNotices(row: {
   warnings?: ProgramWarning[];
   bookError?: string | null;
-  tagMissing?: boolean;
 }): ProgramNoticeItem[] {
   const out: ProgramNoticeItem[] = [];
   if (row.bookError) {
     out.push({ key: `err:${row.bookError}`, tone: 'error', text: programBookErrorText(row.bookError)! });
-  }
-  if (row.tagMissing) {
-    out.push({ key: 'tagMissing', tone: 'info', text: TAG_MISSING_TEXT });
   }
   for (let i = 0; i < (row.warnings ?? []).length; i++) {
     const w = row.warnings![i]!;

@@ -98,7 +98,6 @@ interface Entry {
   end_at: Date;
   task_name: string | null;
   session_status: string | null;
-  tags: string[] | null;
 }
 
 const roundStep = (n: number) => Math.round(n / STEP) * STEP;
@@ -109,7 +108,7 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
   const { rows } = await tx.query<
     Entry & { client_id: string | null; staff_id: string | null; staff_name: string | null; workspace_id: string; clockify_project_id: string | null; clockify_user_id: string; location: string | null; room: string | null; linked: boolean }
   >(
-    `SELECT e.id, e.clockify_id, e.start_at, e.end_at, e.task_name, e.session_status, e.tags, e.workspace_id, e.clockify_project_id, e.clockify_user_id,
+    `SELECT e.id, e.clockify_id, e.start_at, e.end_at, e.task_name, e.session_status, e.workspace_id, e.clockify_project_id, e.clockify_user_id,
             NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room, c.id AS client_id, st.id AS staff_id, st.name AS staff_name,
             EXISTS (SELECT 1 FROM draft_sessions d JOIN standing_sessions s ON s.id = d.standing_session_id AND s.deleted_at IS NULL
                      WHERE d.clockify_entry_id = e.clockify_id AND d.deleted_at IS NULL) AS linked
@@ -124,7 +123,7 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
   if (!e.end_at) throw new HttpError(409, 'running', 'This session is still running in Clockify.');
   if (!e.client_id || !e.staff_id || !e.task_name) throw new HttpError(400, 'not_client_session', 'Only a session with a client, a therapist and a service can repeat.');
   const settings = await loadClinicSettings(tx);
-  const cancelled = (r: Entry) => isCancelledSession(r.task_name, r.tags ?? [], settings.nameRules, r.session_status);
+  const cancelled = (r: Entry) => isCancelledSession(r.task_name, settings.nameRules, r.session_status);
   if (cancelled(e)) throw new HttpError(409, 'cancelled', 'This session is cancelled, so it can’t become a recurring session.');
 
   // The client's row is locked: two people adding the same session make one standing session.
@@ -144,7 +143,7 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
 
   // Every upcoming appointment of the same client, therapist and service at this weekly time.
   const { rows: near } = await tx.query<Entry>(
-    `SELECT e.id, e.clockify_id, e.start_at, e.end_at, e.task_name, e.session_status, e.tags
+    `SELECT e.id, e.clockify_id, e.start_at, e.end_at, e.task_name, e.session_status
        FROM clockify_time_entries e
       WHERE e.workspace_id = $1 AND e.clockify_project_id = $2 AND e.clockify_user_id = $3 AND e.task_name = $4
         AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND (e.start_at > now() OR e.id = $5)

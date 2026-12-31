@@ -116,7 +116,6 @@ interface Row {
   rate_cents: number | null;
   amount_cents: number | null;
   currency: string | null;
-  tags: string[];
   raw: unknown;
   source_hash: string;
 }
@@ -154,7 +153,6 @@ export function toRow(raw: unknown, defaultCurrency: string): { row: Row } | { i
       rate_cents: e.rate == null ? null : Math.round(e.rate),
       amount_cents: e.amount == null ? null : Math.round(e.amount),
       currency: (e.currency ?? e.hourlyRate?.currency ?? defaultCurrency)?.toUpperCase() ?? null,
-      tags: (e.tags ?? []).map((t) => t.name),
       raw,
       source_hash: createHash('sha256').update(canonicalJson(raw)).digest('hex'),
     },
@@ -191,10 +189,10 @@ const RECORD_COLUMNS = `
   clockify_id text, clockify_user_id text, user_name text, clockify_project_id text, project_name text,
   clockify_client_id text, client_name text, clockify_task_id text, task_name text, description text,
   start_at timestamptz, end_at timestamptz, duration_seconds integer, billable boolean,
-  rate_cents bigint, amount_cents bigint, currency text, tags text[], raw jsonb, source_hash text`;
+  rate_cents bigint, amount_cents bigint, currency text, raw jsonb, source_hash text`;
 const DATA_COLUMNS = `clockify_user_id, user_name, clockify_project_id, project_name, clockify_client_id, client_name,
   clockify_task_id, task_name, description, start_at, end_at, duration_seconds, billable, rate_cents, amount_cents,
-  currency, tags, raw, source_hash`;
+  currency, raw, source_hash`;
 
 const UPSERT_SQL = `
   INSERT INTO clockify_time_entries (workspace_id, clockify_id, ${DATA_COLUMNS})

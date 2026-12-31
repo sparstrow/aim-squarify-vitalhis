@@ -32,17 +32,15 @@ class FakeClockify {
   entries = new Map<string, Stored>();
   seq = 0;
   statuses = [...STATUSES];
-  tags = [{ id: 'g-hol', name: 'Holiday' }, { id: 'g-other', name: 'Unit 1' }];
   listProjects = async () => [{ id: 'p1', name: 'Client One' }, { id: 'p2', name: 'Client Two' }];
   listTasks = async () => [{ id: 'tot', name: 'OT - Clinic' }, { id: 'taba', name: 'ABA Direct - Clinic' }, { id: 'tsup', name: 'ABA Supervision' }];
-  listTags = async () => this.tags;
   listCustomFields = async () => [
     { id: TYPE, name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Standing', 'One-time', 'Coverage'], defaultValue: null },
     { id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: this.statuses, defaultValue: 'Completed' },
   ];
   async createEntry(ws: string, user: string, b: EntryUpdate): Promise<ApiEntry> {
     const id = `c${++this.seq}`;
-    this.entries.set(id, { id, user, projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: b.tagIds, start: b.start, end: b.end, fields: b.customFields });
+    this.entries.set(id, { id, user, projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: [], start: b.start, end: b.end, fields: b.customFields });
     return this.getEntry(ws, id);
   }
   async getEntry(_ws: string, id: string): Promise<ApiEntry> {
@@ -50,7 +48,7 @@ class FakeClockify {
     if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
     return { id, description: '', projectId: e.projectId, taskId: e.taskId, billable: e.billable, tagIds: e.tagIds, isLocked: false, timeInterval: { start: e.start, end: e.end }, customFieldValues: e.fields };
   }
-  async updateEntry(_ws: string, id: string, b: EntryUpdate) {
+  async updateEntry(_ws: string, id: string, b: EntryUpdate & { tagIds: string[] }) {
     Object.assign(this.entries.get(id)!, { projectId: b.projectId, taskId: b.taskId, billable: b.billable, tagIds: b.tagIds, start: b.start, end: b.end, fields: b.customFields });
   }
   async deleteEntry(_ws: string, id: string) {
@@ -106,7 +104,6 @@ afterAll(async () => t?.close());
 beforeEach(async () => {
   for (const table of ['draft_sessions', 'schedule_weeks', 'staff_time_off', 'client_time_off', 'standing_sessions', 'clockify_time_entries', 'clinic_holidays']) await run(`DELETE FROM ${table}`);
   fake.statuses = [...STATUSES];
-  fake.tags = [{ id: 'g-hol', name: 'Holiday' }, { id: 'g-other', name: 'Unit 1' }];
   await settings({ markClientAwaySessions: true });
 });
 
@@ -127,7 +124,7 @@ describe('recurring sessions while the client is away', () => {
     expect(check.json().results[0]).toMatchObject({ booked: 0 });
     // Going ahead after all: billed again.
     const d = (await send('GET', `/api/appointments/${off!.id}`)).json() as AppointmentDetail;
-    const back = await send('PATCH', `/api/appointments/${off!.id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, tagIds: [], location: null, room: null, status: 'Completed' });
+    const back = await send('PATCH', `/api/appointments/${off!.id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, location: null, room: null, status: 'Completed' });
     expect(back.statusCode).toBe(200);
     expect((await made('Kim'))[0]).toMatchObject({ status: 'Completed', billable: true });
     // Run again: nothing new.
@@ -195,7 +192,7 @@ describe('recurring sessions while the client is away', () => {
 describe('recurring sessions on a day the clinic is closed', () => {
   const close = (d: string) => run(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed', $1)`, [d]);
 
-  it('go on the schedule with the holiday status and tag, not billed, whoever else is away', async () => {
+  it('go on the schedule with the holiday status, not billed, whoever else is away', async () => {
     await recurring('Kim', 'Ann', 2, '10:00');
     await recurring('Kim', 'Ann', 3, '10:00');
     await recurring('Lee', 'Ann', 2, '10:30');
@@ -216,15 +213,13 @@ describe('recurring sessions on a day the clinic is closed', () => {
     const [off, on] = await made('Kim');
     expect(off).toMatchObject({ status: 'Holiday', billable: false });
     expect(on).toMatchObject({ status: 'Completed', billable: true });
-    expect(fake.entries.get(off!.clockify)).toMatchObject({ billable: false, tagIds: [], fields: expect.arrayContaining([{ customFieldId: STATUS, value: 'Holiday' }]) });
-    expect(fake.entries.get(on!.clockify)!.tagIds).toEqual([]);
-    expect((await run(`SELECT tags FROM clockify_time_entries WHERE id = $1`, [off!.id])).rows[0].tags).toEqual([]);
+    expect(fake.entries.get(off!.clockify)).toMatchObject({ billable: false, fields: expect.arrayContaining([{ customFieldId: STATUS, value: 'Holiday' }]) });
     expect(await warnings(off!.id)).toEqual([]);
     expect(await lastAudit('schedule.week_published')).toMatchObject({ created: 3, holiday: 2 });
     // The clinic opens after all: billed again.
     await run(`DELETE FROM clinic_holidays`);
     const d = (await send('GET', `/api/appointments/${off!.id}`)).json() as AppointmentDetail;
-    expect((await send('PATCH', `/api/appointments/${off!.id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, tagIds: [], location: null, room: null, status: 'Completed' })).statusCode).toBe(200);
+    expect((await send('PATCH', `/api/appointments/${off!.id}`, { projectId: d.projectId, taskId: d.taskId, start: d.startAt, end: d.endAt, location: null, room: null, status: 'Completed' })).statusCode).toBe(200);
     expect((await made('Kim'))[0]).toMatchObject({ status: 'Completed', billable: true });
   });
 
@@ -249,7 +244,7 @@ describe('recurring sessions on a day the clinic is closed', () => {
     expect((await made('Kim')).map((s) => s.status)).toEqual(['Completed', 'Holiday']);
   });
 
-  it('without the tag in Clockify they’re made without it; without the status they stay a draft and say why', async () => {
+  it('without the status they stay a draft and say why', async () => {
     await recurring('Kim', 'Ann', 2, '10:00');
     await close(day(1));
     fake.statuses = ['Completed'];
@@ -257,11 +252,9 @@ describe('recurring sessions on a day the clinic is closed', () => {
     const [stuck] = ((await send('GET', `/api/schedule/weeks/${W}`)).json() as DraftWeek).sessions;
     expect(stuck).toMatchObject({ published: false, publishError: 'no_holiday_status' });
     fake.statuses = [...STATUSES];
-    fake.tags = [];
     expect(await job()).toMatchObject({ added: 0, published: 1, failed: 0 });
     const [s] = await made('Kim');
     expect(s).toMatchObject({ status: 'Holiday', billable: false });
-    expect(fake.entries.get(s!.clockify)!.tagIds).toEqual([]);
   });
 });
 

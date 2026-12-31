@@ -48,9 +48,9 @@ const standing = (who: string, c: string) =>
     [client[c], sup, id[who], plus(today, -30)],
   );
 /** A session of `who` with a client some days from today, marked with a type in Clockify. */
-const seenOn = async (who: string, c: string, days: number, type: string | null = null, tags: string[] = []) => {
+const seenOn = async (who: string, c: string, days: number, type: string | null = null) => {
   const e = await entry(who, c, plus(today, days));
-  await t.db.query(`UPDATE clockify_time_entries SET session_type = $2, tags = $3 WHERE id = $1`, [e, type, tags]);
+  await t.db.query(`UPDATE clockify_time_entries SET session_type = $2 WHERE id = $1`, [e, type]);
   return e;
 };
 const kinds = async (entryId: string) => ((await sessionWarnings(t.db, [WS], TZ, { ids: [entryId] })).get(entryId) ?? []).map((w) => w.kind);
@@ -280,7 +280,7 @@ describe('which clients are really theirs', () => {
   it('sessions without one are to check, coverage is only coverage, and listed ones with nothing are idle', async () => {
     for (const d of [-3, -10, -17, -24]) await seenOn('Vi', 'a', d);
     for (const d of [-3, -10]) await seenOn('Vi', 'b', d, 'Coverage');
-    await seenOn('Vi', 'b', -40, null, ['Coverage']);
+    await seenOn('Vi', 'b', -40, 'Coverage');
     const rows = (await caseload('Vi')).rows;
     expect(rows).toMatchObject([
       { clientName: 'Client a', group: 'no_standing', listed: false, weeksSeen: 4, coverage: null, lastOn: plus(today, -3), nextOn: null },

@@ -9,7 +9,7 @@ Step 2 of the [standalone plan](../standalone-plan.md). VitalHIS works out each 
 - Not billable, or an internal service: nothing.
 - **Late cancellation:** the percentage in Settings → Cancellations → *Late cancellation charge* (50 by default, `statusBilling.latePercent`), for every service, whether or not the cancellation policy is on. A session is late when it's
   - on a *Cancellation Fee* service: the normal price is that of the service it stands for (the fee list in Settings). If it stands for several, the one the client takes; if their prices still differ, it can't be told;
-  - or on its normal service with a late status, or a late tag from before the status field.
+  - or on its normal service with a late status.
 - A fee service that isn't in the fee list, or whose normal service has no price, uses its own price.
 
 **Dated prices:** when the sync sees a new price, it counts from that day, and earlier sessions keep the old one. The first price ever seen counts from the beginning. A service's details show since when and what it was. If a price is changed in Clockify for past sessions too, those weeks show *Different price*.

@@ -30,7 +30,7 @@ VitalHIS runs the clinic by itself: sessions, clients, prices, staff hours, clie
 | New clients | Added in VitalHIS, which makes the Clockify project; or by the sync | Added in VitalHIS only |
 | New therapists, services, prices | Only the sync creates them | Added in VitalHIS |
 | Session amounts | Worked out by Clockify, filled in by the sync | Worked out by VitalHIS |
-| Choices for status, session type and tags | Read from Clockify | Kept in VitalHIS |
+| Choices for status and session type | Read from Clockify | Kept in VitalHIS |
 | Supervision and admin hours | Clockify kiosk | Timer in VitalHIS |
 | Invoices | Local app reads Clockify and creates them in Square | VitalHIS creates them in Square |
 | Cost and profit | Clockify's "Show cost / Show profit" | Pay rates in VitalHIS |
@@ -152,7 +152,7 @@ On an invoice of their own, as a fee: *Late cancellation or no-show fee - ABA Se
 ## Step 6: Adding people and services in VitalHIS
 - **Edit prices:** a price group's prices and a client's custom rates, each with the day it starts. Changing a client's price group needs a start day too, so amounts already saved don't change.
 - **Add client:** built, and on in live: name and template, saved in Clockify and here ([clients](clients/README.md)). At the switch `createProjectFromTemplate` stops calling Clockify and gives the client our own id, as the demo clinic already does. Contacts and services are added on the profile.
-- **Add therapist** and **add service**, and edit the choices for session status, session type and tags.
+- **Add therapist** and **add service**, and edit the choices for session status and session type.
 - Before the switch the others stay off in live, because what isn't in Clockify can't be booked there. They're used in the demo clinic and the rehearsal copy.
 - New records get our own made-up id in the existing `clockify_…` id columns (letters and numbers only, because booking refuses dashes), so existing features keep working.
 

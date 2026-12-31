@@ -97,7 +97,7 @@ export const countsTowardsGoal = (name: string, rules: NameRules) => !isSupervis
  */
 function goalServices(services: ClientGoal['services'], rules: NameRules): ClientGoal['services'] {
   const counted = services.filter((s) => countsTowardsGoal(s.name, rules));
-  const placed = counted.filter((s) => sessionSetting(s.name, [], rules) !== null);
+  const placed = counted.filter((s) => sessionSetting(s.name, rules) !== null);
   return placed.length ? placed : counted;
 }
 
@@ -353,7 +353,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
         warnings.push({ kind: 'last_day', date: r.last_day });
-      const wrongSetting = settingMismatch(sessionSetting(r.service_name, [], rules), r.work_settings);
+      const wrongSetting = settingMismatch(sessionSetting(r.service_name, rules), r.work_settings);
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       // Not offered on its next date, or it runs past the last day they offer it.
       const mine = offers.get(r.staff_id);

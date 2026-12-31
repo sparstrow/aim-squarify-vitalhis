@@ -194,11 +194,11 @@ describe('Ask VitalHIS', () => {
   });
 
   it('leaves cancelled sessions out of the hours', async () => {
-    await t.db.query(`UPDATE clockify_time_entries SET tags = '{Cancellation - 24hr Notice}' WHERE clockify_id = 'e2'`);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Cancellation - More than 24hr Notice' WHERE clockify_id = 'e2'`);
     script.calls = [{ tool: 'find_sessions', input: { ...week, groupBy: 'staff' } }];
     await ask('scheduler');
     expect(seen()).toContain('"cancelled":1,"hoursWithoutCancelled":2,"groups":[{"name":"Ann Able","sessions":1,"hours":2}]');
-    await t.db.query(`UPDATE clockify_time_entries SET tags = '{}' WHERE clockify_id = 'e2'`);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = NULL WHERE clockify_id = 'e2'`);
   });
 
   it('only reads: a question changes nothing but the audit log', async () => {

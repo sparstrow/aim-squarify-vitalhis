@@ -46,7 +46,6 @@ class FakeClockify implements ClockifyClient {
   };
   listProjects = async () => [];
   listTasks = async () => [];
-  listTags = async () => [];
 }
 
 function entry(id: string, user: [string, string], projectId: string, taskName: string, startMs: number, location?: string) {
@@ -63,7 +62,6 @@ function entry(id: string, user: [string, string], projectId: string, taskName: 
     timeInterval: { start: new Date(startMs).toISOString(), end: new Date(startMs + 3600_000).toISOString(), duration: 3600 },
     rate: 0,
     amount: 0,
-    tags: [],
     ...(location !== undefined ? { customFields: [{ customFieldId: LOC, value: location }] } : {}),
   };
 }

@@ -38,7 +38,7 @@ export async function amountsCheckRoutes(app: FastifyInstance, { config, db }: {
   const load = async (from: string, until: string) =>
     (
       await db.query<Row>(
-        `SELECT id, workspace_id, clockify_project_id, project_name, task_name, user_name, billable, session_status, tags, start_at, duration_seconds,
+        `SELECT id, workspace_id, clockify_project_id, project_name, task_name, user_name, billable, session_status, start_at, duration_seconds,
                 rate_cents, amount_cents, currency, source_hash = '' AS waiting
            FROM clockify_time_entries
           WHERE workspace_id = ANY($1::text[]) AND deleted_in_source_at IS NULL AND end_at IS NOT NULL AND duration_seconds IS NOT NULL

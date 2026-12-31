@@ -86,9 +86,9 @@ export async function resolveRecords(q: DbClient, viewer: Viewer, refs: readonly
     const [{ rows }, rules] = await Promise.all([
       q.query<{
         id: string; project_name: string | null; start_at: Date; end_at: Date | null; task_name: string | null; user_name: string | null;
-        location: string | null; room: string | null; session_status: string | null; tags: string[] | null; deleted: boolean;
+        location: string | null; room: string | null; session_status: string | null; deleted: boolean;
       }>(
-        `SELECT e.id, nullif(btrim(e.project_name), '') AS project_name, e.start_at, e.end_at, e.task_name, e.user_name, e.location, e.room, e.session_status, e.tags,
+        `SELECT e.id, nullif(btrim(e.project_name), '') AS project_name, e.start_at, e.end_at, e.task_name, e.user_name, e.location, e.room, e.session_status,
                 e.deleted_in_source_at IS NOT NULL AS deleted
            FROM clockify_time_entries e
           WHERE e.id = ANY($1::uuid[]) AND e.workspace_id = ANY($2::text[]) AND ${ownSessionsSql(3, 'e')}`,

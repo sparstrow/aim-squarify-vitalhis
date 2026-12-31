@@ -35,7 +35,7 @@ let monday: string; // last week's
 const at = (day: number, hour: number) => new Date(clinicMidnight(t.config.timeZone, addDaysIso(monday, day)).getTime() + hour * 3_600_000).toISOString();
 let seq = 0;
 /** A session of `hours` last week, as Clockify's report gives it. */
-const entry = (o: { projectId?: string; service?: string | null; rate?: number; amount?: number; billable?: boolean; tags?: string[]; day?: number; hours?: number } = {}) => {
+const entry = (o: { projectId?: string; service?: string | null; rate?: number; amount?: number; billable?: boolean; status?: string; day?: number; hours?: number } = {}) => {
   const hours = o.hours ?? 2;
   const rate = o.rate ?? 6500;
   const start = at(o.day ?? 0, 9);
@@ -44,7 +44,7 @@ const entry = (o: { projectId?: string; service?: string | null; rate?: number; 
     _id: `e${++seq}`, userId: 'u1', userName: 'Therapist One', projectId: p.id, projectName: p.name,
     ...(o.service === null ? {} : { taskId: 't1', taskName: o.service ?? 'ABA Direct - Clinic' }),
     billable: o.billable ?? true, rate, amount: o.amount ?? (o.billable === false ? 0 : Math.round(rate * hours)), currency: 'CAD',
-    tags: (o.tags ?? []).map((name) => ({ name })),
+    customFields: o.status ? [{ customFieldId: 'f-status', value: o.status }] : [],
     timeInterval: { start, end: new Date(Date.parse(start) + hours * 3_600_000).toISOString(), duration: hours * 3600 },
   };
 };
@@ -55,7 +55,7 @@ const week = async () => (await get(`/api/amounts-check/weeks/${monday}`)).json<
 const problems = async () => (await week()).differences.map((d) => d.problem);
 
 beforeAll(async () => {
-  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS });
+  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_STATUS_FIELD_ID: 'f-status' });
   for (const [email, role] of [['owner@example.test', 'owner'], ['scheduler@example.test', 'scheduler'], ['therapist@example.test', 'staff'], ['accountant@example.test', 'accountant']] as const) {
     await createUser(t.db, { email, name: email, role, password: pw }, { userId: null, via: 'cli' });
   }
@@ -107,7 +107,7 @@ describe('amounts check', () => {
       entry({ projectId: 'p-none', day: 1 }),
       entry({ service: null, day: 2 }),
       entry({ service: 'Speech Therapy', day: 3 }),
-      entry({ tags: [LATE], day: 4 }),
+      entry({ status: LATE, day: 4 }),
       entry({ amount: 0, day: 5 }),
     ];
     await sync();

@@ -48,6 +48,6 @@ States: loading, error and no-access come from the client page; the buttons need
 - **Settings:** the notice hours (default 24) and the two cancellation statuses live in the cancellation policy (`statusBilling.noticeHours`, `clientCancelStatus`, `clientLateStatus`; **Settings → Cancellations → Client cancellations**). Older saved policies get the defaults.
 - **Booking checks:** `POST /api/staff-availability/check` and `check-many` now return `serviceHold` (`service_held` / `service_ended` or null; `check-many` needs `projectId` and `service`). Matches the service by name within the client's workspace, like the rest of the session checks.
 - **Not built:** the client's care status isn't derived from its services ("Partly on hold" is not shown); the reminder lead time is a constant, not a setting.
-- Sessions already cancelled (status, cancellation fee service or tag) aren't listed again by the check.
+- Sessions already cancelled (status or cancellation fee service) aren't listed again by the check.
 - Checked in the demo clinic in the browser: pause with cancel (incl. late ones), end with cancel, the reminder and Resume, and the Settings card. The screenshots in the guide come from it.
 - Tests: `apps/api/test/service-hold.test.ts`.

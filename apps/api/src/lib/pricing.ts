@@ -20,7 +20,6 @@ export interface PricedRow {
   task_name: string | null;
   billable: boolean;
   session_status: string | null;
-  tags: string[];
   start_at: Date;
   duration_seconds: number | null;
 }
@@ -99,8 +98,8 @@ export async function loadPriceList(db: DbClient, timeZone: string, workspaceIds
 
 export const clientOf = (list: PriceList, s: Pick<PricedRow, 'workspace_id' | 'clockify_project_id'>) => list.clients.get(`${s.workspace_id}|${s.clockify_project_id}`) ?? null;
 
-/** A late cancellation, by its status. Only a session without one (from before the status field) is read from its tags. */
-export const isLate = (s: Pick<PricedRow, 'session_status' | 'tags'>, rules: StatusBilling) => (s.session_status ? [s.session_status] : s.tags).some((x) => startsWithAny(x, rules.lateFee));
+/** A late cancellation, by its status. */
+export const isLate = (s: Pick<PricedRow, 'session_status'>, rules: StatusBilling) => startsWithAny(s.session_status, rules.lateFee);
 
 export function priceSession(s: PricedRow, list: PriceList): Price {
   const nothing: Price = { cents: 0, rateCents: null, full: 0, late: false, currency: null, problem: null };
@@ -167,7 +166,7 @@ export function amountProblem(s: PricedRow & { amount_cents: string | number | n
  */
 export async function priceEntry(tx: DbClient, timeZone: string, entryId: string): Promise<{ rate_cents: string | null; amount_cents: string | null } | null> {
   const { rows } = await tx.query<PricedRow>(
-    `SELECT workspace_id, clockify_project_id, task_name, billable, session_status, tags, start_at, duration_seconds FROM clockify_time_entries WHERE id = $1`,
+    `SELECT workspace_id, clockify_project_id, task_name, billable, session_status, start_at, duration_seconds FROM clockify_time_entries WHERE id = $1`,
     [entryId],
   );
   const s = rows[0]!;

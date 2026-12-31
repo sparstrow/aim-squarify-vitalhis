@@ -60,7 +60,6 @@ class FakeClockify implements ClockifyClient {
   updateEntry = async () => {};
   listProjects = async () => [];
   listTasks = async () => [];
-  listTags = async () => [];
   deleteEntry = async () => {};
   createEntry = async (): Promise<never> => {
     throw new Error("not used");
@@ -119,7 +118,6 @@ describe('sync', () => {
       billable: true,
       amount_cents: '16000',
       currency: 'CAD',
-      tags: ['in-person'],
     });
     const { rows: ws } = await t.db.query(`SELECT name FROM clockify_workspaces WHERE id = $1`, [WS]);
     expect(ws[0].name).toBe('Main Clinic');
@@ -204,7 +202,7 @@ describe('appointments API', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.appointments.map((a: { clientName: string }) => a.clientName)).toEqual(['Client Alpha (CA)', 'Client Beta (CB)', 'Client Alpha (CA)']);
-    expect(body.appointments[0]).toMatchObject({ serviceName: 'Speech Therapy - Clinic', staffName: 'Therapist One', durationSeconds: 3600, amountCents: 16000, billable: true, tags: ['in-person'] });
+    expect(body.appointments[0]).toMatchObject({ serviceName: 'Speech Therapy - Clinic', staffName: 'Therapist One', durationSeconds: 3600, amountCents: 16000, billable: true });
     expect(body.appointments[0]).not.toHaveProperty('description');
     expect(body.summary).toEqual({ count: 3, totalSeconds: 10800, billableSeconds: 10800, billableAmountCents: 41000, currency: 'CAD' });
   });

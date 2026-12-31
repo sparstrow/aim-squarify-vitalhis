@@ -690,8 +690,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'table-filter-text.png', caption: 'Parent name contains what you type.' },
       },
       {
-        text: 'For a column with set values, such as Tags or Status, tick the ones you want. The number beside each is how many rows have it.',
-        shot: { src: 'table-filter-tags.png', caption: 'Appointments filtered by tag.' },
+        text: 'For a column with set values, such as Status or Service, tick the ones you want. The number beside each is how many rows have it.',
+        shot: { src: 'table-filter-values.png', caption: 'Appointments filtered by status.' },
       },
       {
         text: 'Each filter shows as a chip above the table. Click its X to remove it, or Clear all.',
@@ -958,7 +958,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'They book a session', shows: 'No Billable switch. The session is booked as billable.' },
       { when: 'They edit a session', shows: 'No Billable switch. It stays billable or non-billable, as it was.' },
-      { when: 'A tag says billable or non-billable', shows: 'The tag without those words, such as “Cancellation - 24hr Notice”. A tag that says nothing else isn’t shown.' },
+      { when: 'A status says billable or non-billable', shows: 'The status without those words, such as “Cancellation - Less than 24hr Notice”.' },
       { when: 'They open a client or the Services page', shows: 'No price group, rates or Billing tab.' },
       { when: 'They export to Excel or ask Ask VitalHIS', shows: 'No amounts and nothing about billable.' },
       { when: 'They try to give themselves more', shows: 'They can’t change their own role, open Roles & access, or give a role that sees something they don’t.' },
@@ -1438,7 +1438,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'It says No price group or No price for this service', shows: 'VitalHIS has no price for the session, so it’s left out of the VitalHIS total until that’s fixed.' },
-      { when: 'It says Late, charged in full', shows: 'The session has a late cancellation status (or, without a status, tag) but is still on its normal service, so Clockify charges the full price.' },
+      { when: 'It says Late, charged in full', shows: 'The session has a late cancellation status but is still on its normal service, so Clockify charges the full price.' },
       { when: 'It says Different price', shows: 'Both prices per hour, side by side. The client may be on the wrong price group, or the price was changed in one place only.' },
       { when: 'A price changes in Clockify', shows: 'The new price counts from the day the sync sees it. Earlier sessions keep the old one. The Rates list on a service’s details says since when.' },
       { when: 'A week says some sessions are waiting', shows: 'They were just booked or changed in VitalHIS. They’re compared after the next sync.' },
@@ -1464,7 +1464,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'invoices-link.png', caption: 'Customers with the same name are filled in for you to check.' },
       },
       {
-        text: 'Go through Review first, if it’s there. These sessions aren’t confirmed yet, or their status doesn’t match an old tag or the service. Click Open, then Edit, and set the right Status or take off the old tag. After saving, the session moves to the right list.',
+        text: 'Go through Review first, if it’s there. These sessions aren’t confirmed yet, or their status doesn’t match the service. Click Open, then Edit, and set the right Status or Service. After saving, the session moves to the right list.',
         shot: { src: 'invoices-review.png', caption: 'Sessions that are on no invoice until someone decides.' },
       },
       {
@@ -1486,14 +1486,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'invoices-settings.png', caption: 'Each group is one invoice, with its services and their names.' },
       },
       {
-        text: 'What is billed, on the same page, shows what each Session Status does to an invoice. The statuses are changed in Settings → Cancellations and Clockify names. The tags there only count for older sessions without a status.',
+        text: 'What is billed, on the same page, shows what each Session Status does to an invoice. The statuses are changed in Settings → Cancellations and Clockify names.',
         shot: { src: 'invoices-billed.png', caption: 'The Session Status decides what is billed.' },
       },
     ],
     situations: [
       { when: 'A session’s status is More than 24hr Notice, Free Emergency Cancellation, Therapist Cancellation, Therapist time off or Holiday', shows: 'It’s never invoiced, even when it’s marked billable. It’s listed under Not on an invoice.' },
       { when: 'A session’s status is To Be Confirmed', shows: 'It waits under Review first. The client’s other sessions can be invoiced meanwhile; if you confirm it later, it goes on a second invoice.' },
-      { when: 'An older session has no status', shows: 'Its tags decide, as before. As soon as a session has a status, the status decides.' },
+      { when: 'A session has no status', shows: 'It counts as completed and is billed. On a cancellation fee service it goes on the late fee invoice.' },
       { when: 'A session is shorter or longer than a quarter of an hour', shows: 'Its time is rounded to the nearest 15 minutes on the invoice. The session keeps its real time.' },
       { when: 'The family needs the invoice for government funding', shows: 'Use the therapy invoice: it lists only therapy that took place. The late fee invoice says that no therapy was provided.' },
       { when: 'It says Possible duplicate', shows: 'Two sessions of the same service overlap. Make one non-billable, or tick the invoice if both are right.' },
@@ -1648,7 +1648,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules); therapists see their own days',
     needs: 'schedule.plan',
     prereqs: [
-      { text: 'The program’s shared project, service and tag must already exist in Clockify.' },
+      { text: 'The program’s shared project and service must already exist in Clockify.' },
     ],
     steps: [
       {
@@ -1656,8 +1656,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'programs-list.png', caption: 'The Programs & events list: a weekly group and a camp, with booking status.' },
       },
       {
-        text: 'Give it a name, leave When it runs on On set dates, and pick the shared Clockify project, service, tag, location and room (you can also set or change these later). Click Create program.',
-        shot: { src: 'programs-new.png', caption: 'New program form with shared Clockify project, service, tag and place.' },
+        text: 'Give it a name, leave When it runs on On set dates, and pick the shared Clockify project, service, location and room (you can also set or change these later). Click Create program.',
+        shot: { src: 'programs-new.png', caption: 'New program form with shared Clockify project, service and place.' },
       },
       {
         text: 'Click Add days, pick the dates and the start and end time they share, then adjust any day’s time or optional label afterwards. Use Add therapist on a day and Copy therapists to… to fill the other days.',
@@ -1686,7 +1686,7 @@ export const GUIDES: Guide[] = [
       { when: 'Extra clients only come for one day', shows: 'Add them to the program and untick the days they don’t attend. Only ticked days are counted or booked.' },
       { when: 'Two regular clients share one therapist (dyad)', shows: 'Each gets their own billable session on their own project with that therapist. The row notes the dyad (or warns if a client refuses dyads).' },
       { when: 'A therapist’s camp entry overlaps their client sessions', shows: 'Both are booked in Clockify and the row marks the overlap. Any pay calculation from Clockify hours must count that overlapping time once.' },
-      { when: 'A session is already in Clockify', shows: 'Booking links the existing entry instead of creating a duplicate. If a linked entry lacks the tag or isn’t billable, the row flags it.' },
+      { when: 'A session is already in Clockify', shows: 'Booking links the existing entry instead of creating a duplicate. If a linked entry isn’t billable, the row flags it.' },
       { when: 'A day falls on a clinic holiday', shows: 'The day shows a Clinic closed warning and its rows aren’t booked. Change the day, or the holiday in Settings.' },
       { when: 'A row couldn’t be booked', shows: 'The summary shows how many failed and marks each failed row in red with the reason so you can fix it and book again. If Clockify didn’t confirm, wait for the next sync first.' },
       { when: 'You need to change something already booked', shows: 'Booked rows, their day’s time and the shared Clockify details are locked. Delete the session on Appointments first, then sync or edit.' },
@@ -1702,7 +1702,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules). Deleting sessions that are already booked needs an owner or admin.',
     needs: 'schedule.plan',
     prereqs: [
-      { text: 'The group’s shared project, service and tag must already exist in Clockify.' },
+      { text: 'The group’s shared project and service must already exist in Clockify.' },
       { guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for new dates to be added by themselves. While it’s off, the group has an Add coming dates button.' },
       { guide: 'group-program-accounts', text: 'If the clients are booked under one shared account, put it on the Group program accounts list first.' },
     ],
@@ -2754,7 +2754,6 @@ export const GUIDES: Guide[] = [
       { when: 'A session belongs to a recurring session', shows: 'Its type can’t be picked by hand.' },
       { when: 'You start a draft from last week or an earlier draft', shows: 'One-time sessions are left out, and coverage goes back to the therapist who was covered. The message says how many. Clients who stopped service are left out too.' },
       { when: 'The week was duplicated in Clockify and coverage came along', shows: 'The warning “Coverage again” on that session. Give it back to the usual therapist, or leave it if the cover carries on.' },
-      { when: 'An older session has the Coverage tag', shows: 'Coverage. The tag isn’t needed on new sessions.' },
       { when: 'A session was booked in Clockify without a type', shows: 'Not set. Pick one when you edit it.' },
     ],
   },
@@ -2916,15 +2915,15 @@ export const GUIDES: Guide[] = [
       },
       {
         when: 'Nobody marks a finished session Completed',
-        shows: 'Once the session ends, a blank status with no tags shows as Completed automatically.',
+        shows: 'Once the session ends, a blank status shows as Completed automatically.',
       },
       {
-        when: 'A session has a status and an old tag that says something else',
-        shows: 'The status counts everywhere: calendars, warnings, the Slot Finder and billing. Old tags can be taken off in Edit, but not added.',
+        when: 'A session has old tags in Clockify',
+        shows: 'Nothing: the app doesn’t show or use tags. Set the Session Status instead. The tags stay on the session in Clockify.',
       },
       {
-        when: 'An older session has tags from before Session Status existed',
-        shows: 'It shows a dash when it has tags and no saved status, or Cancelled if it has a cancellation tag or cancellation fee service.',
+        when: 'A session without a status is on a cancellation fee service',
+        shows: 'It shows as Cancelled.',
       },
       {
         when: 'A session is marked cancelled',
@@ -3014,7 +3013,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Set how the app reads Clockify names',
     summary:
-      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service, tag and Session Status names, using rules the clinic sets in Settings.',
+      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service and Session Status names, using rules the clinic sets in Settings.',
     who: 'Owners and admins',
     needs: 'settings.access',
     steps: [
@@ -3029,23 +3028,23 @@ export const GUIDES: Guide[] = [
         text: 'Supervision: list the start of the services a supervising therapist is booked for, such as ABA Supervision. They sit in on a client’s session, so the two aren’t shown as a double booking.',
       },
       {
-        text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”. Tags only count for sessions without a status.',
+        text: 'Cancelled and Other fees: list the start of each service name, separated by commas. “Cancellation fee” matches every service that starts with it.',
       },
       {
         text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed. Holiday status is what sessions get on a day the clinic is closed.',
       },
       {
-        text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
-        shot: { src: 'name-rules-settings.png', caption: 'Session settings: a Home visit tag added to In-home.' },
+        text: 'Session settings: for each setting, list the whole words in a service name that mean a session is there.',
+        shot: { src: 'name-rules-settings.png', caption: 'Session settings: the words that say where a session is.' },
       },
       { text: 'Session type: which option in Clockify’s Session Type field means Recurring (called Standing in Clockify), One-time and Coverage. Change these only if the options are renamed in Clockify.' },
       { text: 'To go back to the app’s own rules, click Restore defaults, then Save changes.' },
     ],
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
-      { when: 'A session’s status or service matches a Cancelled rule, or it has no status and its tag does', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'A session’s status or service matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
       { when: 'Supervision during another therapy, or two supervisors at once', shows: 'Still “Client already has a session then”: only supervision of the same therapy is expected.' },
-      { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
+      { when: 'A service matches no setting word', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
       { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },
     ],

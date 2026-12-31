@@ -42,8 +42,8 @@ export async function loadOtherWays(q: DbClient, rules: NameRules, sessions: rea
     [sessions.map((s) => s.clientId), sessions.map((s) => s.serviceId), on],
   );
   for (const r of rows) {
-    const from = sessionSetting(r.from_name, [], rules);
-    const setting = sessionSetting(r.name, [], rules);
+    const from = sessionSetting(r.from_name, rules);
+    const setting = sessionSetting(r.name, rules);
     if (!from || !setting || setting === from || !countsTowardsGoal(r.from_name, rules) || !countsTowardsGoal(r.name, rules)) continue;
     if (!r.taken && !(SWAPS.includes(from) && SWAPS.includes(setting))) continue;
     // A clinic they'd come to for the first time: the one they go to for something else, if there's one.

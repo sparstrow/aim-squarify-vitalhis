@@ -111,7 +111,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
   };
 }
 
-/** Only the name rules (how Clockify service and tag names are read). */
+/** Only the name rules (how Clockify service, status and type names are read). */
 export async function loadNameRules(q: DbClient): Promise<NameRules> {
   const { rows } = await q.query<{ name_rules: unknown }>(`SELECT name_rules FROM clinic_settings WHERE id`);
   return parseNameRules(rows[0]?.name_rules);
@@ -149,7 +149,7 @@ export function startsWithAnySql(expr: string, prefixes: readonly string[]): str
 
 /** SQL: is this Clockify entry a cancelled session? Same rule as `isCancelledSession`. */
 export const cancelledSql = (alias: string, rules: NameRules) =>
-  `(${startsWithAnySql(`${alias}.session_status`, cancelledStatusNames(rules))} OR ${startsWithAnySql(`${alias}.task_name`, rules.cancellationServices)} OR (${alias}.session_status IS NULL AND EXISTS (SELECT 1 FROM unnest(${alias}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', rules.cancellationTags)})))`;
+  `(${startsWithAnySql(`${alias}.session_status`, cancelledStatusNames(rules))} OR ${startsWithAnySql(`${alias}.task_name`, rules.cancellationServices)})`;
 
 /**
  * Therapist work settings as the checks see them: none while "Where they work" is
