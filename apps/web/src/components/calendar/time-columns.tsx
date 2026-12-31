@@ -4,7 +4,7 @@ import { fittedHours, fullDayHours, type CalendarResponse, type CalendarSession,
 import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
-import { UnavailableOverlay } from './availability';
+import { DayStatusOverlay, UnavailableOverlay, type DayStatus } from './availability';
 import { clientDay, ClientDayLabels, ClientDayOverlay, type ClientDays } from './client-days';
 import { closedAccessibleText, ClosedDayOverlay } from './closed-days';
 import { useFullDay } from './full-day';
@@ -23,6 +23,10 @@ export interface TimeColumn {
   day: Date;
   /** One person's column: hatch the hours they can't work and mark their time off. */
   staffId?: string;
+  /** On a week with no dates: hatch from this instead of looking the day up. */
+  status?: DayStatus | null;
+  /** Hours to keep on screen besides the sessions' (the hours someone works). */
+  include?: readonly MinuteSpan[];
   /** One client's column: mark the days they've left and their time off. */
   client?: ClientDays;
   /** Clinic or location closures on this column's day. */
@@ -312,10 +316,11 @@ export function TimeColumns({
     return () => watch.disconnect();
   }, []);
   const spans = useMemo(() => all.map(minuteSpan), [all]);
+  const fitSpans = useMemo(() => [...spans, ...columns.flatMap((c) => c.include ?? [])], [spans, columns]);
   // With nothing booked there is nothing to fit.
   const fitted = !fullDay && all.length > 0;
   const least = useMemo(() => leastHour(columns, baseHeight, stackLanes), [columns, baseHeight, stackLanes]);
-  const span = useMemo(() => (fitted ? fittedHours(spans, Math.floor(space / least)) : fullDayHours(spans)), [fitted, spans, space, least]);
+  const span = useMemo(() => (fitted ? fittedHours(fitSpans, Math.floor(space / least)) : fullDayHours(fitSpans)), [fitted, fitSpans, space, least]);
   const height = fitted ? Math.max(least, Math.min(MAX_HOUR, Math.floor((space / (span[1] - span[0])) * 10) / 10)) : baseHeight;
   // The hours shown stay put during a drag: the grid would slide away under the pointer.
   const shownRef = useRef({ span, height });
@@ -473,6 +478,7 @@ export function TimeColumns({
                 ))}
                 <ClosedDayOverlay closed={c.closed} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />
                 {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
+                {c.status && <DayStatusOverlay status={c.status} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
                 {c.client && <ClientDayOverlay client={c.client} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
                 {!c.sessions.length && emptyColumnHint && (
                   <span className="pointer-events-none absolute inset-x-0 top-3 text-center text-[11px] text-muted-foreground/70">{emptyColumnHint}</span>

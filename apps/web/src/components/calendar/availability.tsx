@@ -172,7 +172,11 @@ export function conflictText(c: AvailabilityConflict): string {
  */
 export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeight }: { staffId: string; day: Date; startHour: number; endHour: number; hourHeight: number }) {
   const status = dayStatus(useStaffAvailability(staffId), day);
-  if (!status) return null;
+  return status && <DayStatusOverlay status={status} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />;
+}
+
+/** The same marks for a day whose status is already worked out. */
+export function DayStatusOverlay({ status, startHour, endHour, hourHeight }: { status: DayStatus; startHour: number; endHour: number; hourHeight: number }) {
   const lo = startHour * 60;
   const hi = endHour * 60;
   const px = (m: number) => ((m - lo) / 60) * hourHeight;

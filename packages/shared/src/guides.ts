@@ -1056,8 +1056,8 @@ export const GUIDES: Guide[] = [
     prereqs: [{ guide: 'standing-sessions', text: 'Their recurring sessions are entered: those are what show here.' }],
     steps: [
       {
-        text: 'Open a therapist’s profile (Staff, then their name) and click Recurring sessions. Their usual week shows as a calendar: each weekday is a column, with no dates.',
-        shot: { src: 'recurring-therapist-week.png', caption: 'A therapist’s usual week, with the Calendar and List switch. A red outline is something to check.' },
+        text: 'Open a therapist’s profile (Staff, then their name) and click Recurring sessions. Their usual week shows as a calendar: each weekday is a column, with no dates. Their working hours and location are written under each day, and the time they don’t work is hatched. Availability, above the calendar, opens the tab where the hours are changed.',
+        shot: { src: 'recurring-therapist-week.png', caption: 'A therapist’s usual week. Hatched time is outside their working hours; a red outline is something to check.' },
       },
       {
         text: 'Click List to read the same sessions day by day, with anything to check written out. Click Calendar to go back. The app remembers which one you used.',
@@ -1070,6 +1070,8 @@ export const GUIDES: Guide[] = [
       { text: 'Click a session to see its details, then Edit or Remove it.' },
     ],
     situations: [
+      { when: 'The therapist has no weekly hours set', shows: 'Nothing is hatched, and a line above the calendar says no weekly hours are set.' },
+      { when: 'Their hours change later, such as for a new term', shows: 'The calendar shows the hours in effect today, and says from which date the new ones start.' },
       { when: 'A recurring session hasn’t started yet, or has an end date', shows: 'It shows with From or Until. The total counts the ones that start later apart.' },
       { when: 'A recurring session has ended', shows: 'It isn’t shown. For a client, switch on Show past in List. For a therapist, find it on Weekly recurring sessions, under Ended.' },
       { when: 'You can’t plan schedules', shows: 'There is no Recurring sessions tab.' },
