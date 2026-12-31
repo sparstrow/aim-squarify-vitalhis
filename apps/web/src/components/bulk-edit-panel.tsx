@@ -447,7 +447,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                 ) : options.isError ? (
                   <p className="text-sm text-destructive">{options.error.message}</p>
                 ) : (
-                  <TagPicker id={`${ids}-tags`} value={form.tagIds} options={(options.data?.tags ?? []).filter((t) => t.canAdd || form.tagMode === 'remove')} onChange={(tagIds) => set({ tagIds })} />
+                  <TagPicker id={`${ids}-tags`} value={form.tagIds} options={(options.data?.tags ?? []).filter((t) => t.canAdd || form.tagMode === 'remove')} placeholder={form.tagMode === 'add' ? undefined : 'Pick tags'} onChange={(tagIds) => set({ tagIds })} />
                 )}
                 {form.tagMode === 'replace' && !form.tagIds.length && <p className="text-xs text-muted-foreground">No tags picked: removes all tags.</p>}
               </FieldBlock>
