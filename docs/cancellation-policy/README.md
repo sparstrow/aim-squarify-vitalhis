@@ -23,7 +23,7 @@ Name matching follows [name rules](../name-rules/README.md): case and punctuatio
   - `day` (default): one free cancellation covers every late cancellation for that client on the same calendar day (`freeLeft` allows another on a day already in `usedDays`, or when distinct `usedDays` is below `freePerMonth`).
   - `session`: each free cancellation covers one session (`usedDays.length < freePerMonth`).
 - **Calendar month and day:** Evaluated in the **clinic time zone** (`CLINIC_TIME_ZONE`).
-- **What counts as used:** Existing sessions for the same client in that calendar month whose `session_status` matches `freeStatus`, or (for older sessions from before Session Status existed) that carry a matching tag. Sessions that weren't billed (`was_not_billed`) do not consume a free one.
+- **What counts as used:** Existing sessions for the same client in that calendar month whose `session_status` matches `freeStatus`, or that have no status (older ones) and carry a matching tag. Sessions that weren't billed (`was_not_billed`) do not consume a free one.
 
 ### The tick box and the pop-up
 - **Tick box:** picking a `lateFee` status shows **Use the free emergency cancellation** (single and bulk edit). Ticked by itself when the client has one left; greyed out, with the day it was used, when not. Unticked sends `useFree: false`: the fee applies and the free one is kept. It only shows while the policy is on, for a billed session, when `freePerMonth` isn't `0`.

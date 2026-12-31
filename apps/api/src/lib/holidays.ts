@@ -1,5 +1,4 @@
-import { holidayFallsOn, normName, type ClosedDay, type NameRules } from '@vitalhis/shared';
-import type { ClockifyClient } from '../clockify/client.ts';
+import { holidayFallsOn, type ClosedDay, type NameRules } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { pickStatus } from './session-status.ts';
 
@@ -22,15 +21,6 @@ export const closedMessage = (c: Pick<ClosedDay, 'name'>) => `The clinic is clos
 
 /** The clinic's holiday status, as Clockify spells it. Null: it isn't one of the choices there. */
 export const holidayOption = (values: readonly string[], rules: Pick<NameRules, 'holidayStatus'>) => pickStatus(values, rules.holidayStatus, true) ?? pickStatus(values, rules.holidayStatus, false);
-
-/** The clinic's holiday tag in Clockify, as a list to add. Empty when it isn't there or can't be read: the status says enough. */
-export async function fetchHolidayTags(clockify: Pick<ClockifyClient, 'listTags'>, workspaceId: string, rules: Pick<NameRules, 'holidayTag'>): Promise<{ id: string; name: string }[]> {
-  try {
-    return (await clockify.listTags(workspaceId)).filter((t) => normName(t.name) === normName(rules.holidayTag)).slice(0, 1);
-  } catch {
-    return [];
-  }
-}
 
 /**
  * The holiday's next date from `today` on (inclusive), or null when a one-off is over.

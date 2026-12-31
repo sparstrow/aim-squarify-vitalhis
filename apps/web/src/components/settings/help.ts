@@ -145,8 +145,8 @@ export const SETTINGS_HELP = {
   },
   cancellationTags: {
     title: 'Cancelled: tags starting with',
-    body: 'For older sessions logged before the Session Status field was added: a session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”). Separate names with commas.',
-    note: 'Newer sessions use the Session Status field instead of tags.',
+    body: 'For older sessions without a Session Status: one with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”). Separate names with commas.',
+    note: 'As soon as a session has a status, the status decides and its tags are ignored.',
   },
   statusRules: {
     title: 'Session status',
@@ -169,11 +169,6 @@ export const SETTINGS_HELP = {
     title: 'Holiday status',
     body: 'The exact Session Status name for sessions on a day the clinic is closed. Recurring sessions get it by themselves, and Settings → Holidays uses it to mark sessions booked earlier.',
     note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, nothing can be saved on a closed day and the mark button on Holidays tells you so.',
-  },
-  holidayTag: {
-    title: 'Holiday tag',
-    body: 'The exact name of the Clockify tag the app adds to sessions it saves on a day the clinic is closed, beside the holiday status.',
-    note: 'If Clockify has no tag with this name, the sessions are saved without it.',
   },
   therapistOffStatus: {
     title: 'Therapist time off status',

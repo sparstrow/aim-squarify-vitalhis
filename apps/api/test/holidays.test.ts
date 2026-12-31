@@ -673,9 +673,9 @@ describe('clinic holidays API and scheduling rules', () => {
       const book = async (body: object) => (await req('POST', '/api/appointments', owner, { staffId: staffBId, projectId: 'cp1', taskId: 'ct1', tagIds: [], location: 'Brampton', room: null, ...body })).json<AppointmentCreateResult>();
       const hand = await book({ status: 'Holiday', billable: true, sessions: [{ start: est(TUE, '12:00'), end: est(TUE, '13:00') }] });
       expect(hand).toMatchObject({ created: 1, failed: 0 });
-      expect(clockifyCreates).toMatchObject([{ billable: false, tagIds: ['tag-hol'], status: 'Holiday' }]);
+      expect(clockifyCreates).toMatchObject([{ billable: false, tagIds: [], status: 'Holiday' }]);
       const { rows } = await t.db.query(`SELECT session_status, billable, tags, status_undo FROM clockify_time_entries WHERE id = $1`, [hand.results[0]!.id]);
-      expect(rows[0]).toMatchObject({ session_status: 'Holiday', billable: false, tags: ['Holiday'], status_undo: { before: { taskId: 'ct1', billable: true } } });
+      expect(rows[0]).toMatchObject({ session_status: 'Holiday', billable: false, tags: [], status_undo: { before: { taskId: 'ct1', billable: true } } });
       // Another cancelled status isn't a holiday.
       expect((await book({ status: 'Cancellation', sessions: [{ start: est(TUE, '14:00'), end: est(TUE, '15:00') }] })).results[0]).toMatchObject({ status: 'failed', code: 'clinic_closed' });
 
@@ -686,7 +686,7 @@ describe('clinic holidays API and scheduling rules', () => {
       });
       expect(weekly).toMatchObject({ created: 2, skipped: 0, failed: 0 });
       expect([...clockifyCreates].sort((a, b) => a.start.localeCompare(b.start))).toMatchObject([
-        { billable: false, tagIds: ['tag-hol'], status: 'Holiday' },
+        { billable: false, tagIds: [], status: 'Holiday' },
         { billable: true, tagIds: [], status: 'Completed' },
       ]);
       // Without the status in Clockify nothing can be saved then.
