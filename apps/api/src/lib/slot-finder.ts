@@ -13,7 +13,10 @@ import {
   sessionSetting,
   settingMismatch,
   slotGroup,
+  travelChecked,
   travelGapConflict,
+  travelNeeds,
+  travelReach,
   type BookingStatus,
   type SlotCandidate,
   type SlotProblem,
@@ -199,8 +202,10 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const ignoredEntries = q.ignore?.entries ?? [];
   const ignoredDrafts = q.ignore?.drafts ?? [];
   const rules = await loadNameRules(db);
-  const { travelGapMinutes: travelGap, groupStaffIds } = await loadClinicSettings(db);
-  const groupAccounts = new Set(groupStaffIds);
+  const settings = await loadClinicSettings(db);
+  const needs = travelNeeds(settings);
+  const travelGap = travelReach(needs);
+  const groupAccounts = new Set(settings.groupStaffIds);
 
   const service = q.serviceId
     ? (await db.query<{ id: string; name: string; dyad_allowed: boolean }>(`SELECT id, name, dyad_allowed FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws])).rows[0]
@@ -259,17 +264,18 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL`,
     [ws, dates, q.start, q.end, tz, ignoredEntries],
   );
-  // Travel: sessions just before or after the slot at another location (within the travel time of it).
+  // Travel: sessions just before or after the slot at another location, or the clinic beside in-home (within the travel time of it).
   // Someone who prefers one location a day looks at the whole day, not just the travel time around the slot.
   const anyOne = staff.some((s) => s.one_location);
-  const { rows: nearby } = (travelGap > 0 || anyOne) && q.location
-    ? await db.query<{ workspace_id: string; clockify_user_id: string; d: string; location: string; from_min: number; to_min: number }>(
-        `SELECT e.workspace_id, e.clockify_user_id, to_char(s.d, 'YYYY-MM-DD') AS d, e.location,
+  const place = { location: q.location, setting };
+  const { rows: nearby } = (travelGap > 0 || anyOne) && travelChecked(place)
+    ? await db.query<{ workspace_id: string; clockify_user_id: string; d: string; location: string | null; task_name: string | null; from_min: number; to_min: number }>(
+        `SELECT e.workspace_id, e.clockify_user_id, to_char(s.d, 'YYYY-MM-DD') AS d, NULLIF(e.location, '') AS location, e.task_name,
                 (extract(epoch FROM (e.start_at AT TIME ZONE $5) - s.d::timestamp) / 60)::int AS from_min,
                 (extract(epoch FROM (e.end_at AT TIME ZONE $5) - s.d::timestamp) / 60)::int AS to_min
            FROM unnest($2::date[]) AS s(d)
            JOIN clockify_time_entries e
-             ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND coalesce(e.location, '') <> ''
+             ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
             AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) + make_interval(mins => $6) AND e.end_at > ((s.d + $3::time) AT TIME ZONE $5) - make_interval(mins => $6)
             AND NOT ${cancelledSql('e', rules)} AND e.id <> ALL($7::uuid[])`,
         [ws, dates, q.start, q.end === '24:00' ? '23:59:59' : q.end, tz, anyOne ? Math.max(travelGap, 24 * 60) : travelGap, ignoredEntries],
@@ -487,17 +493,17 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         ok = false;
         add({ kind: 'no_hours', dates: [] }, date);
       }
-      if (q.location) {
+      if (travelChecked(place)) {
         const travel = travelGapConflict(
           { startMin, endMin },
-          q.location,
-          nearby.filter((n) => n.d === date && n.workspace_id === s.workspace_id && n.clockify_user_id === s.clockify_user_id).map((n) => ({ start: n.from_min, end: n.to_min, location: n.location })),
-          travelGap,
+          place,
+          nearby.filter((n) => n.d === date && n.workspace_id === s.workspace_id && n.clockify_user_id === s.clockify_user_id).map((n) => ({ start: n.from_min, end: n.to_min, location: n.location, setting: sessionSetting(n.task_name, rules) })),
+          needs,
           s.one_location ? { dayStart: 0, dayEnd: 1440 } : null,
         );
         if (travel) {
           ok = false;
-          add({ kind: 'travel_gap', dates: [], travel: { location: travel.location, gap: travel.gap, needed: travel.needed, side: travel.side, ...(travel.oneLocation ? { oneLocation: true } : {}) } }, date);
+          add({ kind: 'travel_gap', dates: [], travel }, date);
         }
       }
       const there = clashingSessions(groupAccounts.has(s.id), client?.id, bookedOn(s, date), (b) => b.clientId);

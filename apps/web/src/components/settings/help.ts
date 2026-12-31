@@ -113,6 +113,11 @@ export const SETTINGS_HELP = {
     body: 'How many minutes a therapist needs to get from one clinic location to another. When someone works at more than one location, a session at a different location than their nearest session that day, with less time than this between them, is flagged. It shows in booking, the session form, drafts, recurring sessions and the Slot Finder.',
     note: 'Set 0 to turn the travel warning off. Warnings only; nothing is blocked.',
   },
+  inHomeTravelMinutes: {
+    title: 'Travel time between clinic and in-home',
+    body: 'How many minutes a therapist needs between a session at the clinic and one in a client’s home, even when both are saved with the same location. With less time than this between them, the session is flagged in booking, the session form, drafts, recurring sessions and the Slot Finder. Whether a session is in-home comes from its service name.',
+    note: 'Set 0 to turn this warning off. Two in-home sessions in a row aren’t flagged. Warnings only; nothing is blocked.',
+  },
   therapistAssistant: {
     title: 'Therapist assistant',
     body: 'Clinic-wide rule for how therapist assistants cover sessions when a client needs one alongside a service.',

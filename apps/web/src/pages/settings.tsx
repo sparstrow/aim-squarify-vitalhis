@@ -138,6 +138,16 @@ export function SchedulingSettingsPage() {
                 onSave={(travelGapMinutes) => save.mutate({ travelGapMinutes })}
               />
               <NumberSetting
+                id="setting-in-home-travel"
+                label="Travel time between clinic and in-home (minutes)"
+                help={SETTINGS_HELP.inHomeTravelMinutes}
+                min={0}
+                max={TRAVEL_GAP_MAX}
+                value={v.inHomeTravelMinutes}
+                disabled={busy}
+                onSave={(inHomeTravelMinutes) => save.mutate({ inHomeTravelMinutes })}
+              />
+              <NumberSetting
                 id="setting-auto-session-weeks"
                 label="Weeks of sessions ahead"
                 help={SETTINGS_HELP.autoSessionWeeks}

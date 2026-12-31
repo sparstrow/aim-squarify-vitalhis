@@ -2,6 +2,7 @@ import {
   DEFAULT_GOAL_TOLERANCE,
   DEFAULT_INVOICING,
   DEFAULT_IDLE_SIGN_OUT,
+  DEFAULT_IN_HOME_TRAVEL,
   DEFAULT_NAME_RULES,
   DEFAULT_TRAVEL_GAP,
   DEFAULT_STATUS_BILLING,
@@ -53,6 +54,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     proposal_hold_days: number;
     auto_session_weeks: number;
     travel_gap_minutes: number;
+    in_home_travel_minutes: number;
     check_hours: boolean;
     check_work_location: boolean;
     check_pending_time_off: boolean;
@@ -77,7 +79,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     invoicing: unknown;
     supervision_hours: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, mark_client_away_sessions, group_staff_ids, idle_sign_out_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing, invoicing, supervision_hours FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, in_home_travel_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, mark_client_away_sessions, group_staff_ids, idle_sign_out_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing, invoicing, supervision_hours FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
@@ -85,6 +87,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     proposalHoldDays: rows[0]?.proposal_hold_days ?? 14,
     autoSessionWeeks: rows[0]?.auto_session_weeks ?? 5,
     travelGapMinutes: rows[0]?.travel_gap_minutes ?? DEFAULT_TRAVEL_GAP,
+    inHomeTravelMinutes: rows[0]?.in_home_travel_minutes ?? DEFAULT_IN_HOME_TRAVEL,
     checkHours: rows[0]?.check_hours ?? true,
     checkWorkLocation: rows[0]?.check_work_location ?? true,
     checkPendingTimeOff: rows[0]?.check_pending_time_off ?? true,
