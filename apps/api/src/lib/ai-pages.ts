@@ -442,7 +442,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
             to: w.to,
             readyToInvoice: { total: w.proposed.length, amount: w.proposed.reduce((n, p) => n + p.totalCents, 0) / 100, invoices: w.proposed.slice(0, MAX_INVOICES).map((p) => ({ client: p.clientName, for: p.kind === 'late_fees' ? 'Late cancellation fees' : p.group, hours: p.hours, amount: p.totalCents / 100, toCheck: p.problems.map((x) => INVOICE_PROBLEM_LABELS[x]) })) },
             made: { total: w.invoices.length, invoices: w.invoices.slice(0, MAX_INVOICES).map(made) },
-            leftOut: w.leftOff.slice(0, MAX_INVOICES).map((l) => ({ client: l.clientName, start: l.startAt, service: l.serviceName, why: LEFT_OFF_LABELS[l.reason] })),
+            leftOut: w.leftOff.slice(0, MAX_INVOICES).map((l) => ({ client: l.clientName, start: l.startAt, service: l.serviceName, status: l.status, why: LEFT_OFF_LABELS[l.reason] })),
           }),
         };
       },

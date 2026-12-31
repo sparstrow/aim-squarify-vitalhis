@@ -8,8 +8,10 @@ import {
   INVOICE_PROBLEM_LABELS,
   INVOICE_STATUS_LABELS,
   isAcceptable,
+  isReviewReason,
   LEFT_OFF_LABELS,
   LEFT_OFF_REASONS,
+  REVIEW_REASONS,
   type Invoice,
   type InvoiceList,
   type InvoiceProblem,
@@ -31,11 +33,13 @@ import { LinkCustomersDialog } from '@/components/invoices/link-customers';
 import { OpenClientProfile } from '@/components/open-profile-button';
 import { SectionTabs } from '@/components/section-tabs';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { OverviewWithAppointment } from '@/components/upcoming-warnings';
 import { Money } from '@/lib/amounts';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTime } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { refreshInvoices } from '@/components/invoices/refresh';
 
 const keyOf = (p: { clientId: string; kind: string; group: string | null }) => `${p.clientId}|${p.kind}|${p.group ?? ''}`;
 const iso = (d: Date) => format(d, 'yyyy-MM-dd');
@@ -79,14 +83,18 @@ export function InvoicesPage() {
 function WeekView({ week, onWeek }: { week: string; onWeek: (w: string) => void }) {
   const qc = useQueryClient();
   const canPrepare = useCan('invoices.prepare');
-  const q = useQuery({ queryKey: ['invoices', 'week', week], queryFn: () => api<InvoiceWeek>(`/invoices/weeks/${week}`) });
+  // Under "appointments", so the week is worked out again whenever a session changes.
+  const q = useQuery({ queryKey: ['appointments', 'invoices', week], queryFn: () => api<InvoiceWeek>(`/invoices/weeks/${week}`) });
+  const canOpen = useCan('appointments.read');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = canOpen ? { id: openId, onOpen: setOpenId } : null;
   const [linking, setLinking] = useState(false);
   const [found, setFound] = useState<SquareWeek['found'] | null>(null);
   const check = useMutation({
     mutationFn: () => api<SquareWeek>('/invoices/check', { method: 'POST', body: { week } }),
     onSuccess: async (r) => {
       setFound(r.found);
-      await qc.invalidateQueries({ queryKey: ['invoices'] });
+      await refreshInvoices(qc);
       toast.success(r.found.length ? `Up to date. ${plural(r.found.length, 'invoice')} already in Square from another app.` : 'Up to date with Square');
     },
     onError: (err) => toast.error(err.message),
@@ -142,6 +150,8 @@ function WeekView({ week, onWeek }: { week: string; onWeek: (w: string) => void 
               <AlertDescription>You can look at the invoices here. To make them, whoever runs the server has to add the Square keys.</AlertDescription>
             </Alert>
           )}
+          <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
+          <ReviewCard list={d!.leftOff.filter((l) => isReviewReason(l.reason))} open={open} />
           {d!.invoices.length > 0 && <MadeCard invoices={d!.invoices} help={HELP.made} title="Made in VitalHIS" />}
           {d!.proposed.length === 0 && d!.invoices.length === 0 ? (
             <EmptyState icon={<Receipt />} title="Nothing to invoice this week">
@@ -149,11 +159,12 @@ function WeekView({ week, onWeek }: { week: string; onWeek: (w: string) => void 
             </EmptyState>
           ) : (
             <>
-              <ProposedCard week={week} kind="sessions" list={d!.proposed.filter((p) => p.kind === 'sessions')} found={found} connected={!!d!.square} />
-              <ProposedCard week={week} kind="late_fees" list={d!.proposed.filter((p) => p.kind === 'late_fees')} found={found} connected={!!d!.square} />
+              <ProposedCard week={week} kind="sessions" list={d!.proposed.filter((p) => p.kind === 'sessions')} found={found} connected={!!d!.square} open={open} />
+              <ProposedCard week={week} kind="late_fees" list={d!.proposed.filter((p) => p.kind === 'late_fees')} found={found} connected={!!d!.square} open={open} />
             </>
           )}
-          <LeftOffCard week={d!} />
+          <LeftOffCard week={d!} open={open} />
+          </OverviewWithAppointment>
         </>
       )}
       {linking && <LinkCustomersDialog week={week} onClose={() => setLinking(false)} />}
@@ -169,7 +180,7 @@ function ProblemBadge({ problem }: { problem: InvoiceProblem }) {
   );
 }
 
-function ProposedCard({ week, kind, list, found, connected }: { week: string; kind: ProposedInvoice['kind']; list: ProposedInvoice[]; found: SquareWeek['found'] | null; connected: boolean }) {
+function ProposedCard({ week, kind, list, found, connected, open }: { week: string; kind: ProposedInvoice['kind']; list: ProposedInvoice[]; found: SquareWeek['found'] | null; connected: boolean; open: OpenSession }) {
   const qc = useQueryClient();
   const canPrepare = useCan('invoices.prepare');
   const fees = kind === 'late_fees';
@@ -186,7 +197,7 @@ function ProposedCard({ week, kind, list, found, connected }: { week: string; ki
   const toCheck = list.filter((p) => p.problems.length > 0).length;
   const never = useMutation({
     mutationFn: (clientId: string) => api(`/invoices/clients/${clientId}`, { method: 'PUT', body: { invoiced: false } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['invoices'] }),
+    onSuccess: () => refreshInvoices(qc),
     onError: (err) => toast.error(err.message),
   });
 
@@ -204,7 +215,7 @@ function ProposedCard({ week, kind, list, found, connected }: { week: string; ki
     }
     setProgress(null);
     setErrors(failed);
-    await qc.invalidateQueries({ queryKey: ['invoices'] });
+    await refreshInvoices(qc);
     const made = picked.length - Object.keys(failed).length;
     if (made) toast.success(`${plural(made, 'draft')} made in Square`);
     if (made < picked.length) toast.error(`${plural(picked.length - made, 'invoice')} couldn’t be made. The reason is under each one.`);
@@ -274,9 +285,9 @@ function ProposedCard({ week, kind, list, found, connected }: { week: string; ki
                 <ul className="space-y-1 text-xs text-muted-foreground">
                   {p.sessions.map((s) => (
                     <li key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span>
+                      <SessionLink id={s.id} open={open}>
                         {[`${formatDate(s.startAt)}, ${formatTime(s.startAt)}`, s.serviceName ?? 'No service', s.staffName, s.billedSeconds === s.durationSeconds ? formatDuration(s.durationSeconds) : `${formatDuration(s.durationSeconds)}, billed ${formatDuration(s.billedSeconds)}`].filter(Boolean).join(' · ')}
-                      </span>
+                      </SessionLink>
                       {s.problems.map((x) => (
                         <ProblemBadge key={x} problem={x} />
                       ))}
@@ -349,15 +360,78 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function LeftOffCard({ week }: { week: InvoiceWeek }) {
+/** Opens a session's details beside the page; null for someone who can't see sessions. */
+type OpenSession = { id: string | null; onOpen: (id: string) => void } | null;
+type LeftOff = InvoiceWeek['leftOff'][number];
+
+function SessionLink({ id, open, children }: { id: string; open: OpenSession; children: ReactNode }) {
+  if (!open) return <span>{children}</span>;
+  return (
+    <button type="button" onClick={() => open.onOpen(id)} aria-current={id === open.id || undefined} className={cn('rounded-sm text-left underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', id === open.id && 'text-primary')}>
+      {children}
+    </button>
+  );
+}
+
+/** Sessions someone has to decide about first: they're on no invoice until then. */
+function ReviewCard({ list, open }: { list: LeftOff[]; open: OpenSession }) {
+  if (list.length === 0) return null;
+  return (
+    <Card className="gap-3">
+      <CardHeader>
+        <CardTitle className="text-base">
+          <HelpTarget help={HELP.review}>Review first</HelpTarget>
+        </CardTitle>
+        <CardDescription>{plural(list.length, 'session')} on no invoice until you decide.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {REVIEW_REASONS.map((reason) => ({ reason, of: list.filter((l) => l.reason === reason) }))
+          .filter((g) => g.of.length > 0)
+          .map((g) => (
+            <section key={g.reason} className="space-y-2">
+              <h3 className="flex items-center gap-2 text-sm font-medium">
+                {LEFT_OFF_LABELS[g.reason]}
+                <Badge variant="secondary" className="px-1.5 tabular-nums">
+                  {g.of.length}
+                </Badge>
+              </h3>
+              <ul className="divide-y rounded-md border">
+                {g.of.map((s) => (
+                  <li key={s.id} className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2', s.id === open?.id && 'bg-primary/5')}>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{s.clientName}</span>
+                      <span className="block text-xs text-muted-foreground">{sessionText(s)}</span>
+                      {g.reason !== 'unconfirmed' && <span className="block text-xs text-warning">{whyReview(s)}</span>}
+                    </span>
+                    {open && (
+                      <Button variant="outline" size="sm" className="ml-auto" aria-label={`Open the session of ${s.clientName}, ${formatDate(s.startAt)}`} onClick={() => open.onOpen(s.id)}>
+                        Open
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+const sessionText = (s: LeftOff) => [`${formatDate(s.startAt)}, ${formatTime(s.startAt)}`, s.serviceName ?? 'No service', s.staffName, formatDuration(s.durationSeconds)].filter(Boolean).join(' · ');
+const whyReview = (s: LeftOff) =>
+  s.reason === 'unknown_status' ? `Status: ${s.status}` : s.tag ? `Status “${s.status}”, tag “${s.tag}”` : `Status “${s.status}”, on a cancellation fee service`;
+
+function LeftOffCard({ week, open }: { week: InvoiceWeek; open: OpenSession }) {
   const qc = useQueryClient();
   const canPrepare = useCan('invoices.prepare');
   const again = useMutation({
     mutationFn: (clientId: string) => api(`/invoices/clients/${clientId}`, { method: 'PUT', body: { invoiced: true } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['invoices'] }),
+    onSuccess: () => refreshInvoices(qc),
     onError: (err) => toast.error(err.message),
   });
-  if (week.leftOff.length === 0 && week.notInvoiced.length === 0) return null;
+  const rest = week.leftOff.filter((l) => !isReviewReason(l.reason));
+  if (rest.length === 0 && week.notInvoiced.length === 0) return null;
   return (
     <Card className="gap-3">
       <CardHeader>
@@ -366,7 +440,7 @@ function LeftOffCard({ week }: { week: InvoiceWeek }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
-        {LEFT_OFF_REASONS.map((reason) => ({ reason, list: week.leftOff.filter((l) => l.reason === reason) }))
+        {LEFT_OFF_REASONS.map((reason) => ({ reason, list: rest.filter((l) => l.reason === reason) }))
           .filter((g) => g.list.length > 0)
           .map((g) => (
             <details key={g.reason} className="rounded-md border px-3 py-2 text-sm">
@@ -375,7 +449,11 @@ function LeftOffCard({ week }: { week: InvoiceWeek }) {
               </summary>
               <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
                 {g.list.map((s) => (
-                  <li key={s.id}>{[s.clientName ?? 'No client', `${formatDate(s.startAt)}, ${formatTime(s.startAt)}`, s.serviceName ?? 'No service', formatDuration(s.durationSeconds)].join(' · ')}</li>
+                  <li key={s.id}>
+                    <SessionLink id={s.id} open={open}>
+                      {[s.clientName ?? 'No client', sessionText(s), s.reason === 'tag' ? s.tag : s.status].filter(Boolean).join(' · ')}
+                    </SessionLink>
+                  </li>
                 ))}
               </ul>
             </details>
@@ -412,7 +490,7 @@ function UnpaidView() {
   const check = useMutation({
     mutationFn: () => api('/invoices/check', { method: 'POST', body: {} }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['invoices'] });
+      await refreshInvoices(qc);
       toast.success('Up to date with Square');
     },
     onError: (err) => toast.error(err.message),
@@ -465,7 +543,7 @@ function MadeCard({ invoices, title, help, weeks = false }: { invoices: Invoice[
   const drafts = invoices.filter((i) => i.status === 'draft');
   const picked = drafts.filter((i) => ticked.has(i.id));
   const live = invoices.filter((i) => i.status !== 'cancelled');
-  const refresh = () => qc.invalidateQueries({ queryKey: ['invoices'] });
+  const refresh = () => refreshInvoices(qc);
   const act = useMutation({
     mutationFn: ({ id, what }: { id: string; what: 'retry' | 'cancel' }) => api<Invoice>(`/invoices/${id}/${what}`, { method: 'POST', body: {} }),
     onSuccess: (_r, { what }) => toast.success(what === 'cancel' ? 'Invoice cancelled. Its sessions can be invoiced again.' : 'Draft made in Square'),

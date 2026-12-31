@@ -12,9 +12,15 @@ export const INVOICES_HELP = {
     body: 'Billable sessions of the week that aren’t on an invoice yet. Time is rounded on the invoice only, so a session keeps its real length. Click a line to see its sessions.',
     note: 'If something is wrong, fix the session on Appointments or in Clockify, then come back: the list is worked out again each time.',
   },
+  review: {
+    title: 'Review first',
+    body: 'Billable sessions someone has to decide about: not confirmed yet, a status that doesn’t match the tag or service, or a status VitalHIS doesn’t know. Open one, press Edit and set the right status, or take off the old tag. It then moves to the right list.',
+    note: 'The client’s other sessions can be invoiced meanwhile. Once decided, this one needs a second invoice if the first is already made.',
+  },
   problems: {
     title: 'What to check',
     body: 'Red has to be fixed first: no price, a service that isn’t set up in Settings, or a client that isn’t linked to Square. Amber can be fine: tick the invoice yourself to accept it.',
+    note: 'Free one not used: the client still has a free late cancellation that month. To use it, open the session and set its status to the free one.',
   },
   lateFees: {
     title: 'Late cancellations and no-shows',
@@ -23,7 +29,7 @@ export const INVOICES_HELP = {
   },
   leftOff: {
     title: 'Not on an invoice',
-    body: 'Sessions marked billable that VitalHIS left out, and why. If one should be billed, fix its tag, status or service.',
+    body: 'Sessions marked billable that VitalHIS left out, and why. If one should be billed, fix its status, service or billable switch. Tags only count for older sessions without a status.',
   },
   notInvoiced: {
     title: 'Clients that are never invoiced',

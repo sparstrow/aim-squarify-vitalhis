@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { Plus, Trash2 } from 'lucide-react';
 import { INVOICE_GROUPS_MAX, INVOICE_LINES_MAX, normName, ROUND_MINUTES, type ClinicSettings, type InvoiceGroup, type Invoicing } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,7 @@ import { JumpBar, SettingsCard, SettingsColumns } from './parts';
 
 const SECTIONS = [
   { id: 'invoice-basics', label: 'Every invoice' },
-  { id: 'invoice-skip', label: 'Never on an invoice' },
+  { id: 'invoice-skip', label: 'What is billed' },
   { id: 'invoice-groups', label: 'Invoice groups' },
 ] as const;
 
@@ -35,12 +36,12 @@ export function InvoicingCards({
       <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
     );
   if (!settings.data) return <Skeleton className="h-96 w-full" />;
-  return <InvoicingForm saved={settings.data.invoicing} disabled={disabled} onSave={onSave} />;
+  return <InvoicingForm settings={settings.data} disabled={disabled} onSave={onSave} />;
 }
 
 /** Edited as a whole and saved with Save changes. */
-function InvoicingForm({ saved, disabled, onSave }: { saved: Invoicing; disabled: boolean; onSave: (invoicing: Invoicing, done: () => void) => void }) {
-  const draft = useSettingsDraft(saved);
+function InvoicingForm({ settings, disabled, onSave }: { settings: ClinicSettings; disabled: boolean; onSave: (invoicing: Invoicing, done: () => void) => void }) {
+  const draft = useSettingsDraft(settings.invoicing);
   const v = draft.value;
   return (
     <>
@@ -72,11 +73,12 @@ function InvoicingForm({ saved, disabled, onSave }: { saved: Invoicing; disabled
           </Row>
       </SettingsCard>
 
-      <SettingsCard id="invoice-skip" title="Never on an invoice" help={HELP.invoiceSkip}>
-          <Row wide id="invoice-skip-tags" label="Sessions with one of these tags" help={HELP.invoiceSkip}>
+      <SettingsCard id="invoice-skip" title="What is billed" help={HELP.invoiceSkip}>
+          <StatusSummary settings={settings} />
+          <Row wide id="invoice-skip-tags" label="Not billed without a status: these tags" help={HELP.invoiceSkipTags}>
             <ListField lines id="invoice-skip-tags" value={v.skipTags} disabled={disabled} onEdit={draft.edit('skipTags')} />
           </Row>
-          <Row wide id="invoice-skip-services" label="These services" help={HELP.invoiceSkip}>
+          <Row wide id="invoice-skip-services" label="Never billed: these services" help={HELP.invoiceSkipServices}>
             <ListField lines id="invoice-skip-services" value={v.skipServices} disabled={disabled} onEdit={draft.edit('skipServices')} />
           </Row>
       </SettingsCard>
@@ -84,6 +86,40 @@ function InvoicingForm({ saved, disabled, onSave }: { saved: Invoicing; disabled
       </SettingsColumns>
       <GroupsCard key={`groups-${draft.epoch}`} groups={v.groups} disabled={disabled} onEdit={draft.edit('groups')} />
     </>
+  );
+}
+
+/** What each Session Status does to an invoice. The lists are kept on Cancellations and Clockify names. */
+function StatusSummary({ settings: { statusBilling: b, nameRules: n } }: { settings: ClinicSettings }) {
+  const off = [...b.notBilled, b.freeStatus, n.therapistOffStatus];
+  const rows = [
+    ['Billed', [n.completedStatus]],
+    ['Cancellation fee', b.lateFee],
+    ['Not billed', off.filter((s, i) => off.findIndex((x) => normName(x) === normName(s)) === i)],
+    ['Held until confirmed', n.unconfirmedStatuses],
+  ] as const;
+  return (
+    <div className="space-y-2 text-sm">
+      <HelpTarget help={HELP.invoiceStatuses}>
+        <span className="font-medium">By Session Status</span>
+      </HelpTarget>
+      <dl className="divide-y rounded-md border">
+        {rows.map(([what, names]) => (
+          <div key={what} className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 px-3 py-2">
+            <dt className="text-muted-foreground">{what}</dt>
+            <dd>{names.length ? names.join(', ') : 'None'}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="flex flex-wrap gap-x-4 text-xs">
+        <Link to="/settings/cancellations" className="text-primary underline-offset-2 hover:underline">
+          Change on Cancellations
+        </Link>
+        <Link to="/settings/name-rules" className="text-primary underline-offset-2 hover:underline">
+          Clockify names
+        </Link>
+      </p>
+    </div>
   );
 }
 
