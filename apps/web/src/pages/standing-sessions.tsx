@@ -681,7 +681,7 @@ function PlannerPage() {
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <ToolRow>
-          <PageHeader inToolbar="row" title="Weekly recurring sessions" help={STANDING_HELP.page} actions={addButton} />
+          <PageHeader inToolbar title="Weekly recurring sessions" help={STANDING_HELP.page} actions={addButton} />
           <span className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
               className="md:shrink-0"
@@ -788,15 +788,16 @@ function PlannerPage() {
                 variant="outline"
                 size="sm"
                 className="h-8 gap-1.5 text-xs"
-                onClick={() => (allGroupsCollapsed ? prefs.expandAllGroups() : prefs.collapseAllGroups(renderedGroups.map((g) => g.id)))}
+                title={allGroupsCollapsed ? 'Expand all' : 'Collapse all'}
+                  onClick={() => (allGroupsCollapsed ? prefs.expandAllGroups() : prefs.collapseAllGroups(renderedGroups.map((g) => g.id)))}
               >
                 {allGroupsCollapsed ? (
                   <>
-                    <Maximize2 className="size-3.5" aria-hidden="true" /> Expand all
+                    <Maximize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Expand all</span>
                   </>
                 ) : (
                   <>
-                    <Minimize2 className="size-3.5" aria-hidden="true" /> Collapse all
+                    <Minimize2 className="size-3.5" aria-hidden="true" /> <span className={TIGHT.last}>Collapse all</span>
                   </>
                 )}
               </Button>

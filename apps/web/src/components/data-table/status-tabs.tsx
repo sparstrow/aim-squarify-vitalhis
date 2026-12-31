@@ -1,3 +1,4 @@
+import { TIGHT } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
 import type { StatusTabItem } from './types';
 
@@ -42,6 +43,7 @@ export function StatusTabs<T extends string>({
               active
                 ? 'bg-primary text-primary-foreground shadow-xs'
                 : 'text-muted-foreground hover:bg-background/70 hover:text-foreground',
+              TIGHT.tab,
             )}
           >
             <span>{item.label}</span>
