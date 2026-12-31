@@ -216,9 +216,9 @@ describe('recurring sessions on a day the clinic is closed', () => {
     const [off, on] = await made('Kim');
     expect(off).toMatchObject({ status: 'Holiday', billable: false });
     expect(on).toMatchObject({ status: 'Completed', billable: true });
-    expect(fake.entries.get(off!.clockify)).toMatchObject({ billable: false, tagIds: ['g-hol'], fields: expect.arrayContaining([{ customFieldId: STATUS, value: 'Holiday' }]) });
+    expect(fake.entries.get(off!.clockify)).toMatchObject({ billable: false, tagIds: [], fields: expect.arrayContaining([{ customFieldId: STATUS, value: 'Holiday' }]) });
     expect(fake.entries.get(on!.clockify)!.tagIds).toEqual([]);
-    expect((await run(`SELECT tags FROM clockify_time_entries WHERE id = $1`, [off!.id])).rows[0].tags).toEqual(['Holiday']);
+    expect((await run(`SELECT tags FROM clockify_time_entries WHERE id = $1`, [off!.id])).rows[0].tags).toEqual([]);
     expect(await warnings(off!.id)).toEqual([]);
     expect(await lastAudit('schedule.week_published')).toMatchObject({ created: 3, holiday: 2 });
     // The clinic opens after all: billed again.

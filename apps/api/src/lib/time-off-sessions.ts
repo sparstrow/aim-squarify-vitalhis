@@ -21,7 +21,7 @@ export const therapistOffSql = (e: string, rules: NameRules) => {
  */
 export const byTherapistSql = (r: string, rules: NameRules) =>
   `(${startsWithAnySql(`${r}.session_status`, rules.therapistCancelStatuses)}
-     OR EXISTS (SELECT 1 FROM unnest(${r}.tags) AS tt(name) WHERE ${startsWithAnySql('tt.name', rules.therapistCancelStatuses)}))`;
+     OR (${r}.session_status IS NULL AND EXISTS (SELECT 1 FROM unnest(${r}.tags) AS tt(name) WHERE ${startsWithAnySql('tt.name', rules.therapistCancelStatuses)})))`;
 
 /** Therapist cancellations further back than this stay plain cancelled sessions unless something was decided: they were dealt with at the time. */
 const ASK_BACK_DAYS = 7;

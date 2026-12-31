@@ -646,6 +646,8 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
     entryId: a.id,
   };
   const statuses = options.data?.statuses ?? [];
+  // The session's own tags can be taken off; only a few can still be added.
+  const tagOptions = (options.data?.tags ?? []).filter((t) => t.canAdd || a.tagIds.includes(t.id));
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const manualBillingChange =
     form.clientId !== initial.clientId || form.serviceId !== initial.serviceId || form.billable !== initial.billable;
@@ -952,12 +954,14 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <HelpTarget help={APPOINTMENTS_HELP.tags}>
-            <Label htmlFor={`${ids}-tags`}>Tags</Label>
-          </HelpTarget>
-          {options.isPending ? <Skeleton className="h-9 w-full" /> : <TagPicker id={`${ids}-tags`} value={form.tagIds} options={options.data!.tags} onChange={(tagIds) => set({ tagIds })} />}
-        </div>
+        {tagOptions.length > 0 && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.tags}>
+              <Label htmlFor={`${ids}-tags`}>Tags</Label>
+            </HelpTarget>
+            <TagPicker id={`${ids}-tags`} value={form.tagIds} options={tagOptions} placeholder="Change tags" onChange={(tagIds) => set({ tagIds })} />
+          </div>
+        )}
 
         {form.billable !== null && (
           <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">

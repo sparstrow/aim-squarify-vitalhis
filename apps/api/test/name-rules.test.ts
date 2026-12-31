@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DEFAULT_NAME_RULES as R,
   isAssistantService,
+  canAddTag,
   isCancelledSession,
   isFeeService,
   nameRulesSchema,
@@ -57,6 +58,10 @@ describe('name rules (shared helpers)', () => {
     expect(isCancelledSession('Cancellation Fee - ABA', [], R)).toBe(true);
     expect(isCancelledSession('ABA Direct - Clinic', ['Cancellation - 24hr Notice (Non-Billable)'], R)).toBe(true);
     expect(isCancelledSession('ABA Direct - Clinic', ['Unit 411'], R)).toBe(false);
+    // With a status, the status decides and the tag is ignored.
+    expect(isCancelledSession('ABA Direct - Clinic', ['Cancellation - 24hr Notice (Non-Billable)'], R, 'Completed')).toBe(false);
+    expect(isCancelledSession('ABA Direct - Clinic', [], R, 'Therapist Cancellation')).toBe(true);
+    expect([canAddTag('community', R), canAddTag('Holiday', R), canAddTag('Coverage', R)]).toEqual([true, false, false]);
     expect(isFeeService('Late pick up', R)).toBe(true);
     expect(isFeeService('Late Pickup Fee', R)).toBe(true);
     expect(isFeeService('ABA Direct', R)).toBe(false);

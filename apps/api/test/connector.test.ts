@@ -886,7 +886,7 @@ describe('looking at the rest', () => {
       expect(await use('view', { what: 'draft_week', week: '2027-02-08' })).toEqual({ weekStart: '2027-02-08', status: null, note: 'No draft has been started for this week.' });
     });
 
-    it('says which status and tag a session gets, and which ones publishing leaves out', async () => {
+    it('says which status a session gets, and which ones publishing leaves out', async () => {
       await t.db.query(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Test Day', $1)`, [TUESDAY]);
       const standing = (
         await t.db.query(
@@ -898,7 +898,7 @@ describe('looking at the rest', () => {
       await t.db.query(`UPDATE draft_sessions SET standing_session_id = $1 WHERE week_id = $2`, [standing, week]);
       await add(TUESDAY, '14:00');
       const { sessions } = await look();
-      expect(sessions[0]).toMatchObject({ recurring: true, statusWhenPublished: 'Holiday', tagsWhenPublished: ['Holiday'], billableWhenPublished: false });
+      expect(sessions[0]).toMatchObject({ recurring: true, statusWhenPublished: 'Holiday', billableWhenPublished: false });
       expect(sessions[0].publishingLeavesItOut).toBeUndefined();
       expect(sessions[1]).toMatchObject({ publishingLeavesItOut: true, warnings: expect.arrayContaining(['Clinic closed']) });
       expect(sessions[1].statusWhenPublished).toBeUndefined();

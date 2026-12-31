@@ -26,7 +26,7 @@ import { addDaysIso } from './agreed-schedule.ts';
 import { loadClinicSettings, startsWithAnySql } from './clinic-settings.ts';
 import { clinicMidnight, clinicToday } from './clinic-time.ts';
 import { isLate } from './pricing.ts';
-import { clinicMonthOf } from './status-billing.ts';
+import { clinicMonthOf, usedFreeSql } from './status-billing.ts';
 
 /**
  * The weekly billing run: which invoices a week's sessions make. Worked out from the sessions each
@@ -257,7 +257,7 @@ async function freeDays(db: DbClient, clientId: string, month: { from: Date; to:
   const { rows } = await db.query<{ start_at: Date }>(
     `SELECT e.start_at FROM clockify_time_entries e JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
       WHERE c.id = $1 AND e.deleted_in_source_at IS NULL AND e.start_at >= $2 AND e.start_at < $3
-        AND (${startsWithAnySql('e.session_status', [freeStatus])} OR EXISTS (SELECT 1 FROM unnest(e.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', [freeStatus])}))`,
+        AND ${usedFreeSql('e', freeStatus)}`,
     [clientId, month.from, month.to],
   );
   return rows.map((r) => clinicToday(timeZone, r.start_at));

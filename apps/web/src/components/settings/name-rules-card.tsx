@@ -150,19 +150,6 @@ function NameRulesForm({ saved, disabled, onSave }: { saved: NameRules; disabled
               />
             </Row>
             <Row
-              id="rule-holiday-tag"
-              label="Holiday tag"
-              help={SETTINGS_HELP.holidayTag}
-            >
-              <TextField
-                id="rule-holiday-tag"
-                value={rules.holidayTag}
-                disabled={disabled}
-                maxLength={NAME_RULE_WORD_MAX}
-                onEdit={draft.edit('holidayTag')}
-              />
-            </Row>
-            <Row
               id="rule-therapist-off-status"
               label="Therapist time off status"
               help={SETTINGS_HELP.therapistOffStatus}

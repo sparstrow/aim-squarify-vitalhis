@@ -24,7 +24,8 @@ export const APPOINTMENTS_HELP = {
   },
   tags: {
     title: 'Tags',
-    body: 'Clockify tags on the session, for extra labels such as a type of visit. They are chosen from the tags that already exist in Clockify.',
+    body: 'The old way to say what happened with a session. The status, session type and location say it now, so old tags can be taken off but not added. Only tags that say where a session is, such as Community, can still be added.',
+    note: 'A session’s tags only count when it has no status.',
   },
   location: {
     title: 'Location',
@@ -64,7 +65,7 @@ export const APPOINTMENTS_HELP = {
   statusCreate: {
     title: 'Status',
     body: 'The Session Status saved in Clockify. Completed is the default and upcoming sessions show as Scheduled, so leave it as is unless the session still needs confirming or another status applies.',
-    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times. The one exception: when the clinic is closed then, only the holiday status can be booked, and the session gets the holiday tag and isn’t billed.',
+    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times. The one exception: when the clinic is closed then, only the holiday status can be booked, and the session isn’t billed.',
   },
   statusBulk: {
     title: 'Status',

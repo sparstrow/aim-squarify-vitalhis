@@ -1291,7 +1291,7 @@ export const GUIDES: Guide[] = [
       { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
       { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
       { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
-      { when: 'A day is a clinic holiday', shows: 'The session is made with the holiday status and tag, not billed, and the therapist is free. If the holiday is removed later, change its status to have it after all.' },
+      { when: 'A day is a clinic holiday', shows: 'The session is made with the holiday status, not billed, and the therapist is free. If the holiday is removed later, change its status to have it after all.' },
       { when: 'The client is away', shows: 'The session is made as cancelled by the client: not billed, and the therapist is free. With less notice than your cancellation policy asks, it’s a normal session with a warning, and you decide.' },
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days. A draft made before their last day was entered, or before they were put on hold, isn’t published either.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing recurring sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
@@ -1436,7 +1436,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'It says No price group or No price for this service', shows: 'VitalHIS has no price for the session, so it’s left out of the VitalHIS total until that’s fixed.' },
-      { when: 'It says Late, charged in full', shows: 'The session has a late cancellation status or tag but is still on its normal service, so Clockify charges the full price.' },
+      { when: 'It says Late, charged in full', shows: 'The session has a late cancellation status (or, without a status, tag) but is still on its normal service, so Clockify charges the full price.' },
       { when: 'It says Different price', shows: 'Both prices per hour, side by side. The client may be on the wrong price group, or the price was changed in one place only.' },
       { when: 'A price changes in Clockify', shows: 'The new price counts from the day the sync sees it. Earlier sessions keep the old one. The Rates list on a service’s details says since when.' },
       { when: 'A week says some sessions are waiting', shows: 'They were just booked or changed in VitalHIS. They’re compared after the next sync.' },
@@ -2665,7 +2665,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Add a clinic holiday',
     summary:
-      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Each client’s recurring sessions then go on the schedule with the holiday status and tag, not billed. Nothing else can be booked, moved or published during a holiday, Slot Finder skips it, and the calendar shows it. Sessions already booked are never changed automatically.',
+      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Each client’s recurring sessions then go on the schedule with the holiday status, not billed. Nothing else can be booked, moved or published during a holiday, Slot Finder skips it, and the calendar shows it. Sessions already booked are never changed automatically.',
     who: 'Owners and admins',
     needs: 'settings.access',
     steps: [
@@ -2686,16 +2686,16 @@ export const GUIDES: Guide[] = [
         shot: { src: 'holidays-calendar.png', caption: 'The calendar showing a clinic holiday.' },
       },
       {
-        text: 'Each client’s recurring sessions stay on the schedule that day. In a draft week, open one to see the status it gets when published. It also gets the holiday tag, isn’t billed, and the therapist is free. There is nothing to do.',
+        text: 'Each client’s recurring sessions stay on the schedule that day. In a draft week, open one to see the status it gets when published. It isn’t billed, and the therapist is free. There is nothing to do.',
         shot: { src: 'holidays-draft.png', caption: 'A draft session on New Year’s Day: Holiday, not billed.' },
       },
       {
-        text: 'To book one yourself, click New session as usual. When the clinic is closed then, the form says so: click Book as Holiday beside the message, then Book. It sets the Holiday status and tag and switches Billable off for you.',
+        text: 'To book one yourself, click New session as usual. When the clinic is closed then, the form says so: click Book as Holiday beside the message, then Book. It sets the Holiday status and switches Billable off for you.',
         shot: { src: 'holidays-book.png', caption: 'Booking a session at a time the clinic is closed.' },
       },
     ],
     situations: [
-      { when: 'Someone tries to book a session on a holiday', shows: 'It can only be saved as a holiday: click Book as Holiday in the form, or pick that status. It isn’t billed and gets the holiday tag. With any other status, booking is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'Someone tries to book a session on a holiday', shows: 'It can only be saved as a holiday: click Book as Holiday in the form, or pick that status. It isn’t billed. With any other status, booking is refused with “The clinic is closed then” and the holiday name.' },
       { when: 'A session that repeats weekly crosses a holiday', shows: 'The session on the holiday is saved as a holiday, not billed. The rest are booked as usual.' },
       { when: 'A draft week has a holiday', shows: 'Recurring sessions show the holiday status and the note “Clinic closed: goes on the schedule as a holiday, not billed”. Publishing saves them so. A session that isn’t recurring gets a warning and isn’t published: remove it, and book it with New session as a holiday if you want to keep it.' },
       { when: 'A week you’re planning has no sessions on the holiday', shows: 'Open the week and click Add missing recurring. They’re added as a holiday.' },
@@ -2907,6 +2907,10 @@ export const GUIDES: Guide[] = [
         shows: 'Once the session ends, a blank status with no tags shows as Completed automatically.',
       },
       {
+        when: 'A session has a status and an old tag that says something else',
+        shows: 'The status counts everywhere: calendars, warnings, the Slot Finder and billing. Old tags can be taken off in Edit, but not added.',
+      },
+      {
         when: 'An older session has tags from before Session Status existed',
         shows: 'It shows a dash when it has tags and no saved status, or Cancelled if it has a cancellation tag or cancellation fee service.',
       },
@@ -3013,10 +3017,10 @@ export const GUIDES: Guide[] = [
         text: 'Supervision: list the start of the services a supervising therapist is booked for, such as ABA Supervision. They sit in on a client’s session, so the two aren’t shown as a double booking.',
       },
       {
-        text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+        text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”. Tags only count for sessions without a status.',
       },
       {
-        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed. Holiday status and Holiday tag are what sessions get on a day the clinic is closed.',
+        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed. Holiday status is what sessions get on a day the clinic is closed.',
       },
       {
         text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
@@ -3027,7 +3031,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
-      { when: 'A session’s status, service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'A session’s status or service matches a Cancelled rule, or it has no status and its tag does', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
       { when: 'Supervision during another therapy, or two supervisors at once', shows: 'Still “Client already has a session then”: only supervision of the same therapy is expected.' },
       { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },

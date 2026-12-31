@@ -374,7 +374,8 @@ export type NamedOption = z.infer<typeof namedOptionSchema>;
 /** Choices for the edit form: Clockify projects (clients) and tags. Services come per client. */
 export const editOptionsSchema = z.object({
   clients: z.array(namedOptionSchema),
-  tags: z.array(namedOptionSchema),
+  /** `canAdd` false: an old tag, which can only be taken off a session. */
+  tags: z.array(namedOptionSchema.extend({ canAdd: z.boolean() })),
   /** Session Status choices, in Clockify's order. Empty when the field isn't set up: hide the control. */
   statuses: z.array(z.string()),
   /** The one a new session gets unless another is picked; null when the field isn't set up. */

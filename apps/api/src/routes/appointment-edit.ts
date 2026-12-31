@@ -16,6 +16,7 @@ import {
   appointmentUpdateSchema,
   closedAt,
   cancelledStatusNames,
+  canAddTag,
   isHolidayStatus,
   isTherapistOff,
   startsWithAny,
@@ -59,7 +60,7 @@ import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { offeredOnSql } from '../lib/staff-offers.ts';
-import { closedMessage, fetchHolidayTags, holidayOption, loadClosedDays } from '../lib/holidays.ts';
+import { closedMessage, holidayOption, loadClosedDays } from '../lib/holidays.ts';
 import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
 import { cancellationResult, undoBefore, decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { priceEntry } from '../lib/pricing.ts';
@@ -309,7 +310,7 @@ export async function appointmentEditRoutes(
   app.get('/api/appointments/edit-options', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const { workspaceId } = z.object({ workspaceId: z.string().max(64) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
-    const [clients, tagList, statusOpts, labels] = await Promise.all([projects(workspaceId), tags(workspaceId), statusOptions(workspaceId), typeLabels(workspaceId)]);
+    const [clients, tagList, statusOpts, labels, rules] = await Promise.all([projects(workspaceId), tags(workspaceId), statusOptions(workspaceId), typeLabels(workspaceId), loadNameRules(db)]);
     const therapists = await db.query<{ id: string; name: string }>(`SELECT id, name FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name), id`, [workspaceId]);
     const billable = seesBillable(req);
     await writeAudit(db, {
@@ -322,7 +323,7 @@ export async function appointmentEditRoutes(
     });
     const body: EditOptions = {
       clients,
-      tags: shownTags(req, tagList),
+      tags: shownTags(req, tagList.map((t) => ({ ...t, canAdd: canAddTag(t.name, rules) }))),
       statuses: statusOpts.values.map((v) => statusFor(v, billable)),
       defaultStatus: statusOpts.defaultValue ? statusFor(statusOpts.defaultValue, billable) : null,
       typesOn: PICKABLE_SESSION_TYPES.every((t) => labels[t]),
@@ -391,6 +392,11 @@ export async function appointmentEditRoutes(
   const findIn = async <T extends { id: string }>(load: (fresh: boolean) => Promise<T[]>, wanted: string) =>
     (await load(false)).find((x) => x.id === wanted) ?? (await load(true)).find((x) => x.id === wanted);
 
+  /** Old tags stay on the sessions that have them, but nobody adds them any more. */
+  const checkNewTag = async (name: string) => {
+    if (!canAddTag(name, await loadNameRules(db))) throw new HttpError(400, 'old_tag', 'Tags like this aren’t added any more. Use the status, session type or location instead.');
+  };
+
   /**
    * Names for the target's client, service and tags. What the session already has keeps the name we
    * synced (it may be archived in Clockify by now); anything new must be in Clockify's active lists.
@@ -421,6 +427,7 @@ export async function appointmentEditRoutes(
       for (const id of newIds) {
         const found = all.find((x) => x.id === id);
         if (!found) throw new HttpError(400, 'bad_choice', 'Pick tags from the list.');
+        await checkNewTag(found.name);
         had.set(id, found.name);
       }
     }
@@ -715,6 +722,7 @@ export async function appointmentEditRoutes(
     queueSync,
     clockify: needClockify,
     tags: (ws) => tags(ws),
+    checkNewTag,
     typeLabels,
     defaultStatus: async (ws) => (await statusOptions(ws)).defaultValue,
     preflight: async (req, row) => {
@@ -921,7 +929,11 @@ export async function appointmentEditRoutes(
           throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');
       }
       if (c.tags && c.tags.mode !== 'remove') {
-        for (const tagId of c.tags.tagIds) if (!(await findIn((f) => tags(ws, f), tagId))) throw new HttpError(400, 'bad_choice', 'Pick tags from the list.');
+        for (const tagId of c.tags.tagIds) {
+          const found = await findIn((f) => tags(ws, f), tagId);
+          if (!found) throw new HttpError(400, 'bad_choice', 'Pick tags from the list.');
+          await checkNewTag(found.name);
+        }
       }
       if (c.status !== undefined) {
         statusByWs.set(ws, await resolveStatus(ws, c.status, seesBillable(req)));
@@ -1158,6 +1170,7 @@ export async function appointmentEditRoutes(
     for (const id of tagIds) {
       const found = await findIn((f) => tags(ws, f), id);
       if (!found) throw new HttpError(400, 'bad_choice', 'Pick tags from the list.');
+      await checkNewTag(found.name);
       tagList.push(found);
     }
 
@@ -1209,7 +1222,6 @@ export async function appointmentEditRoutes(
     const rules = await loadNameRules(db);
     /** The holiday status in Clockify (null: not there, so nothing can be booked on a closed day). */
     const holidayStatusOf = async () => holidayOption((await statusOptions(ws).catch(() => ({ values: [] as string[] }))).values, rules);
-    const holidayTags = () => fetchHolidayTags({ listTags: (w) => tags(w) }, ws, rules);
 
     await inBatches(
       c.sessions.map((_, i) => String(i)),
@@ -1233,7 +1245,7 @@ export async function appointmentEditRoutes(
           staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
           project,
           task,
-          tags: holiday ? [...tagList, ...(await holidayTags()).filter((x) => !tagList.some((y) => y.id === x.id))] : tagList,
+          tags: tagList,
           // Never billed: the clinic is closed.
           billable: billable && !holiday,
           start,

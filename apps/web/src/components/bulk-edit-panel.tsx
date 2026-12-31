@@ -39,7 +39,7 @@ import { cn } from '@/lib/utils';
 
 type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'type' | 'tags';
 const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', type: 'Session type', tags: 'Tags' };
-const TAG_MODE_LABELS: Record<(typeof TAG_MODES)[number], string> = { add: 'Add these tags', remove: 'Remove these tags', replace: 'Replace all tags with' };
+const TAG_MODE_LABELS: Record<(typeof TAG_MODES)[number], string> = { remove: 'Remove these tags', add: 'Add these tags', replace: 'Replace all tags with' };
 
 interface FormState {
   on: Record<Field, boolean>;
@@ -67,7 +67,7 @@ const EMPTY: FormState = {
   useFree: true,
   type: 'one_time',
   coveringFor: null,
-  tagMode: 'add',
+  tagMode: 'remove',
   tagIds: [],
 };
 
@@ -430,12 +430,12 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                 <Label htmlFor={`${ids}-tagmode`} className="sr-only">
                   How to change tags
                 </Label>
-                <Select value={form.tagMode} onValueChange={(v) => set({ tagMode: v as FormState['tagMode'] })}>
+                <Select value={form.tagMode} onValueChange={(v) => set({ tagMode: v as FormState['tagMode'], tagIds: [] })}>
                   <SelectTrigger id={`${ids}-tagmode`} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {TAG_MODES.map((m) => (
+                    {(Object.keys(TAG_MODE_LABELS) as FormState['tagMode'][]).map((m) => (
                       <SelectItem key={m} value={m}>
                         {TAG_MODE_LABELS[m]}
                       </SelectItem>
@@ -447,7 +447,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                 ) : options.isError ? (
                   <p className="text-sm text-destructive">{options.error.message}</p>
                 ) : (
-                  <TagPicker id={`${ids}-tags`} value={form.tagIds} options={options.data?.tags ?? []} onChange={(tagIds) => set({ tagIds })} />
+                  <TagPicker id={`${ids}-tags`} value={form.tagIds} options={(options.data?.tags ?? []).filter((t) => t.canAdd || form.tagMode === 'remove')} onChange={(tagIds) => set({ tagIds })} />
                 )}
                 {form.tagMode === 'replace' && !form.tagIds.length && <p className="text-xs text-muted-foreground">No tags picked: removes all tags.</p>}
               </FieldBlock>

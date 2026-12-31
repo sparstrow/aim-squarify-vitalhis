@@ -17,7 +17,7 @@ import { clientLeftSql, clientOnHoldSql, stoppedSql } from './client-left.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
-import { fetchHolidayTags, holidayOption, loadClosedDays } from './holidays.ts';
+import { holidayOption, loadClosedDays } from './holidays.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { during, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
 import { onWeekSql } from './repeat.ts';
@@ -499,7 +499,6 @@ export async function publishWeek(
     const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
     const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
     const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; clientOff: string | null; holiday: string | null }>>();
-    const holidayTags = new Map<string, Promise<{ id: string; name: string }[]>>();
     const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
     const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
     const settings = await loadClinicSettings(db);
@@ -515,8 +514,6 @@ export async function publishWeek(
       }
       return p;
     };
-    /** The clinic's holiday tag, when Clockify has it. */
-    const holidayTagsOf = (w: string) => holidayTags.get(w) ?? (holidayTags.set(w, fetchHolidayTags(api, w, rules)), holidayTags.get(w)!);
     // Sessions made while their therapist is away are marked so (Settings: Mark sessions during time off).
     const approvedOff = markTimeOffSessions ? await loadApprovedOff(db, [...new Set(rows.map((r) => r.staff_id))], weekStart, addDaysIso(weekStart, 6)) : null;
 
@@ -580,7 +577,6 @@ export async function publishWeek(
       const statuses = await statusesOf(r.workspace_id);
       // Never an ordinary session on a closed day: without the status in Clockify it stays a draft.
       if (closed && !statuses.holiday) return fail(r.id, 'no_holiday_status');
-      const tags = closed ? await holidayTagsOf(r.workspace_id) : [];
 
       // Closed: that says it all, whoever else is away.
       const clientOff = !closed && r.recurring && !!statuses.clientOff && !!cancelledByAway(clientsOff.get(r.client_id) ?? [], awayRule(settings), { ...span, startAt: r.start_at });
@@ -607,7 +603,7 @@ export async function publishWeek(
           description: '',
           projectId: project.id,
           taskId: task.id,
-          tagIds: tags.map((x) => x.id),
+          tagIds: [],
           customFields,
         });
       } catch (err) {
@@ -630,7 +626,7 @@ export async function publishWeek(
           staff: { clockifyUserId: r.clockify_user_id, name: r.staff_name },
           project: project!,
           task: task!,
-          tags,
+          tags: [],
           billable: !unbilled,
           end: r.end_at.toISOString(),
           customFields,

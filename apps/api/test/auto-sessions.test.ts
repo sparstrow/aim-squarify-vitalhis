@@ -134,7 +134,7 @@ describe('make sessions ahead (runAutoSessions)', () => {
     expect(r).toEqual({ weeks: 3, createdWeeks: 3, added: 17, published: 17, matched: 0, failed: 0, withWarnings: 7, skippedWeeks: 0, clockifyOff: false });
     expect(fake.creates).toHaveLength(17);
     // A and I share Ann's Tuesday 10:00; B is away W1 Wed (kept; this Clockify has no status for it, so it has a warning); C's W2 Thu is closed: made as a holiday; D starts W2; E ends W1; F and G not receiving;
-    expect(fake.creates.filter((c) => !c.billable)).toMatchObject([{ tagIds: ['g-hol'], customFields: [{ customFieldId: 'f-status', value: 'Holiday' }] }]);
+    expect(fake.creates.filter((c) => !c.billable)).toMatchObject([{ tagIds: [], customFields: [{ customFieldId: 'f-status', value: 'Holiday' }] }]);
     // H is already in Clockify W1: not created again, kept as a published row linked to that session.
     expect(await clients(W1)).toEqual(['A', 'B', 'C', 'E', 'H', 'I']);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM draft_sessions WHERE clockify_entry_id = 'series1'`)).rows[0].n).toBe(1);

@@ -642,6 +642,12 @@ describe('status billing (integration)', () => {
     expect(r.session_status).toBe('No Show');
     expect(r.clockify_task_id).toBe('t1feeaba');
     expect(r.billable).toBe(true);
+
+    // With a status, the status counts: a session that went ahead used no free one, whatever its tag says.
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Completed' WHERE clockify_id = 'legacy'`);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = NULL, status_undo = NULL WHERE clockify_id = 'later'`);
+    const preview = await t.app.inject({ method: 'POST', url: '/api/appointments/status-preview', headers: owner, payload: { ids: [r.id], status: 'No Show' } });
+    expect(preview.json().sessions[0]).toMatchObject({ free: { left: true, usedOn: null } });
   });
 
   it('already non-billable stays non-billable and uses no free one; no fee service leaves billing untouched', async () => {

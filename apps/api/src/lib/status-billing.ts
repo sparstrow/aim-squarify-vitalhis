@@ -83,13 +83,15 @@ export function clinicMonthOf(timeZone: string, date: Date): { day: string; mont
   };
 }
 
+/** SQL text: did this session use a free late cancellation? By its status; an older one without a status by its tag. */
+export const usedFreeSql = (e: string, freeStatus: string) =>
+  `(${startsWithAnySql(`${e}.session_status`, [freeStatus])} OR (${e}.session_status IS NULL AND EXISTS (SELECT 1 FROM unnest(${e}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', [freeStatus])})))`;
+
 /** Other non-deleted sessions of this client in the same clinic month that already used a free cancellation. */
 async function queryUsedFreeSessions(
   db: DbClient,
   params: { workspaceId: string; projectId: string; excludeId: string; from: Date; to: Date; freeStatus: string; timeZone: string },
 ): Promise<{ id: string; day: string }[]> {
-  const statusMatch = startsWithAnySql('e.session_status', [params.freeStatus]);
-  const tagMatch = `EXISTS (SELECT 1 FROM unnest(e.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', [params.freeStatus])})`;
   const { rows } = await db.query<{ id: string; start_at: Date }>(
     `SELECT e.id, e.start_at
        FROM clockify_time_entries e
@@ -99,7 +101,7 @@ async function queryUsedFreeSessions(
         AND e.deleted_in_source_at IS NULL
         AND e.start_at >= $4
         AND e.start_at < $5
-        AND (${statusMatch} OR ${tagMatch})`,
+        AND ${usedFreeSql('e', params.freeStatus)}`,
     [params.workspaceId, params.projectId, params.excludeId, params.from, params.to],
   );
   return rows.map((r) => ({ id: r.id, day: clinicToday(params.timeZone, r.start_at) }));
@@ -283,8 +285,7 @@ export async function decideSessionStatusBilling(
   const statusUndo: StatusUndo | null = decision.before
     ? { before: decision.before, after: { taskId: decision.taskId, billable: decision.billable } }
     : null;
-  const countsAsFree =
-    startsWithAny(finalStatus, [deps.rules.freeStatus]) || row.tags.some((tg) => startsWithAny(tg, [deps.rules.freeStatus]));
+  const countsAsFree = startsWithAny(finalStatus, [deps.rules.freeStatus]);
 
   return {
     ...decision,

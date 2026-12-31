@@ -35,7 +35,9 @@ When turned on under **Settings → Cancellations**, changing a session's status
   - `editOptionsSchema` includes `statuses: string[]` (in Clockify's order; empty when unconfigured) and `defaultStatus: string | null`.
   - `APPOINTMENT_FILTER_FIELDS`, `APPOINTMENT_GROUP_BY`, `APPOINTMENT_SORT_KEYS`, and `appointmentsFacetsResponseSchema` include `status`.
 - Server (`apps/api/src/lib/session-status.ts`, `apps/api/src/lib/clinic-settings.ts`):
-  - `statusFor(name, billable)`, `rowStatus(...)`, `shownStatusSql(...)`, `pickStatus(...)`, and `cancelledSql(alias, rules)` (which checks `session_status` against `cancelledStatuses`, alongside cancellation services and tags).
+  - `statusFor(name, billable)`, `rowStatus(...)`, `shownStatusSql(...)`, `pickStatus(...)`, and `cancelledSql(alias, rules)` (which checks `session_status` against `cancelledStatuses`, alongside cancellation services and, only without a status, tags).
+
+**The status wins.** A session's tags count only when it has no status: for cancelled or not, the free cancellation count, who cancelled, billing and invoices.
 
 ## API
 | Method | Path | Permission | Notes |
