@@ -1974,7 +1974,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Add the therapist’s hours for each location on their staff profile, in the Availability tab: one card per location.' }],
     steps: [
       { text: 'Open Settings, Scheduling rules. Under Travel time between locations, set the minutes (45 by default). Set 0 to turn the warning off.' },
-      { text: 'Beside it, under Travel time between clinic and in-home, set the minutes needed between a clinic session and an in-home one (30 by default). It counts even when both sessions have the same location. Set 0 to turn it off.' },
+      { text: 'Beside it, under Travel time between clinic and in-home, set the minutes needed between a clinic session and an in-home one (20 by default). It counts even when both sessions have the same location. Set 0 to turn it off.' },
       { text: 'On the staff profile, Availability tab, add hours for both locations. A note appears: it says how much travel time is needed and lists days where hours at two locations are closer than that.' },
       { text: 'If a therapist would rather stay at one location on any given day, open their Availability tab and switch on One location per day. A session at another location than their other sessions that day is then flagged, however far apart they are.' },
       { text: 'Book or change a session as usual. If the therapist has another session at a different location too close before or after it, the booking form row and the session form show an amber warning such as “Only 20 min after a session at Mississauga: 45 min needed to travel”. You can still save.' },
@@ -1982,7 +1982,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'Two sessions at the same location, or one has no location', shows: 'No travel warning, unless one is at the clinic and the other in-home.' },
-      { when: 'A clinic session and an in-home one closer than their travel time', shows: '“Right before an in-home session: 30 min needed to travel”, or the same after a clinic session. With exactly that many minutes between them, nothing is flagged.' },
+      { when: 'A clinic session and an in-home one closer than their travel time', shows: '“Right before an in-home session: 20 min needed to travel”, or the same after a clinic session. With exactly that many minutes between them, nothing is flagged.' },
       { when: 'A clinic session and an in-home one at different locations', shows: 'The longer of the two travel times is needed.' },
       { when: 'Two in-home sessions in a row', shows: 'No travel warning when their location is the same: the app doesn’t know how far apart the homes are.' },
       { when: 'Sessions back to back at different locations', shows: 'The warning says “Right after a session at …”.' },

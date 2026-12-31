@@ -12,14 +12,14 @@ type AvailabilityBlock = { location: string | null; weekday: number; start: stri
  * (Settings → travel time between locations, default 45; 0 turns the check off). A session at a
  * different location than the therapist's nearest other session that day, with less than that
  * between them, gets a warning. Going between the clinic and a client's home has its own time (Settings
- * → travel time between clinic and in-home, default 30; 0 turns it off): it counts even when both are
+ * → travel time between clinic and in-home, default 20; 0 turns it off): it counts even when both are
  * saved with the same location name, or the in-home one has none. Warnings only: nothing is blocked.
  */
 
 /** Settings range (minutes). 0 = no travel check. */
 export const TRAVEL_GAP_MAX = 240;
 export const DEFAULT_TRAVEL_GAP = 45;
-export const DEFAULT_IN_HOME_TRAVEL = 30;
+export const DEFAULT_IN_HOME_TRAVEL = 20;
 
 /** Minutes the clinic allows for travel (its two settings; 0 = that one isn't checked). */
 export interface TravelNeeds {
@@ -154,7 +154,7 @@ export function multiLocationDays(blocks: readonly Pick<AvailabilityBlock, 'loca
   );
 }
 
-/** "Only 20 min after a session at Mississauga: 45 min needed to travel", "Right before an in-home session: 30 min needed to travel". */
+/** "Only 20 min after a session at Mississauga: 45 min needed to travel", "Right before an in-home session: 20 min needed to travel". */
 export function travelGapText(t: TravelGap): string {
   if (t.oneLocation) return `Prefers one location a day, and also has a session at ${t.location} then`;
   const when = t.gap === 0 ? 'Right' : `Only ${t.gap} min`;

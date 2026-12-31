@@ -44,7 +44,7 @@ afterAll(async () => t?.close());
 
 describe('clinic settings', () => {
   it('starts with Where they work off; anyone signed in reads it, only users.manage changes it', async () => {
-    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, travelGapMinutes: 45, inHomeTravelMinutes: 30, ...CHECKS, assistantCoverage: 'whole', siblingsTogether: true, genderRule: true, aiChat: false, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
+    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, travelGapMinutes: 45, inHomeTravelMinutes: 20, ...CHECKS, assistantCoverage: 'whole', siblingsTogether: true, genderRule: true, aiChat: false, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
     expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).statusCode).toBe(401);
     expect((await req('PUT', '/api/settings', h.scheduler!, { whereTheyWork: true })).statusCode).toBe(403);
     expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: 'yes' })).statusCode).toBe(400);
@@ -71,7 +71,7 @@ describe('clinic settings', () => {
     expect((await req('GET', `/api/staff/${ann}`, h.scheduler!)).json().workSettings).toEqual(['clinic']);
 
     const on = await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true });
-    expect(on.json()).toEqual({ whereTheyWork: true, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, travelGapMinutes: 45, inHomeTravelMinutes: 30, ...CHECKS, assistantCoverage: 'whole', siblingsTogether: true, genderRule: true, aiChat: false, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
+    expect(on.json()).toEqual({ whereTheyWork: true, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, travelGapMinutes: 45, inHomeTravelMinutes: 20, ...CHECKS, assistantCoverage: 'whole', siblingsTogether: true, genderRule: true, aiChat: false, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
     expect((await checkMany()).wrongSetting).toBe('in_home');
     expect((await agreed()).staff[0]!.workSettings).toEqual(['clinic']);
     expect(await picker()).toEqual(['clinic']);
@@ -79,7 +79,7 @@ describe('clinic settings', () => {
 
   it('audits each change by name only, and nothing when unchanged', async () => {
     expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true })).statusCode).toBe(200);
-    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: false })).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, travelGapMinutes: 45, inHomeTravelMinutes: 30, ...CHECKS, assistantCoverage: 'whole', siblingsTogether: true, genderRule: true, aiChat: false, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
+    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: false })).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, travelGapMinutes: 45, inHomeTravelMinutes: 20, ...CHECKS, assistantCoverage: 'whole', siblingsTogether: true, genderRule: true, aiChat: false, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
     expect(await audits()).toEqual([
       { changed: ['whereTheyWork'], whereTheyWork: true },
       { changed: ['whereTheyWork'], whereTheyWork: false },
@@ -98,11 +98,11 @@ describe('clinic settings', () => {
 
   it('keeps the clinic to in-home travel time between 0 and 240, apart from the one between locations', async () => {
     for (const bad of [-1, 241, 15.5, null]) expect((await req('PUT', '/api/settings', h.admin!, { inHomeTravelMinutes: bad })).statusCode).toBe(400);
-    expect((await req('PUT', '/api/settings', h.scheduler!, { inHomeTravelMinutes: 20 })).statusCode).toBe(403);
-    expect((await req('PUT', '/api/settings', h.admin!, { inHomeTravelMinutes: 20 })).json()).toMatchObject({ inHomeTravelMinutes: 20, travelGapMinutes: 45 });
-    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toMatchObject({ inHomeTravelMinutes: 20 });
-    expect((await audits()).at(-1)).toEqual({ changed: ['inHomeTravelMinutes'], inHomeTravelMinutes: 20 });
-    await req('PUT', '/api/settings', h.admin!, { inHomeTravelMinutes: 30 });
+    expect((await req('PUT', '/api/settings', h.scheduler!, { inHomeTravelMinutes: 25 })).statusCode).toBe(403);
+    expect((await req('PUT', '/api/settings', h.admin!, { inHomeTravelMinutes: 25 })).json()).toMatchObject({ inHomeTravelMinutes: 25, travelGapMinutes: 45 });
+    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toMatchObject({ inHomeTravelMinutes: 25 });
+    expect((await audits()).at(-1)).toEqual({ changed: ['inHomeTravelMinutes'], inHomeTravelMinutes: 25 });
+    await req('PUT', '/api/settings', h.admin!, { inHomeTravelMinutes: 20 });
   });
 
   it('takes 15 to 720 minutes for the inactivity sign-out, or 0 for off, audited', async () => {
