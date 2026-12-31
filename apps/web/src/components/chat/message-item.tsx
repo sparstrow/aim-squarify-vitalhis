@@ -16,7 +16,7 @@ import { useTouchGestures } from './gestures';
 import { RecordCard, recordLine } from './record-card';
 
 /** The text, with the names of people it mentions picked out. */
-function MessageText({ body, mentions, me, children }: { body: string; mentions: ChatPerson[]; me: string | undefined; /** Room at the end of the last line for the time. */ children?: ReactNode }) {
+export function MessageText({ body, mentions, me, children }: { body: string; mentions: ChatPerson[]; me: string | undefined; /** Room at the end of the last line for the time. */ children?: ReactNode }) {
   const parts: ReactNode[] = [];
   const names = [...mentions].sort((a, b) => b.name.length - a.name.length);
   let rest = body;
@@ -61,7 +61,7 @@ export function Quote({ author, body, records, deleted, onClick, className }: { 
   );
 }
 
-const bubble = (mine: boolean) => cn('relative min-w-0 max-w-full space-y-1.5 rounded-2xl px-3 py-2', mine ? 'chat-bubble-mine rounded-br-md' : 'chat-bubble-other rounded-bl-md');
+export const bubble = (mine: boolean) => cn('relative min-w-0 max-w-full space-y-1.5 rounded-2xl px-3 py-2', mine ? 'chat-bubble-mine rounded-br-md' : 'chat-bubble-other rounded-bl-md');
 /** For a message that arrives while the chat is open. */
 const ARRIVE = 'animate-in fade-in-0 slide-in-from-bottom-3 duration-(--dur-slow) ease-(--ease-standard)';
 
@@ -180,13 +180,14 @@ export function MessageItem({
   return (
     <div
       id={`chat-message-${m.seq}`}
-      className={cn('group/message flex scroll-my-24 gap-2 rounded-lg px-1 py-0.5 transition-colors duration-(--dur-slow)', mine && 'flex-row-reverse', showAuthor && 'mt-2', highlighted && 'bg-primary/15', arriving && ARRIVE)}
+      // The whole row, so a short message is as easy to swipe as a long one.
+      {...gestures.handlers}
+      className={cn('group/message flex scroll-my-24 gap-2 rounded-lg px-1 py-0.5 transition-colors duration-(--dur-slow)', mine && 'flex-row-reverse', showAuthor && 'mt-2', highlighted && 'bg-primary/15', arriving && ARRIVE, active && 'touch-pan-y touch-pinch-zoom')}
       onAnimationEnd={(e) => e.target === e.currentTarget && setArriving(false)}
     >
       {group && !mine && (showAuthor ? <ChatAvatar name={m.author.name} className="mt-1 size-8 text-xs" /> : <span className="w-8 shrink-0" />)}
       <div
         ref={gestures.ref}
-        {...gestures.handlers}
         className={cn('chat-swipe relative flex max-w-[85%] min-w-0 flex-col md:max-w-[70%]', mine ? 'items-end' : 'items-start')}
       >
         {active && (

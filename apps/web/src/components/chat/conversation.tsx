@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, ApiRequestError } from '@/lib/api';
-import { chatDetailQuery, chatKeys, dayLabel, eventText, firstName, loadMore, markRead, messagesQuery, onTyping, putMessages, refreshMessage, usePending, useSendMessage } from '@/lib/chat';
+import { chatDetailQuery, chatKeys, dayLabel, eventText, firstName, loadMore, markRead, messagesQuery, onTyping, putMessages, refreshMessage, scheduleMessage, usePending, useSendMessage } from '@/lib/chat';
 import { useSession } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
 import { cn, copyText } from '@/lib/utils';
@@ -17,6 +17,7 @@ import { ChatInfoSheet } from './chat-info';
 import { Composer } from './composer';
 import { ForwardDialog } from './forward-dialog';
 import { MessageItem, PendingItem, TypingBubble, type MessageActions } from './message-item';
+import { ScheduledLine, ScheduledSheet } from './scheduled';
 
 const NEAR_BOTTOM_PX = 80;
 const NEAR_TOP_PX = 240;
@@ -78,6 +79,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAs
   const pending = usePending(chat.id);
   const { send, drop } = useSendMessage(chat.id);
   const [info, setInfo] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
@@ -306,6 +308,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAs
                 <MessageRows {...{ messages, chat, me, firstNew, highlight, actions, onOpenRecord }} openedAt={newTo.current ?? Infinity} onJump={jump} />
                 {!hasNewer && pending.map((p) => <PendingItem key={p.clientKey} p={p} me={me} onRetry={() => void send(p)} onDiscard={() => drop(p.clientKey)} />)}
                 {!hasNewer && typing && <TypingBubble />}
+                {!hasNewer && chat.isMember && <ScheduledLine chatId={chat.id} onOpen={() => setScheduled(true)} />}
               </>
             )}
           </div>
@@ -331,6 +334,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAs
             if (at !== null) onJump(null);
             void send(m);
           }}
+          onSchedule={(m, sendAt) => scheduleMessage(queryClient, chat.id, m, sendAt)}
           onEdit={(m, body, mentions) => edit.mutate({ m, body, mentions })}
         />
       ) : (
@@ -338,6 +342,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAs
       )}
 
       <ChatInfoSheet chat={chat} open={info} onClose={() => setInfo(false)} onLeft={onLeft} />
+      {chat.isMember && me && <ScheduledSheet chatId={chat.id} me={me} open={scheduled} onClose={() => setScheduled(false)} />}
       <ForwardDialog message={forwarding} onClose={() => setForwarding(null)} />
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <DialogContent className="sm:max-w-md">

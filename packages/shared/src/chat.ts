@@ -20,6 +20,8 @@ export const CHAT_NAME_MAX = 80;
 export const CHAT_RECORDS_MAX = 10;
 export const CHAT_MEMBERS_MAX = 200;
 export const CHAT_PAGE_SIZE = 50;
+/** How far ahead a message can be scheduled. */
+export const CHAT_SCHEDULE_MAX_DAYS = 365;
 /** The reactions offered first. Any emoji can be picked. */
 export const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '✅'] as const;
 
@@ -140,18 +142,29 @@ export const chatMuteSchema = z.object({ muted: z.boolean() });
 export const chatRecordRefSchema = z.object({ type: z.enum(CHAT_RECORD_TYPES), id: z.uuid() });
 export type ChatRecordRef = z.infer<typeof chatRecordRefSchema>;
 
-export const chatSendSchema = z
-  .object({
-    body: z.string().trim().max(CHAT_BODY_MAX).default(''),
-    records: z.array(chatRecordRefSchema).max(CHAT_RECORDS_MAX).default([]),
-    mentions: z.array(z.uuid()).max(CHAT_MEMBERS_MAX).default([]),
-    replyToId: z.uuid().nullable().default(null),
+const chatWrittenSchema = z.object({
+  body: z.string().trim().max(CHAT_BODY_MAX).default(''),
+  records: z.array(chatRecordRefSchema).max(CHAT_RECORDS_MAX).default([]),
+  mentions: z.array(z.uuid()).max(CHAT_MEMBERS_MAX).default([]),
+  replyToId: z.uuid().nullable().default(null),
+  clientKey: z.uuid(),
+});
+export const chatSendSchema = chatWrittenSchema
+  .extend({
     /** Pass on this message, from any chat the person is in, instead of writing one. */
     forwardOfId: z.uuid().nullable().default(null),
-    clientKey: z.uuid(),
   })
   .refine((m) => (m.forwardOfId ? m.body === '' && !m.records.length && !m.mentions.length && !m.replyToId : m.body !== '' || m.records.length > 0), { path: ['body'] });
 export type ChatSend = z.input<typeof chatSendSchema>;
+
+/** A message written now and sent at `sendAt`. */
+export const chatScheduleSchema = chatWrittenSchema.extend({ sendAt: z.iso.datetime() }).refine((m) => m.body !== '' || m.records.length > 0, { path: ['body'] });
+export type ChatSchedule = z.input<typeof chatScheduleSchema>;
+/** One that waits. Only its author ever gets it. */
+export const chatScheduledSchema = chatMessageSchema.pick({ id: true, chatId: true, body: true, records: true, mentions: true, replyTo: true }).extend({ sendAt: z.string() });
+export type ChatScheduled = z.infer<typeof chatScheduledSchema>;
+export const chatScheduledListSchema = z.object({ scheduled: z.array(chatScheduledSchema) });
+export type ChatScheduledList = z.infer<typeof chatScheduledListSchema>;
 export const chatEditSchema = z.object({ body: z.string().trim().min(1).max(CHAT_BODY_MAX), mentions: z.array(z.uuid()).max(CHAT_MEMBERS_MAX).default([]) });
 export type ChatEdit = z.input<typeof chatEditSchema>;
 /** The server checks it's one emoji. */
@@ -204,6 +217,8 @@ export type ChatLiveEvent =
   | { type: 'message'; chatId: string; messageId: string; authorId: string; isNew: boolean }
   | { type: 'read'; chatId: string; userId: string; seq: number }
   | { type: 'typing'; chatId: string; userId: string }
+  /** What this person has scheduled in the chat changed. Told to nobody else. */
+  | { type: 'scheduled'; chatId: string; userId: string }
   | { type: 'chat'; chatId: string };
 /** The name of the event sent to a tab whose live connection closes because the person has too many open. */
 export const CHAT_PAUSED_EVENT = 'paused';
