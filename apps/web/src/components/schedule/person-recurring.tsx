@@ -5,11 +5,14 @@ import { format } from 'date-fns';
 import { AlertTriangle, CalendarDays, Link2Off, List, Repeat, SearchX, UserCog, UsersRound } from 'lucide-react';
 import {
   WEEKDAYS,
+  dayIntervals,
   isWarningNote,
   matchesCalendarFilter,
   minutesText,
   recurringWeek,
+  scheduleOn,
   standingToCheckCount,
+  type Availability,
   type CalendarResponse,
   type CalendarSession,
   type StandingListResponse,
@@ -21,6 +24,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { FullDayButton } from '@/components/calendar/full-day';
+import { dayStatus } from '@/components/calendar/availability';
+import { scheduleRangeText } from '@/components/hours/week-hours';
+import { availabilityQuery } from '@/components/staff-profile/availability';
 import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
 import { HelpTarget } from '@/components/help/help-target';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
@@ -35,6 +41,7 @@ import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
 import { toneFor } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
+import { formatHm } from '@/lib/locations';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { TIGHT } from '@/components/data-table/tool-row';
@@ -246,9 +253,72 @@ function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; di
   );
 }
 
-/** One person's usual week: a column per weekday, no dates. */
+/**
+ * A therapist's weekly hours for their usual week: the ones in effect today, else the next to start
+ * (as their Availability tab opens). `next` is the day other hours take over, when that's known.
+ */
+function useUsualHours(staffId: string | null) {
+  const allowed = useCan('staff.read') && !!staffId;
+  const query = useQuery({ ...availabilityQuery(staffId ?? ''), enabled: allowed });
+  const schedules: Availability['schedules'] = query.data?.schedules ?? [];
+  const now = today();
+  const later = schedules.filter((s) => (s.startsOn ?? '') > now && s.blocks.length).sort((a, b) => a.startsOn!.localeCompare(b.startsOn!));
+  const current = scheduleOn(schedules, now);
+  const shown = current?.blocks.length ? current : later[0];
+  return { allowed, query, shown, next: later.find((s) => s !== shown)?.startsOn ?? null };
+}
+
+/** Under a day's name: when they work that day, and where. */
+function DayHoursText({ blocks }: { blocks: Availability['schedules'][number]['blocks'] }) {
+  if (!blocks.length) return <span className="block text-center text-[11px] text-muted-foreground">Not working</span>;
+  return [...blocks]
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map((b) => (
+      <span key={`${b.start}-${b.location}`} className="block text-center text-[11px] leading-tight font-normal text-muted-foreground">
+        <span className="tabular-nums">
+          {formatHm(b.start)} – {formatHm(b.end)}
+        </span>
+        {b.location && <span className="block truncate">{b.location}</span>}
+      </span>
+    ));
+}
+
+/** Above a therapist's usual week: what the hatching is, and which of their hours it shows. */
+function HoursLine({ staffId, hours }: { staffId: string; hours: ReturnType<typeof useUsualHours> }) {
+  const { query, shown, next } = hours;
+  if (query.isError)
+    return (
+      <p className="flex items-center gap-2 text-xs text-destructive" role="alert">
+        Working hours didn’t load.
+        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => void query.refetch()}>
+          Try again
+        </Button>
+      </p>
+    );
+  if (!query.data) return <Skeleton className="h-4 w-56" />;
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {shown && <span className="size-3.5 rounded-sm border border-[color-mix(in_oklab,var(--unavailable,var(--destructive))_30%,transparent)] bg-unavailable" aria-hidden="true" />}
+      <HelpTarget help={SCHEDULE_HELP.recurringHours}>
+        {shown ? 'Hatched: not working' : 'No weekly hours set, so none are shown'}
+        {shown && (shown.startsOn || shown.endsOn) && ` · Hours: ${scheduleRangeText(shown)}`}
+        {next && ` · New hours from ${shortDate(next)}`}
+      </HelpTarget>
+      <Link to="/staff/$staffId" params={{ staffId }} search={{ tab: 'availability' }} className="font-medium text-primary underline-offset-4 hover:underline">
+        Availability
+      </Link>
+    </p>
+  );
+}
+
+/** One person's usual week: a column per weekday, no dates. A therapist's is marked with their hours. */
 export function RecurringWeek({ person, head }: { person: RecurringPerson; head?: ReactNode }) {
   const fields: ChipField[] = ['time', 'clientId' in person ? 'staff' : 'client', 'service', 'room'];
+  const staffId = 'staffId' in person ? person.staffId : null;
+  const hours = useUsualHours(staffId);
+  const blocks = hours.shown?.blocks ?? [];
+  // The hours as if they had no dates: this week has none.
+  const usual = { schedules: [{ startsOn: null, endsOn: null, blocks }], timeOff: [], employment: null, settings: [] };
   return (
     <RecurringFrame
       person={person}
@@ -264,16 +334,28 @@ export function RecurringWeek({ person, head }: { person: RecurringPerson; head?
     >
       {(rows, openId, open, disciplines) => {
         const sessions = rows.map(toCalendar);
-        // Monday to Friday, and the weekend only when something is on it.
-        const columns: TimeColumn[] = WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => ({
-          key: String(d),
-          label: dayName(d),
-          header: <span className="block text-center text-sm font-medium">{dayName(d)}</span>,
-          sessions: sessions.filter((_, i) => rows[i]!.weekday === d),
-          day: new Date(2024, 0, d),
-        }));
+        // Monday to Friday, and the weekend only when something is on it or they work then.
+        const columns: TimeColumn[] = WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d) || blocks.some((b) => b.weekday === d)).map((d) => {
+          const day = new Date(2024, 0, d);
+          const worked = blocks.filter((b) => b.weekday === d);
+          return {
+            key: String(d),
+            label: dayName(d),
+            header: (
+              <>
+                <span className="block text-center text-sm font-medium">{dayName(d)}</span>
+                {blocks.length > 0 && <DayHoursText blocks={worked} />}
+              </>
+            ),
+            sessions: sessions.filter((_, i) => rows[i]!.weekday === d),
+            day,
+            status: blocks.length ? dayStatus(usual, day) : null,
+            include: dayIntervals(worked, d),
+          };
+        });
         return (
-          <div className="flex min-h-90 flex-1 flex-col md:[contain:size]">
+          <div className="flex min-h-90 flex-1 flex-col gap-2 md:[contain:size]">
+            {staffId && hours.allowed && <HoursLine staffId={staffId} hours={hours} />}
             <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
           </div>
         );

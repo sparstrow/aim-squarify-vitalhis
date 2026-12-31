@@ -50,6 +50,11 @@ pane, with Edit and Remove.
   - Calendar is a usual week: a column per weekday (the weekend only when used), no dates. A red outline is
     something to check. It opens on the hours that have sessions; **Full day** shows the rest (see
     [calendar](../calendar/README.md#hours-shown)).
+  - Calendar is also marked with their working hours (`staff.read`): time outside them is hatched, and each
+    day's hours and location are written under its name. The fitted hours take in the whole working day, and
+    the weekend shows when they work then. It's the schedule in effect today, else the next to start; a line
+    above says which dates, when new hours start, and links to **Availability**. Time off isn't shown (the
+    week has no dates). Someone with no hours set is not marked. It reads `GET /api/staff/:id/availability`.
   - List is day by day, with time, client, service, location, room, From/Until and checks.
 - **Client profile, Recurring sessions tab:** the same *Calendar* or *List*, with **Add**. The list is the one
   from the Agreed schedule panel: what to check written out, and **Show past**.
