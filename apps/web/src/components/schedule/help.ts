@@ -33,9 +33,14 @@ export const SCHEDULE_HELP = {
     body: 'The recurring sessions that still have a date to come, and what they add up to in a week (one every 2 weeks counts for half). Ones that start later are counted apart. Click one to see it, change it or remove it.',
     note: 'Kept in VitalHIS only. What is actually booked on a date is under Booked sessions.',
   },
+  recurringHours: {
+    title: 'Their working hours',
+    body: 'Hatched time is outside their weekly hours; the hours and location are written under each day. It shows the hours in effect today, or the next ones to start. Time off isn’t shown, as this week has no dates.',
+    note: 'Change the hours on the Availability tab.',
+  },
   therapistRecurring: {
     title: 'Recurring sessions',
-    body: 'The weekly sessions this therapist is normally booked for. Calendar is their usual week, one column per weekday with no dates, where a red outline is something to check. List shows the same ones day by day, with what to check written out.',
+    body: 'The weekly sessions this therapist is normally booked for. Calendar is their usual week, one column per weekday with no dates: hatched time is outside their weekly hours, and a red outline is something to check. List shows the same ones day by day, with what to check written out.',
   },
   clientRecurring: {
     title: 'Weekly recurring sessions',
