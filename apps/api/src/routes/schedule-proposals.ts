@@ -160,9 +160,9 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, every_weeks)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location, s.everyWeeks],
+        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, every_weeks)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.everyWeeks],
       );
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'added', sessionId: rows[0]!.id });
       return { proposal: await loadProposalView(tx, config, client, p) };
@@ -178,9 +178,10 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rowCount } = await tx.query(
-        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, location = $9, every_weeks = $10, cant_do = false
+        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, every_weeks = $9, cant_do = false,
+                location = CASE WHEN service_id = $6 THEN location END
           WHERE id = $1 AND version_id = $2 AND deleted_at IS NULL`,
-        [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location, s.everyWeeks],
+        [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.everyWeeks],
       );
       if (!rowCount) throw new HttpError(404, 'not_found', 'This session is no longer in the proposal. Reload the page.');
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'updated', sessionId });

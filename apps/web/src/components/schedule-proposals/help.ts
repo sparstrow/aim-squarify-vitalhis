@@ -21,6 +21,10 @@ export const PROPOSAL_HELP = {
     body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block.',
     note: 'The hold ends when you record the reply or withdraw, or after the hold days set in Settings.',
   },
+  location: {
+    title: 'Location',
+    body: 'Where the client has this service. It’s set on the service, under Goals and Services, and every session follows it. The therapist is checked against it.',
+  },
   summary: {
     title: 'Summary to send',
     body: 'A table for the family: the days and times, services, therapists’ first names, and how many sessions and hours that is a month. Copy it and paste it into an email, or print it. The app sends nothing itself.',

@@ -366,6 +366,26 @@ describe('schedule proposals: accept', () => {
     expect(goal(proposal).planned - goal(view).planned).toBeCloseTo(share);
   });
 
+  it('takes the location from the client’s service, and says when it has none', async () => {
+    const place = async (name: string) => (await t.db.query<{ id: string }>(`INSERT INTO locations (name, clockify_value) VALUES ($1, $1) RETURNING id`, [name])).rows[0]!.id;
+    const west = await place('West Clinic');
+    const read = async () => ((await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse).proposal!;
+    const answers = async () => (await read()).sessions.map((s) => [s.serviceName, s.location, s.needsLocation]);
+    const ot = ['OT - Clinic', 'West Clinic', false];
+    expect((await answers()).every(([, location, needs]) => location === null && needs)).toBe(true);
+    const put = (serviceId: string, locationId: string | null) => req('PUT', `/api/clients/${client}/service-locations`, h.scheduler!, { locations: [{ serviceId, locationId }] });
+    expect((await put(svc['OT - Clinic']!, west)).statusCode).toBe(200);
+    expect(await answers()).toEqual([ot, ot, ['Speech - Clinic', null, true], ot]);
+    // No fixed location is an answer too.
+    await put(svc['Speech - Clinic']!, null);
+    expect(await answers()).toEqual([ot, ot, ['Speech - Clinic', null, false], ot]);
+    // The therapist is checked against it.
+    const { rows } = await t.db.query<{ id: string }>(`UPDATE staff_availability SET location = 'East Clinic' WHERE staff_id = $1 AND weekday = 1 RETURNING id`, [id.Ann]);
+    const monday = (await read()).sessions.find((s) => s.weekday === 1)!;
+    expect(monday.problems.map((p) => p.kind)).toContain('wrong_location');
+    await t.db.query(`UPDATE staff_availability SET location = NULL WHERE id = $1`, [rows[0]!.id]);
+  });
+
   it('checks again from the start date without saving', async () => {
     expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.staff!, { startDate: WEEK })).statusCode).toBe(403);
     expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.scheduler!, { startDate: '2020-01-06' })).statusCode).toBe(400);
@@ -388,6 +408,8 @@ describe('schedule proposals: accept', () => {
     expect(res.statusCode).toBe(200);
     const n = proposal.sessions.length;
     expect(res.json() as ProposalAccepted).toEqual({ standingSessions: n, startDate: WEEK });
+    const at = await t.db.query(`SELECT DISTINCT s.name, ss.location FROM standing_sessions ss JOIN services s ON s.id = ss.service_id WHERE ss.client_id = $1 AND ss.deleted_at IS NULL ORDER BY s.name`, [client]);
+    expect(at.rows).toEqual([{ name: 'OT - Clinic', location: 'West Clinic' }, { name: 'Speech - Clinic', location: null }]);
     const { rows } = await t.db.query<{ staff_id: string; weekday: number; start: string; minutes: number; starts_on: string; every_weeks: number; anchor: string | null }>(
       `SELECT staff_id, every_weeks, to_char(anchor_week, 'YYYY-MM-DD') AS anchor, weekday, left(start_time::text, 5) AS start, minutes, to_char(starts_on, 'YYYY-MM-DD') AS starts_on
          FROM standing_sessions WHERE client_id = $1 AND deleted_at IS NULL ORDER BY weekday, start_time`,

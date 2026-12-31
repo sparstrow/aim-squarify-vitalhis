@@ -23,6 +23,7 @@ import {
   PROPOSAL_SUMMARY_COLUMNS,
   PROPOSAL_SUMMARY_NOTE,
   PROPOSAL_SUMMARY_TITLE,
+  isAssistantService,
   proposalGoalText,
   proposalSessionInputSchema,
   proposalSummaryHtml,
@@ -60,6 +61,7 @@ import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
 import { usePhone } from '@/lib/use-media';
+import { usualOf } from '@/lib/usual-location';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn, copyRich } from '@/lib/utils';
 
@@ -144,7 +146,23 @@ function DeleteProposal({ id, onDeleted, disabled }: { id: string; onDeleted: (r
   );
 }
 
-export function ProposalTab({ clientId }: { clientId: string }) {
+/** Services in the schedule with no location yet: it's picked on the service, never here. */
+const withoutLocation = (sessions: readonly ProposalSession[]) => [...new Set(sessions.filter((s) => s.needsLocation).map((s) => s.serviceName))];
+
+function NoLocationNote({ services, onServices }: { services: string[]; onServices: () => void }) {
+  if (!services.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/50 px-3 py-2 text-sm" role="status">
+      <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+      <span className="min-w-0 flex-1">No location yet for {services.join(', ')}.</span>
+      <Button type="button" variant="outline" size="sm" onClick={onServices}>
+        Pick it on Goals and Services
+      </Button>
+    </div>
+  );
+}
+
+export function ProposalTab({ clientId, onServices }: { clientId: string; /** Opens the client's Goals and Services. */ onServices: () => void }) {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: proposalKey(clientId),
@@ -209,7 +227,7 @@ export function ProposalTab({ clientId }: { clientId: string }) {
           Build a weekly schedule to offer the family, from their goals and the times they can come.
         </EmptyState>
       ) : (
-        <ProposalBody proposal={proposal} agreed={agreed.data} onChange={set} />
+        <ProposalBody proposal={proposal} agreed={agreed.data} onChange={set} onServices={onServices} />
       )}
     </div>
   );
@@ -219,10 +237,12 @@ function ProposalBody({
   proposal,
   agreed,
   onChange,
+  onServices,
 }: {
   proposal: ScheduleProposal;
   agreed: AgreedSchedule | undefined;
   onChange: (r: ClientProposalResponse) => void;
+  onServices: () => void;
 }) {
   const checkWeeks = useCheckWeeks();
   const [editing, setEditing] = useState<{
@@ -276,7 +296,8 @@ function ProposalBody({
           </div>
         )}
       </div>
-      <ProposalActions proposal={proposal} onChange={onChange} />
+      <ProposalActions proposal={proposal} onChange={onChange} onServices={onServices} />
+      <NoLocationNote services={withoutLocation(proposal.sessions)} onServices={onServices} />
       {!proposal.hasAvailability && (
         <p className="rounded-md border border-warning/40 px-3 py-2 text-sm" role="status">
           Add when the client can come on the Availability tab first: Recommend places sessions only inside those times.
@@ -350,6 +371,7 @@ function ProposalBody({
           session={proposal.sessions.find((s) => s.id === editing.session?.id) ?? editing.session}
           readOnly={!draftingNow}
           onSaved={onChange}
+          onServices={onServices}
           onClose={() => setEditing(null)}
         />
       )}
@@ -570,12 +592,14 @@ function SessionDialog({
   session,
   readOnly,
   onSaved,
+  onServices,
   onClose,
 }: {
   proposal: ScheduleProposal;
   agreed: AgreedSchedule | undefined;
   session: ProposalSession | null;
   readOnly: boolean;
+  onServices: () => void;
   onSaved: (r: ClientProposalResponse) => void;
   onClose: () => void;
 }) {
@@ -589,7 +613,13 @@ function SessionDialog({
   const [end, setEnd] = useState(session?.end ?? '16:00');
   const [serviceId, setServiceId] = useState(session?.serviceId ?? firstGoal?.services.find((s) => services.some((x) => x.id === s.id))?.id ?? services[0]?.id ?? '');
   const [staffId, setStaffId] = useState<string>(session?.staffId ?? NONE);
-  const [location, setLocation] = useState(session?.location ?? '');
+  // Where the client has the service: read here, changed only on the service.
+  const usual = usualOf(agreed, serviceId);
+  const own = session && session.serviceId === serviceId ? session : null;
+  const location = usual ? usual.value : usual === null ? null : (own?.location ?? null);
+  const nameRules = useClinicSettings().data?.nameRules;
+  const assistant = !!nameRules && isAssistantService(services.find((s) => s.id === serviceId)?.name, nameRules);
+  const needsLocation = !!agreed && !!nameRules && !!serviceId && usual === undefined && !assistant;
   const [error, setError] = useState<string | null>(null);
 
   const startBlank = !start;
@@ -618,7 +648,7 @@ function SessionDialog({
           start,
           end,
           serviceId,
-          location: location.trim() || null,
+          location,
           clientId: proposal.clientId,
         },
       }),
@@ -636,7 +666,7 @@ function SessionDialog({
   const firstDay = addDays(proposal.version.weekOf, weekday - 1);
   const pickerSlot =
     valid && checkWeeks > 0
-      ? { dates: Array.from({ length: Math.ceil(checkWeeks / everyWeeks) }, (_, i) => addDays(firstDay, 7 * everyWeeks * i)), start, end, clientId: proposal.clientId, serviceId, location: location.trim() || null, weekly: true, everyWeeks }
+      ? { dates: Array.from({ length: Math.ceil(checkWeeks / everyWeeks) }, (_, i) => addDays(firstDay, 7 * everyWeeks * i)), start, end, clientId: proposal.clientId, serviceId, location, weekly: true, everyWeeks }
       : null;
   const changed = !session || staffId !== (session.staffId ?? NONE) || weekday !== session.weekday || everyWeeks !== session.everyWeeks || start !== session.start || end !== session.end;
 
@@ -672,7 +702,6 @@ function SessionDialog({
       end,
       serviceId,
       staffId: staffId === NONE ? null : staffId,
-      location,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the session.');
@@ -821,10 +850,14 @@ function SessionDialog({
               {finder.data && !fits.length && <p className="text-xs text-muted-foreground">No one is free with nothing in the way at this time.</p>}
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${ids}-location`}>Location (optional)</Label>
-              <Input id={`${ids}-location`} value={location} maxLength={120} placeholder="e.g. Main Clinic" onChange={(e) => setLocation(e.target.value)} />
+              <span className="flex items-center gap-2 text-sm font-medium">
+                Location
+                <HelpTarget help={PROPOSAL_HELP.location}>{null}</HelpTarget>
+              </span>
+              {!needsLocation && <p className="text-sm">{!agreed || !nameRules ? '…' : assistant ? 'Same as the session it goes with' : (usual?.name ?? 'No fixed location')}</p>}
             </div>
           </fieldset>
+          {needsLocation && <NoLocationNote services={services.filter((s) => s.id === serviceId).map((s) => s.name)} onServices={onServices} />}
           {(error ?? save.error?.message) && (
             <p className="text-sm text-destructive" role="alert">
               {error ?? save.error?.message}
@@ -896,7 +929,7 @@ function SummaryTable({ sessions }: { sessions: ProposalSession[] }) {
 }
 
 /** What can happen next, by status: propose, record the reply, make a new version, withdraw. */
-function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; onChange: (r: ClientProposalResponse) => void }) {
+function ProposalActions({ proposal, onChange, onServices }: { proposal: ScheduleProposal; onChange: (r: ClientProposalResponse) => void; onServices: () => void }) {
   const [replying, setReplying] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const queryClient = useQueryClient();
@@ -1025,7 +1058,7 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
           <SummaryTable sessions={proposal.sessions} />
         </div>
         {replying && <ReplyDialog proposal={proposal} onSaved={onChange} onClose={() => setReplying(false)} />}
-        {accepting && <AcceptDialog proposal={proposal} onClose={() => setAccepting(false)} />}
+        {accepting && <AcceptDialog proposal={proposal} onServices={onServices} onClose={() => setAccepting(false)} />}
       </div>
     );
   }
@@ -1239,7 +1272,7 @@ function AcceptedState({
 }
 
 /** Accept: pick the start date, see every check again for it, then make the standing sessions. */
-function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClose: () => void }) {
+function AcceptDialog({ proposal, onServices, onClose }: { proposal: ScheduleProposal; onServices: () => void; onClose: () => void }) {
   const checkWeeks = useCheckWeeks();
   const queryClient = useQueryClient();
   const formId = useId();
@@ -1268,9 +1301,11 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
   const sessions = [...(check.data?.proposal?.sessions ?? [])].sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
   const bad = sessions.filter((s) => sessionIssues(s, checkWeeks).length).length;
   const toSort = sessions.filter((s) => sortText(s)).length;
+  const noLocation = withoutLocation(sessions);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const why = [
+      ...(noLocation.length ? [`No location yet for ${noLocation.join(', ')}. Pick it on Goals and Services first, so the recurring sessions get it.`] : []),
       ...(bad ? [`${bad} ${bad === 1 ? 'session no longer fits' : 'sessions no longer fit'}. You can change recurring sessions afterwards.`] : []),
       ...(toSort ? [`${toSort} ${toSort === 1 ? 'session has a day' : 'sessions have days'} to sort out. If it stays as it is, its therapist is double-booked or away then.`] : []),
     ];
@@ -1292,6 +1327,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
             <Input id={`${formId}-start`} type="date" min={today} value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-44 max-md:w-full" aria-invalid={!valid} />
             {!valid && <p className="text-xs text-destructive">Pick a date from today on.</p>}
           </div>
+          <NoLocationNote services={noLocation} onServices={onServices} />
           <section aria-label="Checks from the start date" className="space-y-1.5">
             <p className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm font-medium">
               <HelpTarget help={PROPOSAL_HELP.acceptCheck}>Checked again from {valid ? dateText(startDate) : 'the start date'}</HelpTarget>

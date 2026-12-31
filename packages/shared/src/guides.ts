@@ -1844,8 +1844,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-sort-days.png', caption: 'Free every Monday except one, and who could take the session that day.' },
       },
       {
-        text: 'Click a session to change it: the day, times, service, therapist or location. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
-        shot: { src: 'proposal-session.png', caption: 'Changing a session: one therapist fits, one almost fits (works until 5 PM).' },
+        text: 'Click a session to change it: the day, times, how often it repeats, service or therapist. The location is the one on the client’s service. If it says No location yet, click Pick it on Goals and Services, set it there and come back. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
+        shot: { src: 'proposal-session.png', caption: 'Changing a session. The location comes from the client’s service.' },
       },
       {
         text: 'To see everyone, click the button beside the therapist (See who is available). Once somebody is picked who has a session then, a line under the list says so.',

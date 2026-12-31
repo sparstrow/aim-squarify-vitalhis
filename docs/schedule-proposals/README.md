@@ -35,10 +35,11 @@ A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **S
   - **Free every week first.** Only for what's left once every goal has been tried with those therapists, it takes one who is free every week except **one single day** (a one-off session, a day off, a week over their hours or too little time to travel). Never one with two or more such days, or another client every week. Days in the past or when the clinic is closed don't count. This is the [therapist picker](../therapist-picker/README.md)'s weekly answer (`weeklyFit`, `apps/api/src/lib/weekly-picks.ts`).
   - It prefers, in order: therapists already on this client's schedule; one therapist covering the whole goal; the Slot Finder's order (preferred therapists, those who see the client, those under their hours goal, least booked); then the same start time on as many days as possible, spread across the week.
   - The client is never double-booked. Bigger goals are placed first. What it can't place is noted per goal.
+- **Location** comes from the client's service ([service-locations](../service-locations/README.md)) and can't be typed here. It's read each time, also for a proposed schedule and when accepting, so a change on the service carries over, and therapists are checked against it. A service with no answer shows **No location yet** on the page, in the session and when accepting, with a button to Goals and Services; nothing is blocked. An assistant's session is where the session it goes with is. `schedule_proposal_sessions.location` is only used while a service has no answer (what was typed before, or the client's availability).
 - **Goals** shows each goal met or short ("4 of 6 h"), with Recommend's reason.
 - **The week**: days across, hours down. The client's times are shaded and each session is a card. A card with anything in the way is red with a warning sign; "N other fits" counts other free therapists.
 - **Days to sort out**: under the week (and in the session, and when accepting), each therapist who is free every week except single days, picked by Recommend or by hand: the day, what they have then, who could take it and **Give it to them** (the therapist picker's, saved at once for that day only). It's worked out again each time the proposal is read, so a day goes from the list once its session is moved or given away. Its card has an orange outline and says *Except* and the day; it isn't counted as needing a look. A therapist whose other weekly session only starts after the weeks checked gets a red line.
-- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out) or location, or to remove it. **Add session** adds one. Every change is re-checked.
+- **Adjust**: click a card to change its day, times, how often it repeats, service or therapist (the Slot Finder list for that slot, or the button beside it: the [therapist picker](../therapist-picker/README.md), which tells who is free every week from who only has one-off sessions to sort out), or to remove it. **Add session** adds one. Every change is re-checked.
 
 Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
 
@@ -94,7 +95,7 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | GET | `/api/clients/:id/proposal` | `{ proposal: null }` when there's none |
 | POST | `/api/clients/:id/proposal` | `{weekOf?}` (default next Monday) → 201; 409 `proposal_open` |
 | POST | `/api/proposals/:id/recommend` | Replaces the drafting version's sessions |
-| POST | `/api/proposals/:id/sessions` | `{weekday, start, end, serviceId, staffId?, location?}` → 201; 400 `service_not_taken` |
+| POST | `/api/proposals/:id/sessions` | `{weekday, start, end, serviceId, staffId?, everyWeeks?}` → 201; 400 `service_not_taken` |
 | PUT | `/api/proposals/:id/sessions/:sessionId` | Same body |
 | DELETE | `/api/proposals/:id/sessions/:sessionId` | Soft delete |
 
