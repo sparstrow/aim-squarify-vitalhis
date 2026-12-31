@@ -117,6 +117,8 @@ export interface EditKit {
   queueSync(req: FastifyRequest, delaySeconds?: number): Promise<unknown> | undefined;
   clockify(): ClockifyClient;
   tags(workspaceId: string): Promise<{ id: string; name: string }[]>;
+  /** Refuses a tag the app doesn't add any more. */
+  checkNewTag(name: string): Promise<void>;
   /** The clinic's Session Type options in Clockify. */
   typeLabels(workspaceId: string): Promise<TypeLabels>;
   /** The status new sessions get. */
@@ -270,7 +272,12 @@ export function createStandingScope(kit: EditKit) {
       target.taskId === row.clockify_task_id ? row.task_name : ((await kit.tasks(row.workspace_id, target.projectId)).find((t) => t.id === target.taskId)?.name ?? null);
     if (!taskName) throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');
     const had = new Map(rawTags(row.raw).map((t) => [t.id, t.name]));
-    if (target.tagIds.some((id) => !had.has(id))) for (const t of await kit.tags(row.workspace_id)) had.set(t.id, t.name);
+    if (target.tagIds.some((id) => !had.has(id)))
+      for (const t of await kit.tags(row.workspace_id)) {
+        if (had.has(t.id) || !target.tagIds.includes(t.id)) continue;
+        await kit.checkNewTag(t.name);
+        had.set(t.id, t.name);
+      }
     const tagList = target.tagIds.flatMap((id) => (had.has(id) ? [{ id, name: had.get(id)! }] : []));
 
     // Every custom field as it is, except the ones the session changes.

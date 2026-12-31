@@ -61,7 +61,7 @@ export const nameRulesSchema = z
     supervisionServices: wordList.default(['ABA Supervision']),
     /** A session whose service starts with one of these is a cancellation fee: a cancelled session. */
     cancellationServices: wordList,
-    /** A session with a tag starting with one of these was cancelled. */
+    /** A session without a Session Status, with a tag starting with one of these, was cancelled. */
     cancellationTags: wordList,
     /** Other fees (late pick-up…): services that start with these aren't therapy services. */
     feeServices: wordList,
@@ -77,8 +77,6 @@ export const nameRulesSchema = z
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
     /** The Session Status sessions get when the clinic is closed that day (exact name). */
     holidayStatus: word.default('Holiday'),
-    /** The tag those sessions get when the app makes them (exact name). Not in Clockify: they're made without it. */
-    holidayTag: word.default('Holiday'),
     /** The Session Status of a session its therapist is away for (exact name). It doesn't happen and isn't billed; what was decided is kept here. */
     therapistOffStatus: word.default('Therapist time off'),
     /** Statuses starting with one of these mean the therapist cancelled, not the family: a cover that ends so needs a new decision. */
@@ -106,7 +104,6 @@ export const DEFAULT_NAME_RULES: NameRules = {
   cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
   holidayStatus: 'Holiday',
-  holidayTag: 'Holiday',
   therapistOffStatus: 'Therapist time off',
   therapistCancelStatuses: ['Therapist Cancellation'],
   sessionTypes: DEFAULT_SESSION_TYPES,
@@ -167,13 +164,13 @@ export function goTogether(a: string | null | undefined, b: string | null | unde
 }
 
 /**
- * Was this session cancelled: its Session Status, a cancellation fee, or (older sessions) a
- * cancellation tag? `status` is the saved one. Keep in step with the server's `cancelledSql`.
+ * Was this session cancelled: its Session Status, a cancellation fee, or (only without a status: older
+ * sessions) a cancellation tag? `status` is the saved one. Keep in step with the server's `cancelledSql`.
  */
 export const isCancelledSession = (serviceName: string | null | undefined, tags: readonly string[], rules: NameRules, status: string | null = null) =>
   startsWithAny(status, cancelledStatusNames(rules)) ||
   startsWithAny(serviceName, rules.cancellationServices) ||
-  tags.some((t) => startsWithAny(t, rules.cancellationTags));
+  (!status && tags.some((t) => startsWithAny(t, rules.cancellationTags)));
 
 /** How a session's status is treated and coloured. `other`: anything else the clinic adds, such as No Show. */
 export const SESSION_STATUS_KINDS = ['scheduled', 'completed', 'cancelled', 'unconfirmed', 'other'] as const;
@@ -202,6 +199,12 @@ export function shownStatus(
   if (!s.status && s.tags.length) return null;
   return { label: s.status ?? rules.completedStatus, kind: 'completed' };
 }
+
+/**
+ * May the app still add this tag? Only the ones that say a session's setting, which no field holds.
+ * What happened, the type, the place and billing have their own fields; a program adds its own tag.
+ */
+export const canAddTag = (name: string, rules: Pick<NameRules, 'settingTags'>) => Object.values(rules.settingTags).some((list) => list.some((t) => normName(t) === normName(name)));
 
 /** A fee (cancellation or other), not a therapy service. */
 export const isFeeService = (name: string | null | undefined, rules: NameRules) =>

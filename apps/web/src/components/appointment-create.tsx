@@ -442,6 +442,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
   const typesOn = !!lists.data?.typesOn && !form.repeat;
 
   const statuses = lists.data?.statuses ?? [];
+  const newTags = (lists.data?.tags ?? []).filter((t) => t.canAdd);
   const defaultStatus = lists.data?.defaultStatus ?? null;
 
   const body: AppointmentCreate | null =
@@ -451,7 +452,8 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
           projectId: form.clientId,
           taskId: form.serviceId,
           ...(seesBillable ? { billable: form.billable } : {}),
-          tagIds: form.tagIds,
+          // A copied session may have old tags, which new ones don't get.
+          tagIds: form.tagIds.filter((t) => newTags.some((x) => x.id === t)),
           location: form.location.trim() || null,
           room: form.room.trim() || null,
           ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
@@ -1066,6 +1068,7 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
             </div>
           )}
 
+          {newTags.length > 0 && (
           <div className="space-y-1.5">
             <HelpTarget help={APPOINTMENTS_HELP.tags}>
               <Label htmlFor={`${ids}-tags`}>Tags</Label>
@@ -1077,9 +1080,10 @@ export function CreateForm({ defaults, onDone, onDirty, moved, onTimes }: { defa
             ) : lists.isPending ? (
               <Skeleton className="h-9 w-full" />
             ) : (
-              <TagPicker id={`${ids}-tags`} value={form.tagIds} options={lists.data?.tags ?? []} onChange={(tagIds) => set({ tagIds })} />
+              <TagPicker id={`${ids}-tags`} value={form.tagIds.filter((t) => newTags.some((x) => x.id === t))} options={newTags} onChange={(tagIds) => set({ tagIds })} />
             )}
           </div>
+          )}
 
           {seesBillable && (
             <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">

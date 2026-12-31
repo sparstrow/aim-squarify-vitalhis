@@ -96,6 +96,8 @@ const filter = (field: string, values: string[], op = 'is') => ({ filter: { matc
 
 beforeAll(async () => {
   t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, APP_URL: 'http://app.test' }, null, fake);
+  // The tags these tests add: only setting tags can be added.
+  await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["Coverage"]')`);
   for (const [k, u] of Object.entries(people)) {
     await createUser(t.db, u, { userId: null, via: 'cli' });
     h[k as keyof typeof people] = await signIn(t, u.email, u.password);

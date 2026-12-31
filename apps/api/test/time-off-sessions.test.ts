@@ -438,8 +438,18 @@ describe('when the therapist cancelled', () => {
     expect((await preview({ startsOn: W, endsOn: W, hours: [] })).mark).toEqual([]);
   });
 
-  it('books a cover that is billed and has no tag saying it was cancelled', async () => {
-    const id = await cancelled({ billable: false, tagIds: ['tc', 'tx'] });
+  /** Tagged in Clockify, by hand. */
+  const tagged = async (id: string) => {
+    const { rows } = await t.db.query<{ clockify_id: string }>(
+      `UPDATE clockify_time_entries SET tags = '{Therapist Cancellation,Community}', raw = jsonb_set(raw, '{tags}', '[{"_id": "tc", "name": "Therapist Cancellation"}, {"_id": "tx", "name": "Community"}]') WHERE id = $1 RETURNING clockify_id`,
+      [id],
+    );
+    fake.entries.get(rows[0]!.clockify_id)!.tagIds = ['tc', 'tx'];
+  };
+
+  it('books a cover that is billed and has no old tags', async () => {
+    const id = await cancelled({ billable: false });
+    await tagged(id);
     expect((await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) })).statusCode).toBe(200);
     const by = (await state(id))!;
     expect(by).toMatchObject({ state: 'covered', therapistCancelled: true, by: { staffName: 'Ben', sameTime: true } });
@@ -500,10 +510,13 @@ describe('when the therapist cancelled', () => {
     const again = { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) };
     await decide(id, again);
     const cover = (await state(id))!.by!.id;
-    await patch(cover, { status: CANCELLED, tagIds: ['tc'] });
+    await patch(cover, { status: CANCELLED });
+    // Somebody tagged it in Clockify: the app doesn't add such tags itself.
+    expect((await patch(cover, { tagIds: ['tc'] })).json().error.code).toBe('old_tag');
+    await tagged(cover);
     expect((await decide(id, again)).statusCode).toBe(200);
     expect(await state(id)).toMatchObject({ state: 'covered', by: { id: cover } });
-    expect((await detail(cover)).tagIds).toEqual([]);
+    expect((await detail(cover)).tagIds).toEqual(['tx']);
   });
 
   it('forgets the decision when it goes ahead again, and keeps it when it becomes time off', async () => {

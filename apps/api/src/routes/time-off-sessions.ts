@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  canAddTag,
   closedAt,
   isTherapistOff,
   serviceKey,
@@ -359,7 +360,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
       project: { id: row.clockify_project_id, name: row.project_name },
       task,
-      tags: withoutCancelTags(rawTags(row.raw), settings.nameRules),
+      tags: rawTags(row.raw).filter((x) => canAddTag(x.name, settings.nameRules)),
       billable: before.billable,
       start,
       end,

@@ -182,6 +182,8 @@ beforeAll(async () => {
     { requestClockifySync: async (userId, opts) => void syncRequests.push({ userId, ...opts }) },
     fake,
   );
+  // The tags these tests add: only setting tags can be added.
+  await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["in-person", "Cancellation"]')`);
   await createUser(t.db, OWNER, { userId: null, via: 'cli' });
   await createUser(t.db, STAFF, { userId: null, via: 'cli' });
   owner = await signIn(t, OWNER.email, OWNER.password);
@@ -230,7 +232,7 @@ describe('viewing one session', () => {
 describe('edit options', () => {
   it('lists clients and tags (audited, counts only), and services per client', async () => {
     const res = await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options?workspaceId=${WS}`, headers: owner });
-    expect(res.json()).toEqual({ clients: PROJECTS, tags: TAGS, statuses: [], defaultStatus: null, typesOn: false, therapists: expect.any(Array) });
+    expect(res.json()).toEqual({ clients: PROJECTS, tags: TAGS.map((x) => ({ ...x, canAdd: true })), statuses: [], defaultStatus: null, typesOn: false, therapists: expect.any(Array) });
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'appointments.edit_options.viewed' ORDER BY id DESC LIMIT 1`);
     expect(rows[0].metadata).toEqual({ clients: 2, tags: 2 });
     const s = await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p2`, headers: owner });
@@ -390,6 +392,25 @@ describe('bulk editing', () => {
     const sum = await t.db.query(`SELECT outcome, metadata FROM audit_log WHERE action = 'appointments.bulk_updated' ORDER BY id DESC LIMIT 1`);
     expect(sum.rows[0]).toMatchObject({ outcome: 'success', metadata: { requested: 2, updated: 2, unchanged: 0, failed: 0, fields: ['billable'] } });
     expect(syncRequests).toEqual([{ userId: expect.any(String), delaySeconds: 20 }]); // one sync for the batch
+  });
+
+  it('old tags can be taken off, never added', async () => {
+    const [a] = await ids('e1');
+    await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["Community"]')`);
+    try {
+      const { tags } = (await t.app.inject({ url: `/api/appointments/edit-options?workspaceId=${WS}`, headers: owner })).json();
+      expect(tags.map((x: { canAdd: boolean }) => x.canAdd)).toEqual([false, false]);
+      const code = async (r: Promise<{ json: () => { error: { code: string } } }>) => (await r).json().error.code;
+      expect(await code(patch(a!, { ...base, tagIds: ['g1', 'g2'] }))).toBe('old_tag');
+      for (const mode of ['add', 'replace']) expect(await code(bulk({ ids: [a], changes: { tags: { mode, tagIds: ['g2'] } } }))).toBe('old_tag');
+      expect(fake.updates).toHaveLength(0);
+      // The one it has stays through other edits, and can go.
+      expect((await patch(a!, { ...base, room: 'Room 9' })).statusCode).toBe(200);
+      expect(sentFor('e1')!.tagIds).toEqual(['g1']);
+      expect((await bulk({ ids: [a], changes: { tags: { mode: 'remove', tagIds: ['g1'] } } })).json()).toMatchObject({ updated: 1 });
+    } finally {
+      await t.db.query(`UPDATE clinic_settings SET name_rules = jsonb_set(name_rules, '{settingTags,community}', '["in-person", "Cancellation"]')`);
+    }
   });
 
   it('adds, removes and replaces tags', async () => {

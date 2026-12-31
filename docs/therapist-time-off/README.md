@@ -25,7 +25,7 @@ Time off still waiting for approval never marks anything.
 | The family doesn't want cover | nothing is booked, no fee | Family declined cover | |
 | The clinic cancelled it | nothing is booked, no fee; the reason goes in a note on the session | Cancelled by the clinic | |
 
-The new session has the same client, service, length, tags and billing (without tags that say cancelled).
+The new session has the same client, service, length and billing, and no old tags.
 
 **Service that day** (cover at the same time): when somebody is free for the same therapy somewhere else, such as the clinic instead of their home, it can be picked instead ([which ones](../sick-day-cover/README.md)). It fills in the location, lists who is free for it, reminds to ask the family first and says whether the price is different. The server checks the service is one of those (`400 service_not_offered`) and that the client's Clockify project has it (`409 no_task`). Only that date changes: the recurring session and the client's services stay, the hours count towards the weekly goal, and the audit event gets the `serviceId`.
 
