@@ -20,8 +20,14 @@ import { toast } from 'sonner';
 import {
   PROPOSAL_REPLY_NOTE_MAX,
   PROPOSAL_STATUS_LABELS,
+  PROPOSAL_SUMMARY_COLUMNS,
+  PROPOSAL_SUMMARY_NOTE,
+  PROPOSAL_SUMMARY_TITLE,
   proposalGoalText,
   proposalSessionInputSchema,
+  proposalSummaryHtml,
+  proposalSummaryRows,
+  proposalSummaryText,
   type AgreedSchedule,
   type ClientProposalResponse,
   type ProposalAccepted,
@@ -55,7 +61,7 @@ import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
 import { usePhone } from '@/lib/use-media';
 import { useClinicSettings } from '@/lib/clinic-settings';
-import { cn } from '@/lib/utils';
+import { cn, copyRich } from '@/lib/utils';
 
 /**
  * Schedule Proposals step 11b, on the client profile: start a proposal, Recommend schedule, and
@@ -851,19 +857,42 @@ function SessionDialog({
   );
 }
 
-const firstName = (name: string | null) => (name ? name.trim().split(/\s+/)[0]! : 'a therapist to be confirmed');
 const dayLeft = (iso: string) => {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   return Math.max(0, Math.round((new Date(`${iso}T00:00:00`).getTime() - today) / 86_400_000));
 };
 
-/** The schedule as plain text for the family: days, times, services and therapists' first names. */
-export function proposalSummary(proposal: ScheduleProposal): string {
-  const lines = [...proposal.sessions]
-    .sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start))
-    .map((s) => `${WEEKDAY_NAMES[s.weekday - 1]} ${formatHm(s.start)}–${formatHm(s.end)}${s.everyWeeks === 2 ? ', every 2 weeks' : ''}: ${s.serviceName} with ${firstName(s.staffName)}`);
-  return ['Proposed weekly schedule', '', ...lines].join('\n');
+/** The schedule for the family, as the table that Copy and Print give. */
+function SummaryTable({ sessions }: { sessions: ProposalSession[] }) {
+  return (
+    <div className="overflow-x-auto rounded-md border bg-background text-sm max-sm:text-xs">
+      <table className="w-full text-left">
+        <caption className="px-3 py-2 text-left font-medium">{PROPOSAL_SUMMARY_TITLE}</caption>
+        <thead className="border-y bg-muted/50 text-muted-foreground">
+          <tr>
+            {PROPOSAL_SUMMARY_COLUMNS.map((c) => (
+              <th key={c} scope="col" className="px-3 py-2 font-medium max-sm:px-1.5">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {proposalSummaryRows(sessions).map((row, i) => (
+            <tr key={i}>
+              {row.map((cell, c) => (
+                <td key={c} className="px-3 py-2 align-top max-sm:px-1.5">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="border-t px-3 py-2 text-xs text-muted-foreground">{PROPOSAL_SUMMARY_NOTE}</p>
+    </div>
+  );
 }
 
 /** What can happen next, by status: propose, record the reply, make a new version, withdraw. */
@@ -889,21 +918,16 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
   const missing = proposal.sessions.filter((s) => !s.staffId).length;
   const lastReply = proposal.history[0];
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(proposalSummary(proposal));
-      toast.success('Summary copied');
-    } catch {
-      toast.error('Couldn’t copy. Select the text and copy it instead.');
-    }
+    if (await copyRich(proposalSummaryHtml(proposal.sessions), proposalSummaryText(proposal.sessions))) toast.success('Table copied. Paste it into your email.');
+    else toast.error('Couldn’t copy. Select the table and copy it instead.');
   };
   const print = () => {
     const w = window.open('', '_blank', 'width=640,height=720');
     if (!w) return toast.error('Allow pop-ups to print.');
-    const pre = w.document.createElement('pre');
-    pre.style.cssText = 'font: 14px/1.6 system-ui, sans-serif; white-space: pre-wrap; padding: 24px';
-    pre.textContent = proposalSummary(proposal);
-    w.document.title = 'Proposed weekly schedule';
-    w.document.body.appendChild(pre);
+    w.document.title = PROPOSAL_SUMMARY_TITLE;
+    // Every name in it is escaped where the table is made.
+    w.document.body.innerHTML = proposalSummaryHtml(proposal.sessions);
+    w.document.body.style.padding = '24px';
     w.print();
   };
   const withdraw = proposal.canDelete ? (
@@ -998,7 +1022,7 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
               </Button>
             </div>
           </div>
-          <pre className="rounded-md border bg-background px-3 py-2 font-sans text-sm whitespace-pre-wrap">{proposalSummary(proposal)}</pre>
+          <SummaryTable sessions={proposal.sessions} />
         </div>
         {replying && <ReplyDialog proposal={proposal} onSaved={onChange} onClose={() => setReplying(false)} />}
         {accepting && <AcceptDialog proposal={proposal} onClose={() => setAccepting(false)} />}

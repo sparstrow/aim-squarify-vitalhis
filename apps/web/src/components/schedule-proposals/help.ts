@@ -23,7 +23,8 @@ export const PROPOSAL_HELP = {
   },
   summary: {
     title: 'Summary to send',
-    body: 'The days, times, services and therapists’ first names, to paste into an email or print. The app sends nothing itself.',
+    body: 'A table for the family: the days and times, services, therapists’ first names, and how many sessions and hours that is a month. Copy it and paste it into an email, or print it. The app sends nothing itself.',
+    note: 'A month is counted as 4 weeks: 4 sessions for one that comes every week, 2 for one every 2 weeks.',
   },
   reply: {
     title: 'Record the reply',

@@ -31,3 +31,27 @@ export async function copyText(text: string): Promise<boolean> {
     return ok;
   }
 }
+
+/** Copy with its formatting (a table for an email), and as plain text for places that take only that. */
+export async function copyRich(html: string, text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) }),
+    ]);
+    return true;
+  } catch {
+    // The older way, for a page opened over plain http.
+    let done = false;
+    const onCopy = (e: ClipboardEvent) => {
+      if (!e.clipboardData) return;
+      e.clipboardData.setData('text/html', html);
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
+      done = true;
+    };
+    document.addEventListener('copy', onCopy);
+    document.execCommand('copy');
+    document.removeEventListener('copy', onCopy);
+    return done;
+  }
+}

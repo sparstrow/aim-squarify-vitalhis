@@ -1788,7 +1788,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-ready.png', caption: 'A draft ready to propose: both goals met, a therapist on every session.' },
       },
       {
-        text: 'Copy or print the Summary to send and pass it to the family your usual way: it lists the days, times, services and therapists’ first names. The app sends nothing itself. The therapists’ times are now on hold for this client until the date shown.',
+        text: 'Click Copy under Summary to send and paste it into your email to the family, or print it: it’s a table of the days and times, services, therapists’ first names, and the sessions and hours a month. A month is counted as 4 weeks. The app sends nothing itself. The therapists’ times are now on hold for this client until the date shown.',
         shot: { src: 'proposal-proposed.png', caption: 'Proposed: on hold for 14 days, with the summary ready to copy.' },
       },
       {

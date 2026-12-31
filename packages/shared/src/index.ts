@@ -46,6 +46,7 @@ export * from './client-flags.ts';
 export * from './caseload.ts';
 export * from './grouping.ts';
 export * from './schedule-proposals.ts';
+export * from './proposal-summary.ts';
 export * from './notes.ts';
 export * from './export.ts';
 export * from './guide-types.ts';
