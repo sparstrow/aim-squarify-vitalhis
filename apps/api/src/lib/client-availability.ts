@@ -1,5 +1,10 @@
-import { clientAvailableAt, type ClientAvailability } from '@vitalhis/shared';
+import { clientAvailableAt, nextRepeat, toMinutes, type ClientAvailability, type ClientAvailabilityPreview } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
+import { loadClinicSettings } from './clinic-settings.ts';
+import { clinicToday, localSpan } from './clinic-time.ts';
+import { addDays } from './hours-requests.ts';
+import { byKindAndDate, clock, plannedSessions } from './planned-sessions.ts';
 
 /**
  * When a client can come (scheduling plan step 11a): weekly windows with a setting, location and
@@ -63,4 +68,39 @@ export async function clientOutsideAtSpans(
   if (!rows[0]) return spans.map(() => false);
   const windows = await loadClientAvailability(q, [rows[0].id]);
   return spans.map((s) => clientAvailableAt(windows, s.date, s.weekday, s.startMin, s.endMin) === false);
+}
+
+type Windows = readonly Pick<ClientAvailability, 'weekday' | 'start' | 'end' | 'startsOn' | 'endsOn'>[];
+type OutsideSession = ClientAvailabilityPreview['sessions'][number];
+
+/** A client's sessions ahead that fit when they can come now, and wouldn't after a change to it. None when the clinic doesn't check it. */
+export async function clientSessionsOutside(q: DbClient, config: Config, clientId: string, before: Windows, after: Windows): Promise<OutsideSession[]> {
+  if (!(await loadClinicSettings(q)).checkClientAvailability) return [];
+  const today = clinicToday(config.timeZone);
+  const breaks = (date: string, startMin: number, endMin: number) => {
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+    const fits = (w: Windows) => clientAvailableAt(w, date, weekday, startMin, endMin) !== false;
+    return fits(before) && !fits(after);
+  };
+  const planned = await plannedSessions(q, config, { clientId }, today);
+  const out: OutsideSession[] = [];
+  const add = (kind: OutsideSession['kind'], date: string, startMin: number, endMin: number, r: { staff: string | null; service: string; location: string | null }) => {
+    const left = breaks(date, startMin, endMin);
+    if (left) out.push({ kind, date, start: clock(startMin), end: clock(endMin), staff: r.staff, service: r.service, location: r.location });
+    return left;
+  };
+  for (const r of planned.booked) {
+    const s = localSpan(r.startAt, r.endAt, config.timeZone);
+    add('booked', s.date, s.startMin, s.endMin, r);
+  }
+  for (const r of planned.drafts) add('draft', r.date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r);
+  // A standing session has no last date to walk to: look at its first one after each day the times change.
+  const turns = [today, ...[...before, ...after].flatMap((w) => [w.startsOn, w.endsOn && addDays(w.endsOn, 1)]).filter((d): d is string => !!d && d > today)].sort();
+  for (const r of planned.standing)
+    for (const d of turns) {
+      const date = nextRepeat(r, r.weekday, d > r.startsOn ? d : r.startsOn);
+      if (r.endsOn && date > r.endsOn) continue;
+      if (add('standing', date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r)) break;
+    }
+  return out.sort(byKindAndDate);
 }

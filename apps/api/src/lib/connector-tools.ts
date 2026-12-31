@@ -32,7 +32,6 @@ import {
   can,
   cancelledStatusNames,
   clientAvailabilityInputSchema,
-  clientAvailableAt,
   clientContactInputSchema,
   clientGoalInputSchema,
   clientTimeOffInputSchema,
@@ -46,7 +45,6 @@ import {
   staffWeekHoursUpdateSchema,
   standingProgress,
   isOnWeek,
-  nextRepeat,
   repeatWeeksSchema,
   type OffWeeks,
   isHolidayStatus,
@@ -107,7 +105,9 @@ import { CSRF_HEADER } from '../auth/plugin.ts';
 import { addDaysIso, nextWeekday } from './agreed-schedule.ts';
 import type { ReplacedHours } from './hours-requests.ts';
 import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
+import { clientSessionsOutside } from './client-availability.ts';
 import { clinicToday, localSpan } from './clinic-time.ts';
+import { countOutside } from './planned-sessions.ts';
 import { localInstant } from './standing-scope.ts';
 
 /**
@@ -484,49 +484,14 @@ interface TimeOffSpan {
 }
 
 type Windows = readonly Pick<ClientAvailability, 'weekday' | 'start' | 'end' | 'startsOn' | 'endsOn'>[];
-const minuteOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 /** Sessions ahead that fit when the client can come now, and wouldn't after a change to it. */
 async function outsideReasons({ db, config }: ToolContext, schedule: AgreedSchedule, after: Windows): Promise<string[]> {
-  const settings = await loadClinicSettings(db);
-  if (!settings.checkClientAvailability) return [];
-  const today = clinicToday(config.timeZone);
-  const breaks = (date: string, startMin: number, endMin: number) => {
-    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
-    const fits = (w: Windows) => clientAvailableAt(w, date, weekday, startMin, endMin) !== false;
-    return fits(schedule.availability) && !fits(after);
-  };
-  const [booked, drafts] = await Promise.all([
-    db.query<{ session_status: string | null; start_at: Date; end_at: Date }>(
-      `SELECT e.session_status, e.start_at, e.end_at FROM clockify_time_entries e
-         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
-        WHERE c.id = $1 AND e.deleted_in_source_at IS NULL AND e.start_at > now() AND e.end_at IS NOT NULL`,
-      [schedule.clientId],
-    ),
-    db.query<{ on_date: string; start: string; minutes: number }>(
-      `SELECT to_char(on_date, 'YYYY-MM-DD') AS on_date, left(start_time::text, 5) AS start, minutes FROM draft_sessions
-        WHERE client_id = $1 AND deleted_at IS NULL AND clockify_entry_id IS NULL AND on_date >= $2::date`,
-      [schedule.clientId, today],
-    ),
-  ]);
-  const live = booked.rows.filter((r) => {
-    if (startsWithAny(r.session_status, cancelledStatusNames(settings.nameRules))) return false;
-    const s = localSpan(r.start_at, r.end_at, config.timeZone);
-    return breaks(s.date, s.startMin, s.endMin);
-  }).length;
-  const draft = drafts.rows.filter((r) => breaks(r.on_date, minuteOf(r.start), minuteOf(r.start) + r.minutes)).length;
-  // A standing session has no last date to walk to: look at its first one after each day the times change.
-  const turns = [today, ...[...schedule.availability, ...after].flatMap((w) => [w.startsOn, w.endsOn && addDaysIso(w.endsOn, 1)])].filter((d): d is string => !!d && d >= today);
-  const standing = schedule.standing.filter((s) =>
-    turns.some((d) => {
-      const date = nextRepeat(s, s.weekday, d > s.startsOn ? d : s.startsOn);
-      return (!s.endsOn || date <= s.endsOn) && breaks(date, minuteOf(s.start), minuteOf(s.start) + s.minutes);
-    }),
-  ).length;
+  const n = countOutside(await clientSessionsOutside(db, config, schedule.clientId, schedule.availability, after));
   return [
-    live > 0 && `Booked sessions that would be outside when the client can come: ${live}`,
-    draft > 0 && `Draft sessions that would be outside when the client can come: ${draft}`,
-    standing > 0 && `Recurring sessions that would be outside when the client can come: ${standing}`,
+    n.booked > 0 && `Booked sessions that would be outside when the client can come: ${n.booked}`,
+    n.drafts > 0 && `Draft sessions that would be outside when the client can come: ${n.drafts}`,
+    n.standing > 0 && `Recurring sessions that would be outside when the client can come: ${n.standing}`,
   ].filter((x): x is string => !!x);
 }
 

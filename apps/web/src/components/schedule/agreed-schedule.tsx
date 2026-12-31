@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { CalendarCheck, Loader2, Pencil, Plus, Repeat, Target, Trash2 } from 'lucide-react';
+import { CalendarCheck, CalendarClock, Loader2, Pencil, Plus, Repeat, Target, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   GOAL_NOTE_MAX,
@@ -131,10 +131,10 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in cards
  * (tabs of the profile): `plan` is `top` (Goals and Services: the services and their weekly goals);
  * `recurring` is the standing sessions, as a list or as the `calendar` given, with `tools` beside its buttons;
- * `availability` is when the client can come and the days they're away.
+ * `availability` is when the client can come; `timeoff` the days they're away.
  * Goals and standing sessions are added and changed in a pop-up.
  */
-export type AgreedPart = 'plan' | 'recurring' | 'availability';
+export type AgreedPart = 'plan' | 'recurring' | 'availability' | 'timeoff';
 
 export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, calendar }: { clientId: string; defaultFrom?: string; part?: AgreedPart; top?: ReactNode; tools?: ReactNode; calendar?: ReactNode }) {
   const canPlan = useCan('schedule.plan');
@@ -292,11 +292,10 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
           top
         ) : part === 'recurring' ? (
           calendar ? standing : card(standing, 'standing')
+        ) : part === 'availability' ? (
+          availability
         ) : (
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 *:min-w-0">
-            {card(availability, 'availability')}
-            {card(timeOff, 'time-off')}
-          </div>
+          card(timeOff, 'time-off')
         )}
       </div>
     );
@@ -309,6 +308,10 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top, tools, ca
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {goals}
         {standing}
+        <h3 className="flex items-center gap-2 text-sm font-medium">
+          <CalendarClock className="size-4 text-primary" aria-hidden="true" />
+          Client availability
+        </h3>
         {availability}
         {timeOff}
       </div>

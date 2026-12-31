@@ -4,7 +4,7 @@ import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
 import { agreedServiceLocationsSchema, otherLocationWarningSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
-import { availabilityCheckSchema } from './staff-profile.ts';
+import { availabilityCheckSchema, WEEKDAY_LABELS, type HoursOutside, type HoursPreview, type Weekday } from './staff-profile.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { clientSupervisionSchema } from './supervision.ts';
 import { travelGapSchema } from './travel.ts';
@@ -225,6 +225,51 @@ export const clientAvailabilityInputSchema = z
   .refine((w) => w.start < w.end, { message: 'The end must be after the start', path: ['end'] })
   .refine((w) => !w.startsOn || !w.endsOn || w.startsOn <= w.endsOn, { message: 'The last day can’t be before the first', path: ['endsOn'] });
 export type ClientAvailabilityInput = z.input<typeof clientAvailabilityInputSchema>;
+
+export const CLIENT_AVAILABILITY_MAX = 200;
+const windowDates = z.object({ startsOn: isoDate.nullable(), endsOn: isoDate.nullable() }).strict();
+
+/** Where a client can come, as one key: the same setting and location. */
+export const clientPlaceKey = (w: { setting: string | null; location: string | null }) => `${w.setting ?? ''}|${w.location?.trim().toLowerCase() ?? ''}`;
+
+/**
+ * PUT /api/clients/:id/availability/schedule (schedule.plan): one schedule, meaning all the times that
+ * share the same dates, saved as a whole. `replaces`: the dates it had until now (null = a new one).
+ * No windows = delete it. Times at two places may overlap (either is fine for the family), not at one.
+ */
+export const clientAvailabilityScheduleInputSchema = z
+  .object({
+    replaces: windowDates.nullable(),
+    startsOn: isoDate.nullable(),
+    endsOn: isoDate.nullable(),
+    windows: z
+      .array(
+        z
+          .object({
+            weekday: z.number().int().min(1).max(7),
+            start: windowTime,
+            end: windowTime,
+            setting: z.enum(WORK_SETTINGS).nullable(),
+            location: placeText.optional().transform((v) => v ?? null),
+          })
+          .strict(),
+      )
+      .max(CLIENT_AVAILABILITY_MAX),
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    if (s.startsOn && s.endsOn && s.startsOn > s.endsOn) ctx.addIssue({ code: 'custom', message: 'The end date can’t be before the start.', path: ['endsOn'] });
+    if (s.windows.some((w) => w.start >= w.end)) ctx.addIssue({ code: 'custom', message: 'Each start must be before its end.', path: ['windows'] });
+    const sorted = [...s.windows].sort((a, b) => a.weekday - b.weekday || clientPlaceKey(a).localeCompare(clientPlaceKey(b)) || a.start.localeCompare(b.start));
+    const clash = sorted.find((w, i) => i > 0 && sorted[i - 1]!.weekday === w.weekday && clientPlaceKey(sorted[i - 1]!) === clientPlaceKey(w) && w.start < sorted[i - 1]!.end);
+    if (clash) ctx.addIssue({ code: 'custom', message: `Times overlap on ${WEEKDAY_LABELS[clash.weekday as Weekday]}.`, path: ['windows'] });
+  });
+export type ClientAvailabilityScheduleInput = z.input<typeof clientAvailabilityScheduleInputSchema>;
+
+/** The same with ?preview=true: nothing saved, only the sessions ahead that fitted before and won't after. */
+export type ClientAvailabilityPreview = HoursOutside & {
+  sessions: (Omit<HoursPreview['sessions'][number], 'client' | 'problem'> & { staff: string | null })[];
+};
 
 export const PREFERRED_NOTE_MAX = 200;
 export const clientPreferredStaffSchema = z.object({ staffId: z.string().uuid(), note: z.string().nullable() });

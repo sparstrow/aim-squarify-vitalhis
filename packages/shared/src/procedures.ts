@@ -349,7 +349,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           {
             when: 'Move them to a new time',
             client: [
-              'Check the new time against **Client availability** on the **Availability** tab.',
+              'Check the new time against the times on their **Availability** tab.',
             ],
             schedule: [
               'Agree the new time with the family.',
@@ -546,7 +546,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         first: {
           title: 'First, record the days',
           client: [
-            'Open the client’s **Availability** tab. Under **Time off**, click **Add**.',
+            'Open the client’s **Time off** tab and click **Add**.',
             'Enter the days, or part of one day, and the reason. No clinical details in the note.',
             'If sessions are booked then, a pop-up lists them before anything is saved.',
           ],
@@ -684,9 +684,10 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         first: {
           title: 'First, update their times',
           client: [
-            'Open the **Availability** tab. Under **Client availability**, add, change or remove the times.',
+            'Open the **Availability** tab. Click a day to change its times, or **Add place** for somewhere else, then **Save availability**.',
             'List every time they can come. Once one is listed, sessions outside the list are flagged.',
-            'For a school term, give the time a start and end date.',
+            'For a school term, use **Edit dates**. If the times change later, give the current ones an end date there, then click **New schedule**.',
+            'If sessions ahead no longer fit, a pop-up lists them before anything is saved. **Save anyway** keeps them with a warning.',
           ],
         },
         question: 'Does the regular session still fit?',
@@ -774,7 +775,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             'On **Clients**, click **Add client**, enter the name and pick the **Template** (needs access to add clients). They start with the status **New**. A client added in Clockify appears after the next sync.',
             'Add their **Date of birth**, parents and contacts, the services they take and their **Start date**. If they were added in Clockify, pick the price group too, if you see billing.',
             '**Goals and Services**: click **Add goal** for each discipline the family agreed to, then **Add** in its block for each service, with a location and a therapist.',
-            '**Availability**: add when they can come.',
+            '**Availability**: click **Add times** and enter when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
           ],
         },

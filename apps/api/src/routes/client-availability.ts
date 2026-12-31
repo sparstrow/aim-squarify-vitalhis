@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { can, clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, clientServiceStaffInputSchema, isAssistantService, serviceLocationPreviewInputSchema } from '@vitalhis/shared';
+import { can, clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientAvailabilityScheduleInputSchema, clientPlaceKey, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, clientServiceStaffInputSchema, isAssistantService, serviceLocationPreviewInputSchema, HOURS_OUTSIDE_LISTED, rangesOverlap, type AgreedSchedule, type ClientAvailabilityPreview, type HoursOutside } from '@vitalhis/shared';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -9,6 +9,8 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { findClient, loadSchedule } from '../lib/agreed-schedule.ts';
+import { clientSessionsOutside, loadClientAvailability } from '../lib/client-availability.ts';
+import { countOutside } from '../lib/planned-sessions.ts';
 import { moveToServiceLocation, previewServiceLocation } from '../lib/service-locations.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
@@ -23,6 +25,8 @@ const idParams = z.object({ id: z.string().uuid() });
 const windowParams = z.object({ id: z.string().uuid(), windowId: z.string().uuid() });
 const staffParams = z.object({ id: z.string().uuid(), staffId: z.string().uuid() });
 
+const scheduleQuery = z.object({ preview: z.stringbool().default(false) });
+
 export async function clientAvailabilityRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
   const audit = (
@@ -30,6 +34,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     tx: DbClient,
     action:
       | 'client.availability_updated'
+      | 'client.availability_previewed'
       | 'client.service_staff_updated'
       | 'client.assistant_services_updated'
       | 'client.preferred_assistant_added'
@@ -67,6 +72,64 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       return loadSchedule(tx, config, client);
     });
     return reply.code(201).send(result);
+  });
+
+  /**
+   * One schedule (the times that share the same dates), saved as a whole. Sessions ahead that fitted
+   * before and don't now never stop the save: they're counted in `outside`, and flagged wherever they
+   * show. `?preview=true` does the same and undoes it, listing those sessions.
+   */
+  app.put('/api/clients/:id/availability/schedule', { preHandler: plan }, async (req): Promise<(AgreedSchedule & { outside: HoursOutside }) | ClientAvailabilityPreview> => {
+    const { id } = idParams.parse(req.params);
+    const { preview } = scheduleQuery.parse(req.query);
+    const input = clientAvailabilityScheduleInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      await tx.query('SAVEPOINT before_save');
+      const client = await findClient(tx, config, id, true);
+      const before = await loadClientAvailability(tx, [id]);
+      const on = (dates: { startsOn: string | null; endsOn: string | null } | null) => (dates ? before.filter((w) => w.startsOn === dates.startsOn && w.endsOn === dates.endsOn) : []);
+      const old = on(input.replaces);
+      if (input.replaces && !old.length) throw new HttpError(404, 'not_found', 'This schedule no longer exists. Reload the page.');
+      const moved = !input.replaces || input.replaces.startsOn !== input.startsOn || input.replaces.endsOn !== input.endsOn;
+      // As for a therapist's hours. Ones that already share days (added one time at a time) can still be saved with the dates they have.
+      if (moved && before.some((w) => !old.includes(w) && rangesOverlap(w, input))) throw new HttpError(409, 'schedule_overlap', 'These dates overlap another schedule. Change the dates of one of them first.');
+
+      // Times that stay the same keep their row, so the history shows only what changed.
+      const key = (w: { weekday: number; start: string; end: string; setting: string | null; location: string | null }) => [w.weekday, w.start, w.end, clientPlaceKey(w)].join('|');
+      const wanted = new Map(input.windows.map((w) => [key(w), w]));
+      const kept = new Map(old.filter((w) => wanted.has(key(w))).map((w) => [key(w), w.id]));
+      const keptIds = [...kept.values()];
+      const gone = old.filter((w) => !keptIds.includes(w.id)).map((w) => w.id);
+      const added = [...wanted].filter(([k]) => !kept.has(k)).map(([, w]) => w);
+      if (gone.length) await tx.query(`UPDATE client_availability SET deleted_at = now(), updated_by = $2 WHERE id = ANY($1::uuid[])`, [gone, req.auth!.user.id]);
+      if (moved && keptIds.length)
+        await tx.query(`UPDATE client_availability SET starts_on = $2, ends_on = $3, updated_by = $4 WHERE id = ANY($1::uuid[])`, [keptIds, input.startsOn, input.endsOn, req.auth!.user.id]);
+      for (const w of added)
+        await tx.query(
+          `INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, location, starts_on, ends_on, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
+          [id, w.weekday, w.start, w.end, w.setting, w.location, input.startsOn, input.endsOn, req.auth!.user.id],
+        );
+
+      const sessions = await clientSessionsOutside(tx, config, id, before, await loadClientAvailability(tx, [id]));
+      const outside = countOutside(sessions);
+      if (preview) {
+        await tx.query('ROLLBACK TO SAVEPOINT before_save');
+        const { permissions } = req.auth!.user;
+        const seen = sessions.filter((s) => s.kind !== 'booked' || can(permissions, 'appointments.read')).slice(0, HOURS_OUTSIDE_LISTED);
+        await audit(req, tx, 'client.availability_previewed', id, { ...outside, listed: seen.length });
+        return { ...outside, sessions: seen };
+      }
+      await audit(req, tx, 'client.availability_updated', id, {
+        change: 'schedule',
+        added: added.length,
+        removed: gone.length,
+        kept: keptIds.length,
+        datesChanged: moved && !!input.replaces,
+        outside: outside.booked + outside.drafts + outside.standing,
+      });
+      return { ...(await loadSchedule(tx, config, client)), outside };
+    });
   });
 
   app.put('/api/clients/:id/availability/:windowId', { preHandler: plan }, async (req) => {

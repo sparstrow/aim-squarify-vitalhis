@@ -20,7 +20,7 @@ import { notEnded, type StaffMember } from './staff.ts';
  * A line with nothing to say is left out too.
  */
 
-export type ClientSummaryTab = 'schedule' | 'agreed' | 'recurring' | 'availability' | 'preferences' | 'services';
+export type ClientSummaryTab = 'schedule' | 'agreed' | 'recurring' | 'timeoff' | 'preferences' | 'services';
 export type StaffSummaryTab = 'schedule' | 'recurring' | 'availability' | 'services' | 'clients' | 'timeoff';
 
 export interface SummaryLine<Tab extends string> {
@@ -255,7 +255,7 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
     {
       key: 'ahead',
       label: 'Coming up',
-      tab: agreed ? 'availability' : null,
+      tab: agreed ? 'timeoff' : null,
       text: say(
         ...(agreed?.timeOff ?? []).slice(0, 3).map((t) => `Away ${awayText(t, t.start && t.end ? [{ start: t.start, end: t.end }] : [], today)}.`),
         ...(agreed?.serviceStaff ?? []).flatMap((r) => {
