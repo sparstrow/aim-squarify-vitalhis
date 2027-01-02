@@ -44,7 +44,7 @@ On Appointments, Weekly recurring sessions, Clients and Staff every tool is on o
 | PATCH | `/api/table-views/:id` | Table read | Body: `{ name?, isDefault?, config? }`. Own views only (`404` otherwise). |
 | DELETE | `/api/table-views/:id` | Table read | Soft-deletes the view (`deleted_at = now()`, `is_default = false`). Own views only (`404` otherwise). |
 | POST | `/api/appointments/query` | `appointments.read` | Extended with `tab`, `filter`, `groupBy`, `sort`; returns `tabCounts` and (when grouped) whole-set `groups` (capped at 500). |
-| POST | `/api/appointments/facets` | `appointments.read` | Body: `{ from, to }`. Returns `{ client, service, staff, location, room, startTime, endTime }` value buckets with counts for the Filter dropdown. |
+| POST | `/api/appointments/facets` | `appointments.read` | Body: `{ from, to }`. Returns `{ client, service, staff, location, room, startTime, endTime }` value buckets with counts for the Filter dropdown; `client` and `staff` also list people with no session in the dates, with 0. |
 | POST | `/api/clients/query` | `clients.read` | Extended with `tab`, `filter`, `groupBy` (`priceGroup`, `rateMatch`, `archived`), `sort` (every column); returns `tabCounts` and whole-set `groups` (capped at 500). Legacy `status`/`service`/`priceGroup` params remain supported. |
 | POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab? }`. Returns `{ service, priceGroup, rateMatch, priceCheck }` options (ids + labels + client counts; no client names) for the Filter dropdown. |
 

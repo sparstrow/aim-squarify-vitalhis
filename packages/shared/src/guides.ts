@@ -698,6 +698,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'You filter Appointments by client or staff and they have no session in the dates', shows: 'They are in the list all the same, with 0 beside their name. Tick them, then move the dates: the filter stays on.' },
       { when: 'You’re on Staff or Clients', shows: 'A list on a computer, with sortable column headers, column picking (Display) and bulk edit; cards on a phone. Cards and List on the bar switch between them, and your choice is remembered on that device.' },
       { when: 'A column’s name has an ⓘ', shows: 'Click the name to sort. The ⓘ beside it appears when you point at the header and explains the column.' },
       { when: 'Nothing matches', shows: 'The table says so, with a button to clear the filters.' },

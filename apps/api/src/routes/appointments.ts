@@ -6,6 +6,7 @@ import {
   appointmentsExportSchema,
   appointmentsFacetsQuerySchema,
   appointmentsQuerySchema,
+  can,
   countFilterConditions,
   filterFieldNames,
   type AppointmentExportColumn,
@@ -609,7 +610,7 @@ export async function appointmentRoutes(
     const ownUserId = ownSessionsUserId(req);
     const billable = seesBillable(req);
     const rules = await loadNameRules(db);
-    const facet = async (column: 'project_name' | 'task_name' | 'user_name' | 'location' | 'room'): Promise<FacetBucket[]> => {
+    const facet = async (column: 'task_name' | 'location' | 'room'): Promise<FacetBucket[]> => {
       const { rows } = await db.query<{ value: string | null; count: number }>(
         `SELECT mode() WITHIN GROUP (ORDER BY NULLIF(${column}, '')) AS value,
                 count(*)::int AS count
@@ -621,6 +622,34 @@ export async function appointmentRoutes(
           GROUP BY lower(NULLIF(${column}, ''))
           ORDER BY (lower(NULLIF(${column}, '')) IS NULL), count(*) DESC, 1`,
         [q.from, q.to, config.clockify.workspaceIds, ownUserId],
+      );
+      return rows.map((r) => ({ value: r.value, count: r.count }));
+    };
+
+    /**
+     * Every client or staff member, whatever the dates: someone with no session in them is listed
+     * with 0, so a filter can be set first and the dates moved after. Names come from sessions on
+     * any date (own sessions only for those accounts) and, for people who may see that list, from
+     * the client or staff list itself, which also has those with no session yet.
+     */
+    const people = async (column: 'project_name' | 'user_name', table: 'clients' | 'staff'): Promise<FacetBucket[]> => {
+      const seesList = ownUserId === null && can(req.auth!.user.permissions, `${table}.read`);
+      const { rows } = await db.query<{ value: string | null; count: number }>(
+        `SELECT coalesce(mode() WITHIN GROUP (ORDER BY n.name) FILTER (WHERE n.in_range), mode() WITHIN GROUP (ORDER BY n.name)) AS value,
+                count(*) FILTER (WHERE n.in_range)::int AS count
+           FROM (SELECT NULLIF(e.${column}, '') AS name, e.start_at >= $1 AND e.start_at < $2 AS in_range
+                   FROM clockify_time_entries e
+                  WHERE e.deleted_in_source_at IS NULL
+                    AND e.workspace_id = ANY($3::text[])
+                    AND ${ownSessionsSql(4, 'e')}
+                 UNION ALL
+                 SELECT NULLIF(p.name, ''), false
+                   FROM ${table} p
+                  WHERE $5::boolean AND p.deleted_at IS NULL AND p.workspace_id = ANY($3::text[])) n
+          GROUP BY lower(n.name)
+         HAVING lower(n.name) IS NOT NULL OR count(*) FILTER (WHERE n.in_range) > 0
+          ORDER BY (lower(n.name) IS NULL), 2 DESC, lower(n.name)`,
+        [q.from, q.to, config.clockify.workspaceIds, ownUserId, seesList],
       );
       return rows.map((r) => ({ value: r.value, count: r.count }));
     };
@@ -641,9 +670,9 @@ export async function appointmentRoutes(
       return rows.map((r) => ({ value: r.value, count: r.count }));
     };
     const [client, service, staff, location, room, status, type, coveringFor, startTime, endTime] = await Promise.all([
-      facet('project_name'),
+      people('project_name', 'clients'),
       facet('task_name'),
-      facet('user_name'),
+      people('user_name', 'staff'),
       facet('location'),
       facet('room'),
       derived(`CROSS JOIN LATERAL (SELECT NULLIF(${shownStatusSql('e', rules, billable)}, '') AS st) s`, 's.st', '(s.st IS NULL), count(*) DESC, 1'),

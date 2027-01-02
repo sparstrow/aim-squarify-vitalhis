@@ -320,6 +320,26 @@ describe('appointments facets API', () => {
     expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Alice|Bob|Brampton/i);
   });
 
+  it('lists every client and staff member whatever the dates, with 0 when they have no session in them', async () => {
+    await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p-new', 'Newly Added')`, [WS]);
+    const day = { from: '2026-06-10T04:00:00Z', to: '2026-06-11T04:00:00Z' };
+    const ask = async (headers: typeof headersA) => (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers, payload: day })).json();
+    const body = await ask(headersA);
+    expect(body.client[0]).toEqual({ value: 'Alice Child', count: 2 });
+    for (const value of ['Bob Smith', 'Charlie Ray', 'Newly Added']) expect(body.client).toContainEqual({ value, count: 0 });
+    // Nobody without a client that day, so there is no "Not set".
+    expect(body.client.some((b: { value: string | null }) => b.value === null)).toBe(false);
+    // The other lists still follow the dates.
+    expect(body.location).toEqual([{ value: 'Brampton', count: 2 }]);
+
+    const empty = (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersA, payload: { from: '2020-01-01T05:00:00Z', to: '2020-01-02T05:00:00Z' } })).json();
+    for (const value of ['Dr. Maya', 'Dr. Leo']) expect(empty.staff).toContainEqual({ value, count: 0 });
+
+    // An account that sees only its own sessions gets no names from the clinic's lists.
+    expect(await ask(headersStaff)).toMatchObject({ client: [], staff: [] });
+    await t.db.query(`DELETE FROM clients WHERE clockify_project_id = 'p-new'`);
+  });
+
   it('gives unlinked staff empty facets and rejects inverted ranges', async () => {
     const staffFacets = await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersStaff, payload: RANGE });
     expect(staffFacets.statusCode).toBe(200);
