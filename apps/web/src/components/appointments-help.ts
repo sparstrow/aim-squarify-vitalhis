@@ -161,7 +161,7 @@ export const APPOINTMENTS_HELP = {
   },
   advancedFilter: {
     title: 'Advanced filter',
-    body: 'Builds a more exact filter than the quick Filter menu: several conditions on the table’s fields, and one level of groups. Client and Staff list everyone, even with no session in the dates you picked. The list updates only when you click Show.',
+    body: 'Builds a more exact filter than the quick Filter menu: several conditions on the table’s fields, and one level of groups. Every choice is listed, even one that no session in the dates you picked has. The list updates only when you click Show.',
   },
   matchLogic: {
     title: 'Match All or Any',

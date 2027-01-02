@@ -385,7 +385,7 @@ export function StaffViewPage() {
     });
   }, [allStaffRows, onlyWithSessions, searchNeedle, filter.value]);
 
-  const filterFields = useCalendarFilterFields(filter, sessionsInView, data, { rows: 'staff' });
+  const filterFields = useCalendarFilterFields(filter, sessionsInView, data);
   const visibleSessions = useMemo(
     () => visibleStaffRows.flatMap((r) => r.sessions),
     [visibleStaffRows],

@@ -787,9 +787,9 @@ function RoomsTable({
     [...new Set(names)].sort((a, b) => (a ?? '').localeCompare(b ?? '')).map((n) => ({ value: n ?? '', label: n ?? none }));
   const fields: FilterFieldDef<RoomColumn>[] = headers.map((h) => {
     const base = { key: h.key, label: h.label };
-    if (h.key === 'unit') return { ...base, kind: 'enum', ops: ['is', 'is_not'], options: choices(rooms.map((r) => values.unit.getValue(r) as string | null), 'No unit') };
+    if (h.key === 'unit') return { ...base, kind: 'enum', ops: ['is', 'is_not'], options: choices([...location.units.map((u) => u.name), null], 'No unit') };
     if (h.key === 'disciplines')
-      return { ...base, kind: 'enum', ops: ['is', 'is_not'], options: choices(rooms.flatMap((r) => (r.disciplineIds.length ? (values.disciplines.getValue(r) as string[]) : [null])), 'Any') };
+      return { ...base, kind: 'enum', ops: ['is', 'is_not'], options: choices([...disciplines.map((d) => d.name), ...rooms.flatMap((r) => values.disciplines.getValue(r) as string[]), null], 'Any') };
     return { ...base, kind: values[h.key].kind === 'number' ? 'number' : 'text' };
   });
   const sortValue = (r: Room, key: RoomColumn) => {

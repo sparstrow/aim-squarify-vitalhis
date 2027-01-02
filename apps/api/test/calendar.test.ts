@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClockifyClient, ProjectForSync } from '../src/clockify/client.ts';
+import type { CalendarFilterValues } from '@vitalhis/shared';
 import { runClockifySync } from '../src/clockify/sync.ts';
 import { createUser } from '../src/users/create.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
@@ -202,6 +203,20 @@ describe('calendar', () => {
     expect(body.clients.map((c) => c.name)).toEqual(['Alpha Client (AC)']);
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'calendar.viewed' ORDER BY id DESC LIMIT 1`);
     expect(rows[0].metadata).toMatchObject({ scope: 'own', sessions: 1 });
+  });
+
+  it('gives the filter every location, room, service and status whatever the dates, without names of people', async () => {
+    const values = async (headers?: Record<string, string>) => t.app.inject({ method: 'GET', url: '/api/calendar/filter-values', headers });
+    const body = (await values(owner)).json() as CalendarFilterValues;
+    const { rows } = await t.db.query<{ task_name: string }>(`SELECT DISTINCT task_name FROM clockify_time_entries WHERE task_name <> '' AND deleted_in_source_at IS NULL`);
+    expect(body.service).toEqual(expect.arrayContaining(rows.map((r) => r.task_name)));
+    expect(body.status.length).toBeGreaterThan(0);
+    expect(JSON.stringify(body)).not.toMatch(/Client \(|Ana/);
+    // Someone with only their own sessions gets only what those have.
+    const mine = (await values(staff)).json() as CalendarFilterValues;
+    const own = await t.db.query<{ task_name: string }>(`SELECT DISTINCT task_name FROM clockify_time_entries WHERE clockify_user_id = 'u-ana' AND task_name <> '' AND deleted_in_source_at IS NULL`);
+    expect([...mine.service].sort()).toEqual(own.rows.map((r) => r.task_name).sort());
+    expect((await values()).statusCode).toBe(401);
   });
 
   it('needs a signed-in user', async () => {

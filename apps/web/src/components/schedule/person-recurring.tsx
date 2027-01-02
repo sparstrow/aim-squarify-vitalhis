@@ -13,6 +13,7 @@ import {
   scheduleOn,
   standingToCheckCount,
   type Availability,
+  type CalendarFilterField,
   type CalendarResponse,
   type CalendarSession,
   type StandingListResponse,
@@ -35,7 +36,7 @@ import { CalendarAdvancedFilter, CalendarFilterButton, CalendarFilterChips, useC
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
-import { dayName, shortDate, StandingDetailsPane, StandingFormSheet, standingListKey, StandingRemoveDialog } from '@/components/standing-session-sheets';
+import { dayName, shortDate, StandingDetailsPane, StandingFormSheet, standingListKey, standingOptionsQuery, StandingRemoveDialog } from '@/components/standing-session-sheets';
 import { standingTimeText, warningText, repeatsText } from '@/components/schedule/standing-sessions';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
@@ -410,6 +411,9 @@ export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId }: {
   );
 }
 
+/** What a recurring session doesn't have. */
+const NO_RECURRING_FIELDS: CalendarFilterField[] = ['type', 'status', 'setting'];
+
 /** The Calendar pages' "Recurring sessions": everyone's usual week, with a search. schedule.plan only. */
 export function ClinicRecurring({ by: start, showing }: { by: RecurringBy; showing: ReactNode }) {
   const phone = usePhone();
@@ -426,7 +430,10 @@ export function ClinicRecurring({ by: start, showing }: { by: RecurringBy; showi
   const words = search.trim().toLowerCase();
   const all = query.data?.rows ?? [];
   const cards = useMemo(() => (query.data?.rows ?? []).map(toCalendar), [query.data]);
-  const filterFields = useCalendarFilterFields(filter, cards, query.data);
+  const people = useQuery(standingOptionsQuery);
+  const disciplines = query.data?.disciplines;
+  const lists = useMemo(() => disciplines && { disciplines, staff: people.data?.staff, clients: people.data?.clients }, [disciplines, people.data]);
+  const filterFields = useCalendarFilterFields(filter, cards, lists, { without: NO_RECURRING_FIELDS });
   const rows = all.filter((r, i) => matchesCalendarFilter(cards[i]!, filter.value) && (!words || [r.clientName, r.staffName, r.serviceName].some((x) => x.toLowerCase().includes(words))));
   const narrowed = !!words || filter.active;
   const openRow = rows.find((r) => r.id === openId) ?? null;

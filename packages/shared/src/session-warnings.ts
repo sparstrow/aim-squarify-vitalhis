@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { draftWarningSchema, type DraftWarning } from './schedule.ts';
+import { draftWarningSchema, isWarningNote, type DraftWarning, type StandingWarning } from './schedule.ts';
 import { STANDING_WARNING_LABELS } from './standing-sessions.ts';
 
 /** The warnings list covers sessions from today on, at most this many weeks (12) in one request. */
@@ -22,6 +22,18 @@ export const SESSION_WARNING_LABELS: Record<DraftWarning['kind'], string> = {
   client_left: 'After client’s last day, or stopped service',
   client_on_hold: 'Client on hold',
 };
+
+/** Warnings only a recurring session can have. */
+const RECURRING_ONLY: Record<Exclude<StandingWarning['kind'], DraftWarning['kind']>, true> = {
+  before_client_start: true,
+  last_day: true,
+  therapist_clash: true,
+  client_clash: true,
+  hours_change: true,
+  needs_assistant: true,
+};
+/** Every problem a session can have, for the Warning filter (notes, such as a dyad, aren't problems). */
+export const SESSION_PROBLEM_KINDS = (Object.keys(SESSION_WARNING_LABELS) as DraftWarning['kind'][]).filter((kind) => !(kind in RECURRING_ONLY) && !isWarningNote({ kind }));
 
 /** GET /api/appointments/:id/warnings */
 export const sessionWarningsSchema = z.object({ warnings: z.array(draftWarningSchema) });

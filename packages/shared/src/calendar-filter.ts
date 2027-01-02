@@ -1,4 +1,4 @@
-import type { CalendarResponse, CalendarSession } from './calendar.ts';
+import type { CalendarFilterValues, CalendarResponse, CalendarSession } from './calendar.ts';
 import { SESSION_TYPES, SESSION_TYPE_LABELS, SESSION_TYPE_NOT_SET } from './session-type.ts';
 import { WORK_SETTINGS, WORK_SETTING_LABELS } from './staff.ts';
 import { SESSION_STATUS_KINDS } from './name-rules.ts';
@@ -102,6 +102,10 @@ export interface CalendarFilterOption {
   count?: number;
 }
 
+/** The values of a field that has no names of its own. */
+const listed = (field: SessionFilterField, every: CalendarFilterValues): string[] =>
+  field === 'status' ? every.status.map((s) => s.label) : field === 'location' || field === 'room' || field === 'service' ? every[field] : [];
+
 const byLabel = (a: CalendarFilterOption, b: CalendarFilterOption) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
 const NOT_SET: Record<SessionFilterField, string> = {
   location: 'Not set',
@@ -116,15 +120,15 @@ const NOT_SET: Record<SessionFilterField, string> = {
 };
 
 /**
- * What each field offers: the values the sessions have, with how many have them, "not set" last.
- * `roster` lists everyone of that kind, for the view with a row each. A ticked value stays listed
- * when the dates change and nothing has it, so it can be unticked.
+ * What each field offers, with how many of these sessions have it, "not set" last. That is everything
+ * there is, with 0 when no session in the dates has it: a filter can be set first and the dates moved
+ * after. A ticked value nobody knows (someone who left) stays listed, so it can be unticked.
  */
 export function calendarFilterOptions(
   sessions: readonly CalendarSession[],
   data: Pick<CalendarResponse, 'disciplines'> & { staff: readonly { id: string; name: string }[]; clients: readonly { id: string; name: string }[] },
   filter: CalendarFilter,
-  roster?: 'staff' | 'client',
+  every: CalendarFilterValues,
 ): Record<SessionFilterField, CalendarFilterOption[]> {
   const names: Partial<Record<SessionFilterField, Map<string, string>>> = {
     type: new Map(SESSION_TYPES.map((t) => [t, SESSION_TYPE_LABELS[t]])),
@@ -134,6 +138,7 @@ export function calendarFilterOptions(
     client: new Map(data.clients.map((c) => [c.id, c.name])),
   };
   const statusOrder = new Map<string, number>([[DRAFT_STATUS_LABEL, -1]]);
+  for (const s of every.status) statusOrder.set(s.label, SESSION_STATUS_KINDS.indexOf(s.kind));
   for (const s of sessions) {
     if (s.staffId && s.staffName && !names.staff!.has(s.staffId)) names.staff!.set(s.staffId, s.staffName);
     if (s.clientId && s.clientName && !names.client!.has(s.clientId)) names.client!.set(s.clientId, s.clientName);
@@ -143,7 +148,7 @@ export function calendarFilterOptions(
 
   const optionsFor = (field: SessionFilterField): CalendarFilterOption[] => {
     const counts = new Map<string, number>();
-    if (field === roster) for (const id of names[field]!.keys()) counts.set(id, 0);
+    for (const v of names[field]?.keys() ?? listed(field, every)) counts.set(v, 0);
     for (const c of ticked) if (c.field === field) for (const v of c.values) counts.set(v, 0);
     for (const s of sessions) {
       const v = sessionFilterValue(s, field);

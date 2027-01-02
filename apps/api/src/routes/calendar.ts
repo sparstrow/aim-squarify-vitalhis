@@ -6,9 +6,11 @@ import {
   CALENDAR_SESSION_LIMIT,
   sessionSetting,
   type CalendarClient,
+  type CalendarFilterValues,
   type CalendarResponse,
   type CalendarStaff,
   type CareStatus,
+  type FacetBucket,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -22,7 +24,8 @@ import { excludedSql } from '../lib/exclusions.ts';
 import { genderBlockedSql } from '../lib/gender-rule.ts';
 import { seriesKinds } from '../lib/booked-series.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
-import { rowStatus } from '../lib/session-status.ts';
+import { loadListedNames, withEvery } from '../lib/filter-values.ts';
+import { rowStatus, shownStatusKind, shownStatusSql } from '../lib/session-status.ts';
 import { loadTimeOffInfo } from '../lib/time-off-sessions.ts';
 import { loadSessionTypes } from '../lib/session-type.ts';
 
@@ -236,6 +239,37 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       workSettings: workSettings.rows,
       timeOff: timeOff.rows,
       ...(own ? { own: { linkedStaff } } : {}),
+    };
+    return body;
+  });
+  // Every location, room, service and status a session can be filtered by, whatever the dates. No
+  // client or staff names (the calendar itself lists those), so not audited.
+  app.get('/api/calendar/filter-values', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
+    const ownUserId = ownSessionsUserId(req);
+    const rules = await loadNameRules(db);
+    const values = async (expr: string): Promise<FacetBucket[]> =>
+      (
+        await db.query<FacetBucket>(
+          `SELECT DISTINCT v.value, 0 AS count
+             FROM (SELECT NULLIF(${expr}, '') AS value FROM clockify_time_entries e
+                    WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = ANY($1::text[]) AND ${ownSessionsSql(2, 'e')}) v
+            WHERE v.value IS NOT NULL`,
+          [ws, ownUserId],
+        )
+      ).rows;
+    const [listed, location, room, service, status] = await Promise.all([
+      loadListedNames(db, ws, req.auth!.user.permissions, ownUserId !== null),
+      values('e.location'),
+      values('e.room'),
+      values('e.task_name'),
+      values(shownStatusSql('e', rules, seesBillable(req))),
+    ]);
+    const all = (found: FacetBucket[], names: string[]) => withEvery(found, names).map((b) => b.value!);
+    const body: CalendarFilterValues = {
+      location: all(location, listed.location),
+      room: all(room, listed.room),
+      service: all(service, listed.service),
+      status: all(status, []).map((label) => ({ label, kind: shownStatusKind(label, rules) })),
     };
     return body;
   });

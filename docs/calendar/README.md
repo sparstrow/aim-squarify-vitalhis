@@ -58,10 +58,11 @@ Every calendar with hours down the side (`TimeColumns`: Schedule Day and Week, S
 One **Filter** menu on every calendar (`components/calendar/calendar-filter.tsx`), the same one the tables use (`FilterMenu`), with a chip for each filter that is on:
 - **Fields:** Location, Session type (Recurring, One-time), Status (Draft included), Setting, Discipline, Service, Staff, Client and Room, plus Weekly goal in Client view (`schedule.plan`). A session with nothing in a field is under **Not set**.
 - Values ticked in one field match any of them; fields add up.
-- A field is offered only when the sessions on screen differ in it, or when it is already ticked. The number beside a value is how many sessions have it.
+- Every field lists every value there is, with 0 for one no session in the dates has, so a filter can be set first and the dates moved after. Locations, rooms, services and statuses come from `GET /api/calendar/filter-values` (sessions on any date, plus our own lists; own sessions only for `appointments.read_own`; no names of people, so not audited). Staff and clients are the ones the calendar itself lists, so an account with only its own sessions sees the clients of the dates shown. A field with a single choice is left out.
+- The number beside a value is how many sessions have it. The usual week (Recurring sessions) works the same, without session type, status and setting.
 - **Staff and Client view:** a filter leaves only the rows with a matching session. A person ticked by name stays listed with none.
 - Totals follow the filter and say "(filtered)". Weekly goals and hours goals always count every session.
-- It works in the browser on the sessions already loaded (`packages/shared/src/calendar-filter.ts`): no request, so no extra audit event.
+- Filtering works in the browser on the sessions already loaded (`packages/shared/src/calendar-filter.ts`), so no extra audit event.
 - It is kept in memory only, never in the URL or the browser's storage, because it can name a client. Leaving the page clears it, unless it is saved as a view.
 
 **Advanced** (Shift+F) is the tables' own sheet (`AdvancedFilterSheet`) on the same fields: match All or Any, one level of groups, and is / is not / contains / does not contain / is empty / is not empty. Fields whose value is an id or a code (staff, client, discipline, session type, setting, weekly goal) have no "contains". It is on every calendar, profiles and the usual week too.
@@ -92,7 +93,7 @@ What a therapist's account (`appointments.read_own` without `appointments.read`)
 - Each day's header has its session count and hours. The **weekly hours goal** (Week view) is beside the week's totals.
 - **Now and next**: the session under way and the next one (`NextUp`), worked out from the dates already loaded, so there is no extra read. Shown only when those dates include today. Cancelled sessions and ones marked as time off are left out.
 - Their own hours and time off are marked, with "Not working" in grey instead of red. An account linked to more than one Clockify user has no hours marked and no goal.
-- The key lists only what is on screen. **Filter** offers only the fields their own sessions differ in, so usually no Staff list.
+- The key lists only what is on screen. **Filter** has no Staff list, and offers only what their own sessions have.
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).
 

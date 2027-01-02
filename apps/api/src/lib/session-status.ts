@@ -35,6 +35,10 @@ export function rowStatus(
   return { label: r.free_cancellation ? statusFor(s.label, false) + FREE_SUFFIX : statusFor(s.label, billable), kind: s.kind };
 }
 
+/** What a label `rowStatus` shows stands for, when there is only the label. */
+export const shownStatusKind = (label: string, rules: NameRules): SessionStatusKind =>
+  label === SCHEDULED_LABEL ? 'scheduled' : label === CANCELLED_LABEL ? 'cancelled' : shownStatus({ status: label, serviceName: null, ended: true }, rules).kind;
+
 /** SQL text: the label `rowStatus` shows, for filters, sorting, grouping and counts. */
 export function shownStatusSql(alias: string, rules: NameRules, billable: boolean): string {
   const saved = `${alias}.session_status`;

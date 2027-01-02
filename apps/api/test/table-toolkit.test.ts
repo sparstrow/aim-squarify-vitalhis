@@ -320,23 +320,30 @@ describe('appointments facets API', () => {
     expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Alice|Bob|Brampton/i);
   });
 
-  it('lists every client and staff member whatever the dates, with 0 when they have no session in them', async () => {
+  it('lists every value whatever the dates, with 0 when no session in them has it', async () => {
     await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p-new', 'Newly Added')`, [WS]);
     const day = { from: '2026-06-10T04:00:00Z', to: '2026-06-11T04:00:00Z' };
     const ask = async (headers: typeof headersA) => (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers, payload: day })).json();
     const body = await ask(headersA);
     expect(body.client[0]).toEqual({ value: 'Alice Child', count: 2 });
     for (const value of ['Bob Smith', 'Charlie Ray', 'Newly Added']) expect(body.client).toContainEqual({ value, count: 0 });
-    // Nobody without a client that day, so there is no "Not set".
-    expect(body.client.some((b: { value: string | null }) => b.value === null)).toBe(false);
-    // The other lists still follow the dates.
-    expect(body.location).toEqual([{ value: 'Brampton', count: 2 }]);
+    // A session on another day has no client: "Not set" stays, last.
+    expect(body.client.at(-1)).toEqual({ value: null, count: 0 });
+    // So do the other lists: what sessions on other days have, and what the clinic has.
+    expect(body.location).toEqual([{ value: 'Brampton', count: 2 }, { value: 'Mississauga', count: 0 }, { value: null, count: 0 }]);
+    expect(body.room).toContainEqual({ value: 'Room 10', count: 0 });
+    expect(body.service).toContainEqual({ value: 'Assessment', count: 0 });
+    expect(body.type.map((b: { value: string | null }) => b.value)).toEqual(expect.arrayContaining(['standing', 'one_time', 'coverage']));
+    expect(body.startTime).toContainEqual({ value: '11:00', count: 0 });
+    expect(body.startTime.every((b: { value: string; count: number }) => b.count > 0 || /:(00|15|30|45)$/.test(b.value))).toBe(true);
+    expect(body.warnings).toContainEqual({ value: 'time_off', count: 0 });
+    expect(body.warnings.map((b: { value: string | null }) => b.value)).not.toContain('dyad');
 
     const empty = (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersA, payload: { from: '2020-01-01T05:00:00Z', to: '2020-01-02T05:00:00Z' } })).json();
     for (const value of ['Dr. Maya', 'Dr. Leo']) expect(empty.staff).toContainEqual({ value, count: 0 });
 
     // An account that sees only its own sessions gets no names from the clinic's lists.
-    expect(await ask(headersStaff)).toMatchObject({ client: [], staff: [] });
+    expect(await ask(headersStaff)).toMatchObject({ client: [], staff: [], service: [], location: [], room: [], status: [], startTime: [] });
     await t.db.query(`DELETE FROM clients WHERE clockify_project_id = 'p-new'`);
   });
 

@@ -212,7 +212,7 @@ export function ClientViewPage() {
     return onlyWithSessions ? all.filter((r) => r.sessions.length || marked(r.client) || (goalsOn && goalsByClient.has(r.id))) : all;
   }, [data, viewSessions, filter.value, search, onlyWithSessions, canPlan, canOpenClient, goalsByClient, agreed.open, from, to, navigate]);
 
-  const filterFields = useCalendarFilterFields(filter, viewSessions ?? NO_SESSIONS, data, { rows: 'client', goals: canPlan });
+  const filterFields = useCalendarFilterFields(filter, viewSessions ?? NO_SESSIONS, data, { goals: canPlan });
 
   if (!allowed) return <NoAccess />;
 
