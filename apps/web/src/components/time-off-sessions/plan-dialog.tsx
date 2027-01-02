@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { TimeOffPlanSession, TimeOffSessionsPlan, TimeOffSessionsQuery, TimeOffSessionsResult } from '@vitalhis/shared';
+import { cancelsSessions, type TimeOffPlanSession, type TimeOffSessionsPlan, type TimeOffSessionsQuery, type TimeOffSessionsResult } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -56,7 +56,8 @@ export function useTimeOffChange() {
 function TimeOffSessionsDialog({ change, plan, onClose }: { change: TimeOffChange; plan: TimeOffSessionsPlan; onClose: () => void }) {
   const queryClient = useQueryClient();
   const settings = useClinicSettings().data;
-  const statusName = plan.status ?? settings?.nameRules.therapistOffStatus ?? 'Therapist time off';
+  const usual = cancelsSessions(change.query.to?.kind) ? settings?.nameRules.therapistCancelStatuses[0] : settings?.nameRules.therapistOffStatus;
+  const statusName = plan.status ?? usual ?? 'Therapist time off';
   const [mark, setMark] = useState(() => new Set(plan.status ? plan.mark.map((s) => s.id) : []));
   // Somebody else has it: putting it back needs a second step, so not by default.
   const [restore, setRestore] = useState(() => new Set(plan.restore.filter((s) => s.timeOff?.state !== 'covered' && s.timeOff?.state !== 'moved').map((s) => s.id)));

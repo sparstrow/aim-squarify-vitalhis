@@ -181,7 +181,7 @@ export const SETTINGS_HELP = {
   },
   markTimeOffSessions: {
     title: 'Mark sessions during time off',
-    body: 'Make sessions ahead, and publishing a week, also make the sessions of a therapist who is on approved time off. With this on, those get the status “Therapist time off”: not billed, and waiting for you to decide who covers them.',
+    body: 'Make sessions ahead, and publishing a week, also make the sessions of a therapist who is on approved time off. With this on, those get the status “Therapist time off” (sick leave: “Therapist Cancellation”): not billed, and waiting for you to decide who covers them.',
     note: 'Off: they’re made as normal sessions with a warning. Time off still waiting for approval never marks anything; when it’s approved, a pop-up offers to.',
   },
   markClientAwaySessions: {

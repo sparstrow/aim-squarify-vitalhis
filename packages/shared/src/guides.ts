@@ -1250,7 +1250,7 @@ export const GUIDES: Guide[] = [
       { when: 'The week has no draft yet', shows: '“No draft for this week yet” and New draft. Choose only this person’s sessions, or everyone at the clinic.' },
       { when: 'The week is marked ready', shows: 'The draft sessions show and can be published, but can’t be changed. Move the week back to draft in the Staff or Client view first.' },
       { when: 'You look at Month or Agenda', shows: '“Drafts show in the Day and Week views” with a button to go to Week.' },
-      { when: 'The therapist or the client is away', shows: 'The session shows the status it gets when it’s published: Therapist time off, or Cancelled. Click it to see why, under Status when published.' },
+      { when: 'The therapist or the client is away', shows: 'The session shows the status it gets when it’s published: Therapist time off (sick leave: Therapist Cancellation), or Cancelled. Click it to see why, under Status when published.' },
       { when: 'You give a draft session to another therapist', shows: 'It leaves this therapist’s profile and shows on the other one’s.' },
       { when: 'You can’t plan schedules', shows: 'No Draft switch. Therapists never see drafts.' },
     ],
@@ -1293,7 +1293,7 @@ export const GUIDES: Guide[] = [
       { when: 'A new recurring session is added after the weeks were made', shows: 'The next run adds it to every week that’s already made, and creates it in Clockify.' },
       { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
       { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
-      { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
+      { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off” (sick leave: “Therapist Cancellation”), not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
       { when: 'A day is a clinic holiday', shows: 'The session is made with the holiday status, not billed, and the therapist is free. If the holiday is removed later, change its status to have it after all.' },
       { when: 'The client is away', shows: 'The session is made as cancelled by the client: not billed, and the therapist is free. With less notice than your cancellation policy asks, it’s a normal session with a warning, and you decide.' },
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days. A draft made before their last day was entered, or before they were put on hold, isn’t published either.' },
@@ -1737,7 +1737,7 @@ export const GUIDES: Guide[] = [
       { when: 'The clinic is closed on a group day', shows: 'No date is made that week. Every week says so, for example “No group on Mon, Dec 28 (closed: Holiday)”. If the holiday is removed, the date is added on the next run.' },
       { when: 'The group shouldn’t run one week', shows: 'Remove that date under Coming dates. It isn’t made again. If it’s booked, delete its sessions on Appointments first.' },
       { when: 'Someone else leads one week', shows: 'Not booked yet: change the therapist on that date. Booked: change that session’s therapist on Appointments, or use Decide if the lead is on time off. The group then shows who has it.' },
-      { when: 'The lead has approved time off on a date', shows: 'The date is booked with the status “Therapist time off”, not billed, so you can decide who covers it.' },
+      { when: 'The lead has approved time off on a date', shows: 'The date is booked with the status “Therapist time off” (sick leave: “Therapist Cancellation”), not billed, so you can decide who covers it.' },
       { when: 'A client is away, on hold, discharged or hasn’t started yet', shows: 'New dates are made without them. On dates already made, a prepaid client who is away gets a warning: untick that date.' },
       { when: 'You changed one date by hand and later change the whole group', shows: 'That date keeps your change. The others follow the group.' },
       { when: 'You choose to leave the booked dates as they are', shows: 'They stay exactly the same. Dates that aren’t booked, and new ones, get the change.' },
@@ -2094,7 +2094,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Cover a sick day',
     summary:
-      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off”, or that the therapist cancelled, you can decide right there; for the others you make the change yourself.',
+      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off”, or “Therapist Cancellation” (sick leave, or one they cancelled), you can decide right there; for the others you make the change yourself.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
     needs: 'schedule.plan',
     prereqs: [
@@ -2150,7 +2150,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Sort out sessions while a therapist is away',
     summary:
-      'When a therapist is off, their sessions stay on the calendar marked “Therapist time off”. For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. You can also record that the clinic cancelled it. The tile then shows who has it, and changes by itself if the cover changes.',
+      'When a therapist is off, their sessions stay on the calendar marked “Therapist time off” (“Therapist Cancellation” for sick leave). For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. You can also record that the clinic cancelled it. The tile then shows who has it, and changes by itself if the cover changes.',
     who: 'Scheduling team, admins and owners (anyone who can edit and book appointments)',
     needs: 'appointments.edit',
     prereqs: [
@@ -2159,7 +2159,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Approve the time off. If sessions are booked then, a pop-up lists them. Leave them ticked and click Approve and mark: they stay on the calendar, aren’t billed, and wait for you. Untick one that is going ahead anyway.',
+        text: 'Approve the time off. If sessions are booked then, a pop-up lists them. Leave them ticked and click Approve and mark: they stay on the calendar, aren’t billed, and wait for you. Sick leave marks them “Therapist Cancellation”; other leave marks them “Therapist time off”. Untick one that is going ahead anyway.',
         shot: { src: 'off-mark.png', caption: 'Approving time off with two sessions booked that day.' },
       },
       {
@@ -2473,7 +2473,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'time-off-requests.png', caption: 'Requests waiting: two sent at short notice, one with sessions booked on those days.' },
       },
       {
-        text: 'Approving asks what to do with the sessions booked then, and marks them “Therapist time off”. Afterwards click Find cover to decide each one. The badge counts what’s left. See Sort out sessions while a therapist is away.',
+        text: 'Approving asks what to do with the sessions booked then, and marks them “Therapist time off” (sick leave: “Therapist Cancellation”). Afterwards click Find cover to decide each one. The badge counts what’s left. See Sort out sessions while a therapist is away.',
         shot: { src: 'time-off-covered.png', caption: 'Three sessions are covered or moved, one was declined, and one still needs a decision.' },
       },
     ],
@@ -2513,7 +2513,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'owner-ok-calendar.png', caption: 'Staff view: an amber dashed “Time off requested” next to approved time off in red.' },
       },
       {
-        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). If sessions are booked then, approving lists them and marks the ticked ones “Therapist time off”, ready for you to decide who covers them.',
+        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). If sessions are booked then, approving lists them and marks the ticked ones “Therapist time off” (sick leave: “Therapist Cancellation”), ready for you to decide who covers them.',
         shot: { src: 'owner-ok-approved.png', caption: 'Approved and listed under Now and upcoming. The vacation below was asked for weeks earlier, so it has no short-notice badge.' },
       },
       {

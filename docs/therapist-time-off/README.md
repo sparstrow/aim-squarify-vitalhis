@@ -8,6 +8,8 @@ A therapist who is away keeps their sessions on the calendar, marked **Therapist
 - **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default). A draft week shows the status before it's published (`draftStatus` in `packages/shared/src/schedule.ts`), and still counts the session as *to check*;
 - someone picks the status by hand.
 
+**Sick leave is different:** it marks with the therapist's cancellation status (the first of **Therapist cancelled: statuses starting with**, `Therapist Cancellation`), because calling in sick is the therapist cancelling. That covers the pop-up, sessions made ahead, program dates and the draft week's preview; a session picked by hand keeps whatever was picked. Which leave types do this is fixed in `cancelsSessions` (`packages/shared/src/time-off-sessions.ts`), not a setting. Removing or shortening sick leave offers every session its therapist cancelled in those days to be put back, including one picked by hand. Changing the type of leave that is already approved leaves marked sessions as they are. The therapist gets no "session cancelled" notification for a therapist cancellation.
+
 A session its therapist **cancelled** (a status from **Therapist cancelled: statuses starting with** in Settings, `Therapist Cancellation` to start with) asks for the same decision, with or without time off entered: the same button, choices, warning and amber tile, and it's on Sick-day cover. It keeps its status, and the cover is billed. Once something is decided the cancelled session itself isn't billed (it can still be when the cancellation policy is off); its billing comes back if it goes ahead after all. It doesn't ask:
 - when it stood in for another session: that one asks (see 3);
 - when it was more than 7 days ago (`ASK_BACK_DAYS`) and nothing was decided: those were dealt with at the time.
@@ -67,7 +69,7 @@ Shared: `packages/shared/src/time-off-sessions.ts`.
 ## API
 | Route | Permission | Does |
 |---|---|---|
-| `POST /api/time-off-sessions/preview` | `appointments.edit` | `{ staffId, timeOffId?, to }` (`to`: the approved time off as it will be, or null) → `{ status, mark, restore, drafts }`. Changes nothing. |
+| `POST /api/time-off-sessions/preview` | `appointments.edit` | `{ staffId, timeOffId?, to }` (`to`: the approved time off as it will be, with its `kind`, or null) → `{ status, mark, restore, drafts }`. Changes nothing. |
 | `POST /api/time-off-sessions/apply` | `appointments.edit` | `{ staffId, mark, restore }` after the time off is saved. Each session is checked again; one failure doesn't stop the rest. `409 not_configured` without the Clockify option. |
 | `POST /api/appointments/:id/time-off` | `appointments.edit`, and `appointments.create` to cover or move | `{ action: 'cover', staffId, start, location, room }`, `{ action: 'move', start, … }`, `{ action: 'declined' }`, `{ action: 'clinic_cancelled' }` or `{ action: 'undecided' }`. Returns the session. `409 already_decided`, `409 not_time_off`, `400 still_away`, and the booking refusals (closed day, full room, clients to avoid). |
 

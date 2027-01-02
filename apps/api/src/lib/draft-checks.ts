@@ -1,4 +1,5 @@
-import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, draftNotPublished, goTogether, groupingText, isAssistantService, isOtherLocation, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelChecked, travelGapConflict, travelNeeds, travelReach, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, draftNotPublished, goTogether, groupingText, isAssistantService, isOtherLocation, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelChecked, travelGapConflict, travelNeeds, travelReach, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus,
+  type TimeOffKind, type TimedEntry, type DyadSide, type GroupingIssue } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -224,9 +225,9 @@ export async function prepareDraftChecks(
 
   // One query at a time: q may be a transaction's client.
   const hours = await loadScheduleHours(q, staffIds);
-  const off = await q.query<{ staff_id: string; starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
+  const off = await q.query<{ staff_id: string; starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus; kind: TimeOffKind }>(
     `SELECT t.staff_id, to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
-            ${timeOffHoursSql('t')} AS hours, t.status
+            ${timeOffHoursSql('t')} AS hours, t.status, t.kind
        FROM staff_time_off t
       WHERE t.staff_id = ANY($1::uuid[]) AND t.deleted_at IS NULL AND t.status <> 'declined'
         AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
@@ -359,7 +360,7 @@ export async function prepareDraftChecks(
     const s = d.startAt.getTime();
     const e = d.endAt.getTime();
     const schedules = hoursOf.get(d.staffId) ?? [];
-    const timeOff = (offOf.get(d.staffId) ?? []).map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
+    const timeOff = (offOf.get(d.staffId) ?? []).map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status, kind: t.kind }));
     const span = { date: d.date, weekday: isoWeekday(d.date), startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes };
     const conflict = availabilityConflict(schedules, timeOff, span, d.location, { startsOn: d.staffStartsOn, lastDay: d.lastDay }, checks);
     if (conflict) warnings.push(conflict);

@@ -82,7 +82,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Untick one only if it’s going ahead anyway.',
             ],
             tile: { text: 'Needs a decision', tone: 'waiting' },
-            app: 'The sessions stay on the calendar as Therapist time off and aren’t billed. Sessions made later for those days are marked too. The therapist gets a notification that it was approved.',
+            app: 'The sessions stay on the calendar as Therapist time off (sick leave: Therapist Cancellation) and aren’t billed. Sessions made later for those days are marked too. The therapist gets a notification that it was approved.',
             next: 'decide',
           },
           {
@@ -110,10 +110,10 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           title: 'First, record the sick day',
           therapist: [
             'On their **Time off** tab, click **Add time off** and pick **Sick leave** and the day. For part of the day, enter the hours.',
-            'Set it to **Already approved** once the owner agrees. Only approved time off marks the sessions.',
+            'Set it to **Already approved**. Only approved time off marks the sessions.',
           ],
           schedule: [
-            'Keep the listed sessions ticked so they’re marked.',
+            'Keep the listed sessions ticked so they’re marked **Therapist Cancellation**. You don’t set the status by hand.',
             'Open **Sick-day cover** under **Planning** in the menu and pick the therapist and the day.',
           ],
         },

@@ -38,12 +38,12 @@ export const TIME_OFF_SESSIONS_HELP = {
   },
   affected: {
     title: 'Sessions during this time off',
-    body: 'The therapist’s sessions in Clockify at that time. Ticked ones get the status “Therapist time off”: they stay on the calendar, aren’t billed, and wait for you to decide who covers them.',
+    body: 'The therapist’s sessions in Clockify at that time. Ticked ones get the status “Therapist time off” (sick leave: “Therapist Cancellation”): they stay on the calendar, aren’t billed, and wait for you to decide who covers them.',
     note: 'Untick a session that is going ahead anyway. You can mark it later by changing its status.',
   },
   restore: {
     title: 'Back to normal',
-    body: 'These sessions are marked “Therapist time off”, but the therapist won’t be away then any more. Ticked ones go back to how they were, billing included.',
+    body: 'These sessions were marked for this time off, but the therapist won’t be away then any more. Ticked ones go back to how they were, billing included.',
     note: 'A session somebody else already has starts unticked. If you put it back, cancel the other one too, or the client is booked twice.',
   },
 } satisfies HelpMap;
