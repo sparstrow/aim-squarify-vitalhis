@@ -127,7 +127,6 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     if (!days.length) return { status: null, mark: [], restore: [], drafts: 0 };
     const from = days[0]!;
     const to = days[days.length - 1]!;
-    const status = await offStatus(staff.workspace_id, settings, cancelsSessions(q.to?.kind));
     // Sick leave marks with their cancellation, so that counts as marked for it (also one picked by hand).
     const wasSick = cancelsSessions(old?.kind);
     const isSick = cancelsSessions(q.to?.kind);
@@ -149,6 +148,8 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const next = q.to;
     const inNext = (r: { start_at: Date; end_at: Date }) => !!next && during(spanOf(r), next);
     const mark = rows.filter((r) => !r.marked && !r.by_them && inNext(r));
+    // Clockify is only asked when there is something to mark: with nothing booked, its being slow or down never stops the time off.
+    const status = mark.length ? await offStatus(staff.workspace_id, settings, isSick) : null;
     const oldSpan = old ? { startsOn: old.from, endsOn: old.to, hours: [] } : null;
     const restore = rows.filter((r) => (r.marked || (wasSick && r.by_them)) && !!oldSpan && during(spanOf(r), oldSpan) && !inNext(r) && !others.some((t) => during(spanOf(r), t)));
     const info = await loadTimeOffInfo(db, restore.map((r) => r.id), rules);

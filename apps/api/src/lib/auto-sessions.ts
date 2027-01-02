@@ -498,18 +498,18 @@ export async function publishWeek(
     // Clockify's lists, once per workspace / project for this publish.
     const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
     const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
-    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; sick: string | null; clientOff: string | null; holiday: string | null }>>();
+    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; sick: string | null; clientOff: string | null; holiday: string | null; unread?: true }>>();
     const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
     const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
     const settings = await loadClinicSettings(db);
     const { nameRules: rules, markTimeOffSessions } = settings;
-    /** The status new sessions get, and the ones for a therapist's or a client's time off and a clinic holiday (null: not set up in Clockify). */
+    /** The status new sessions get, and the ones for a therapist's or a client's time off and a clinic holiday (null: not set up in Clockify; `unread`: Clockify didn't answer). */
     const statusesOf = (w: string) => {
       let p = statusLists.get(w);
       if (!p) {
         p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
           .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, rules), sick: sickOption(o.values, rules), clientOff: pickStatus(o.values, settings.statusBilling.clientCancelStatus, false), holiday: holidayOption(o.values, rules) }))
-          .catch(() => ({ usual: null, off: null, sick: null, clientOff: null, holiday: null }));
+          .catch(() => ({ usual: null, off: null, sick: null, clientOff: null, holiday: null, unread: true as const }));
         statusLists.set(w, p);
       }
       return p;
@@ -575,6 +575,14 @@ export async function publishWeek(
       const closed = !!closedAt(closedDays, span, r.location);
       if (closed && !r.recurring) return fail(r.id, 'clinic_closed');
       const statuses = await statusesOf(r.workspace_id);
+      // Clockify's statuses couldn't be read: one that needs its own status would be booked as an ordinary, billed session, so it stays a draft for the next try.
+      if (
+        statuses.unread &&
+        (closed ||
+          approvedOff?.get(r.staff_id)?.some((t) => during(span, t)) ||
+          (r.recurring && cancelledByAway(clientsOff.get(r.client_id) ?? [], awayRule(settings), { ...span, startAt: r.start_at })))
+      )
+        return fail(r.id, 'clockify_failed');
       // Never an ordinary session on a closed day: without the status in Clockify it stays a draft.
       if (closed && !statuses.holiday) return fail(r.id, 'no_holiday_status');
 

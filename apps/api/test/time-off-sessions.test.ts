@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppointmentDetail, AppointmentsResponse, CalendarResponse, ClinicSettings, CoverResult, SessionWarnings, TimeOff, TimeOffSessionsPlan, TimeOffSessionsResult } from '@vitalhis/shared';
 import { DEFAULT_NAME_RULES, DEFAULT_STATUS_BILLING, draftStatus } from '@vitalhis/shared';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
+import { buildApp } from '../src/app.ts';
 import { createUser } from '../src/users/create.ts';
 import { createApiKey } from '../src/auth/api-keys.ts';
 import { addDaysIso } from '../src/lib/agreed-schedule.ts';
@@ -61,6 +62,10 @@ class FakeClockify {
 
 let t: TestCtx;
 const fake = new FakeClockify();
+/** The same Clockify, but its Session Status choices can't be read. */
+const noStatuses = new Proxy(fake, {
+  get: (f, k) => (k === 'listCustomFields' ? () => Promise.reject(new ClockifyError('Clockify is down.', 503)) : Reflect.get(f, k)),
+}) as unknown as ClockifyClient;
 let owner: Record<string, string>;
 let tz: string;
 let week = 0;
@@ -181,6 +186,19 @@ describe('marking', () => {
     const late = await book(W, '14:00');
     const plan = await preview({ startsOn: W, endsOn: W, hours: [{ start: '13:00', end: '17:00' }] });
     expect(plan.mark.map((s) => s.id)).toEqual([late]);
+  });
+
+  it('lets time off be saved while Clockify is down when nothing is booked then', async () => {
+    // A new app: no list of statuses kept from before.
+    const down = await buildApp({ config: t.config, db: t.db, clockify: noStatuses });
+    const ask = () => down.inject({ method: 'POST', url: '/api/time-off-sessions/preview', headers: owner, payload: { staffId: staff.Ann, to: { kind: 'vacation', startsOn: W, endsOn: W, hours: [] } } });
+    const empty = await ask();
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({ status: null, mark: [], restore: [], drafts: 0 });
+    // With a session booked it has to know how to mark it.
+    await book(W, '09:00');
+    expect((await ask()).statusCode).toBe(502);
+    await down.close();
   });
 
   it('says when the status is missing in Clockify, and marks nothing', async () => {
@@ -682,10 +700,20 @@ describe('making sessions ahead', () => {
     await patch(ids[0]!, { status: 'Completed' });
     expect(await clockify(ids[0]!)).toMatchObject({ billable: true });
 
-    await settings({ markTimeOffSessions: false, autoSessionWeeks: 4 });
+    // Clockify's statuses can't be read: left for the next run, never booked as an ordinary session.
+    const run = (clockify: ClockifyClient) => runAutoSessions({ db: t.db, config: t.config, clockify }, { triggeredBy: null });
+    await settings({ autoSessionWeeks: 4 });
     await addOff(addDaysIso(M, 22));
-    await runAutoSessions({ db: t.db, config: t.config, clockify: fake as unknown as ClockifyClient }, { triggeredBy: null });
-    expect(await clockify((await made())[3]!)).toMatchObject({ billable: true, status: 'Completed' });
+    expect((await run(noStatuses)).published).toBe(0);
+    expect((await t.db.query(`SELECT on_date::text AS date FROM draft_sessions WHERE publish_error = 'clockify_failed' AND deleted_at IS NULL`)).rows).toEqual([{ date: addDaysIso(M, 22) }]);
+    expect(await made()).toHaveLength(3);
+    expect((await run(fake as unknown as ClockifyClient)).published).toBe(1);
+    expect(await clockify((await made())[3]!)).toMatchObject({ billable: false, status: OFF });
+
+    await settings({ markTimeOffSessions: false, autoSessionWeeks: 5 });
+    await addOff(addDaysIso(M, 29));
+    await run(fake as unknown as ClockifyClient);
+    expect(await clockify((await made())[4]!)).toMatchObject({ billable: true, status: 'Completed' });
   });
 });
 

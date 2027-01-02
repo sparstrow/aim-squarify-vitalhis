@@ -93,7 +93,7 @@ export const timeOffPlanSessionSchema = z.object({
 export type TimeOffPlanSession = z.infer<typeof timeOffPlanSessionSchema>;
 
 export const timeOffSessionsPlanSchema = z.object({
-  /** The status they get. Null: it isn't set up in Clockify, so nothing can be marked. */
+  /** The status they get. Null: nothing to mark, or it isn't set up in Clockify, so nothing can be marked. */
   status: z.string().nullable(),
   /** Booked during the time off and not marked yet (listed even when there is no status to mark them with). */
   mark: z.array(timeOffPlanSessionSchema),
