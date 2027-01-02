@@ -65,6 +65,7 @@ import {
   type Availability,
   type AvailabilityCheck,
   type AvailabilityCheckMany,
+  type Cancellations,
   type ClientAvailability,
   type ClientContactsResponse,
   type ClientDetail,
@@ -499,10 +500,27 @@ interface View {
   of?: 'client' | 'therapist' | 'program' | 'session';
   week?: true;
   range?: true;
+  /** `from` picks the month; this month without it. */
+  month?: true;
   get: (ctx: ToolContext, a: { id: string; week: string; from: string; to: string }) => Promise<unknown>;
 }
 const page = (url: string) => (ctx: ToolContext) => call(ctx, 'GET', url);
 const pageOf = (make: (id: string) => string) => (ctx: ToolContext, a: { id: string }) => call(ctx, 'GET', make(a.id));
+
+/** The Cancellations page for one month, without what only its charts need. */
+async function cancellationsView(ctx: ToolContext, a: { from: string }) {
+  const r = await call<Cancellations>(ctx, 'GET', `/api/cancellations${a.from ? `?month=${a.from.slice(0, 7)}` : ''}`);
+  return {
+    month: r.month,
+    freePerMonth: r.rules.freePerMonth,
+    sessions: r.sessions.map((s) => {
+      const { date, start } = when(ctx.config, s.startAt, s.endAt);
+      return { id: s.id, date, start, client: s.clientName, service: s.serviceName, therapist: s.staffName, kind: s.kind, ...(s.billed === undefined ? {} : { billed: s.billed }), ...(s.timeOff ? { decided: s.timeOff.state } : {}) };
+    }),
+    clients: r.clients.map((c) => ({ id: c.id, name: c.name, freeUsed: c.used, freeLeft: c.left })),
+    months: r.months,
+  };
+}
 
 const VIEWS = {
   client_profile: { about: 'everything on a client’s profile, with their rates', of: 'client', get: pageOf((x) => `/api/clients/${x}`) },
@@ -520,6 +538,13 @@ const VIEWS = {
   price_groups: { about: 'price groups', get: page('/api/price-groups') },
   amounts_check: { about: 'the last weeks’ session amounts, VitalHIS’s next to Clockify’s (cents), and how many differ', get: page('/api/amounts-check') },
   amounts_check_week: { about: 'the sessions of one week (its Monday) whose amount differs from Clockify’s, and why', week: true, get: (ctx, a) => call(ctx, 'GET', `/api/amounts-check/weeks/${a.week}`) },
+  cancellations: {
+    about:
+      'one month’s cancelled and missed sessions by kind (free = the free emergency cancellation, late, no_show, therapist, notice = enough notice, other), what was decided for the therapist’s ones, and which clients still have a free emergency cancellation that month (freeLeft); counts for the last twelve months',
+    month: true,
+    get: cancellationsView,
+  },
+  client_cancellations: { about: 'one client’s cancelled and missed sessions over the last twelve months', of: 'client', get: pageOf((x) => `/api/cancellations/clients/${x}`) },
   locations: { about: 'locations, units, rooms and opening hours', get: page('/api/locations') },
   holidays: { about: 'clinic holidays', get: page('/api/holidays') },
   service_list: { about: 'every service’s id and name, for change_client_service', get: page('/api/services') },
@@ -1133,7 +1158,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     title: 'Look at anything else',
     description: `Read-only. Pick what to look at (some may not be allowed for this account): ${VIEW_NAMES.map((n) => {
       const v: View = VIEWS[n];
-      const needs = v.of ? `needs id: the ${v.of}’s` : v.week ? 'needs week' : v.range ? 'needs from and to' : '';
+      const needs = v.of ? `needs id: the ${v.of}’s` : v.week ? 'needs week' : v.range ? 'needs from and to' : v.month ? 'from = any date in the month; this month without it' : '';
       return `${n} = ${v.about}${needs ? ` (${needs})` : ''}`;
     }).join('; ')}.`,
     needs: [],

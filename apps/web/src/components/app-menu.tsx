@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { BookOpen, Building2, CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, Check, MapPin, Menu, MessagesSquare, NotebookPen, Receipt, Repeat, Scale, Settings, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, Workflow, type LucideIcon } from 'lucide-react';
+import { BookOpen, Building2, CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, CalendarX2, Check, MapPin, Menu, MessagesSquare, NotebookPen, Receipt, Repeat, Scale, Settings, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, Workflow, type LucideIcon } from 'lucide-react';
 import { APP_PAGES, menuFor, phoneBarFor, type AppPath, type MenuEntry, type MenuGroupName, type MenuPage } from '@vitalhis/shared';
 import { useQuery } from '@tanstack/react-query';
 import { AskIcon } from '@/components/ai-chat/ask-panel';
@@ -25,6 +25,7 @@ const PAGE_ICONS: Record<AppPath, LucideIcon> = {
   '/appointments': CalendarClock,
   '/standing-sessions': Repeat,
   '/programs': Tent,
+  '/cancellations': CalendarX2,
   '/slot-finder': CalendarSearch,
   '/cover': UserRoundX,
   '/schedule-proposals': CalendarCheck2,

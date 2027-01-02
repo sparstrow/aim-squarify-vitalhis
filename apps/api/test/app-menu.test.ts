@@ -17,7 +17,7 @@ describe('the menu', () => {
     expect(menu(DEFAULT_GRANTS.owner)).toEqual([
       'Calendar',
       'Team chat',
-      'Sessions: Appointments, Weekly recurring sessions, Programs & events',
+      'Sessions: Appointments, Weekly recurring sessions, Programs & events, Cancellations',
       'Planning: Slot Finder, Sick-day cover, Schedule Proposals',
       'Clients',
       'Notes',

@@ -992,6 +992,7 @@ export const GUIDES: Guide[] = [
       { when: 'A new session, or a new time, service or place, has a warning (time off, double booking, client away…)', shows: 'Claude saves nothing yet, tells you the warnings and asks if you want to save it anyway. Say yes and it’s saved, as when you click Book anyway in the app. If something new comes up in between, it asks again.' },
       { when: 'You want to save something the app never allows, such as a full room, a closed day or a client the therapist must not see', shows: 'It’s refused for Claude too. On a closed day, it can book the session as a holiday.' },
       { when: 'You ask how many hours there were last week', shows: 'The total for every session that matches, split into billable and non-billable, and the billable amount. Cancelled sessions count, as on Appointments.' },
+      { when: 'You ask who cancelled last month, or who still has a free emergency cancellation', shows: 'The same as the Cancellations page: each session with its kind and what happened, and how many free ones each client has left.' },
       { when: 'You ask what is in a draft week', shows: 'Which sessions are still drafts and which are booked, what needs checking, and which ones will be saved as a holiday or time off. In a busy week Claude reads it a day at a time; you can also ask about one client or therapist. It can’t change, remove or publish a draft: do that on the Calendar.' },
       { when: 'It cancels a session', shows: 'The session’s status changes, and your cancellation rules apply. The session isn’t deleted.' },
       { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
@@ -2940,6 +2941,47 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'cancellations',
+    area: 'Calendar and sessions',
+    title: 'See who cancelled, and who still has a free one',
+    summary:
+      'Cancellations shows each month’s cancelled and missed sessions: the client’s, the therapist’s, and who still has their free emergency cancellation. It only shows things: a session is changed from its details, as anywhere else.',
+    who: 'People who can see everyone’s sessions',
+    needs: 'appointments.read',
+    prereqs: [{ text: 'It reads each session’s Session Status, so a cancelled session needs its status.', guide: 'session-status' }],
+    steps: [
+      {
+        text: 'Open Cancellations under Sessions in the menu. Pick the month with the arrows, or click it in By month. The number on the left is how many clients still have their free emergency cancellation.',
+        shot: { src: 'cancellations-charts.png', caption: 'A month’s free emergency cancellations, and the last twelve months.' },
+      },
+      {
+        text: 'The list has every client with a session that month: whether theirs is Available or Used, the day it was used, and how many late ones were charged. The small bars are the last twelve months. Click a heading to sort.',
+        shot: { src: 'cancellations-free-list.png', caption: 'Who used theirs, and when.' },
+      },
+      {
+        text: 'Pick another kind beside the month: All cancellations, Late, No show, By the therapist or Enough notice. The number is how many there are that month.',
+        shot: { src: 'cancellations-kinds.png', caption: 'The kinds, with how many of each.' },
+      },
+      {
+        text: 'By the therapist shows what was decided for each session. Click one that says Needs a decision to open it and decide.',
+        shot: { src: 'cancellations-therapist.png', caption: 'The therapist’s cancellations, and what happened to each.' },
+      },
+      {
+        text: 'Click a client’s name for all their cancellations, of every kind, over the twelve months. Click one of them to open the session.',
+        shot: { src: 'cancellations-client.png', caption: 'One client’s cancellations.' },
+      },
+    ],
+    situations: [
+      { when: 'A client isn’t in the free emergency list', shows: 'They have no session that month, or not in the service you picked.' },
+      { when: 'You look at an earlier month', shows: 'Not used instead of Available: an unused one doesn’t carry over.' },
+      { when: 'A client can have more than one free per month', shows: 'How many are left, such as 1 left. The number per month is in Settings → Cancellations.' },
+      { when: 'A therapist’s cancellation has a dash under What happened', shows: 'They cancelled more than a week ago and nothing was recorded.' },
+      { when: 'The clinic was closed that day', shows: 'Nothing here: nobody cancelled those.' },
+      { when: 'You can’t see what is billable', shows: 'No Charged column, and no Charged or Not charged on a session.' },
+      { when: 'You’re on a phone', shows: 'Cards instead of a table. Show charts and Search and filter open the rest.' },
+    ],
+  },
+  {
     id: 'cancellation-policy',
     area: 'Calendar and sessions',
     title: 'Let the session status set the billing',
@@ -3269,7 +3311,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'menu-computer.png', caption: 'The menu on a computer, for someone who can open everything.' },
       },
       {
-        text: 'Calendar, Chat, Clients and Notes open right away. The others are groups: click one, then pick the page. Sessions has Appointments, Weekly recurring sessions, and Programs & events. Planning has Slot Finder, Sick-day cover and Schedule Proposals. Team has Staff and Time off. Billing has Invoices and Amounts check. Clinic has Services and Locations. Guides has Scheduling procedures and the Knowledge center.',
+        text: 'Calendar, Chat, Clients and Notes open right away. The others are groups: click one, then pick the page. Sessions has Appointments, Weekly recurring sessions, Programs & events, and Cancellations. Planning has Slot Finder, Sick-day cover and Schedule Proposals. Team has Staff and Time off. Billing has Invoices and Amounts check. Clinic has Services and Locations. Guides has Scheduling procedures and the Knowledge center.',
         shot: { src: 'menu-group.png', caption: 'Sessions, open beside the menu.' },
       },
       {

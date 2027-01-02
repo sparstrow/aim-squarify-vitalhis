@@ -1,7 +1,7 @@
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { startPage, type SessionResponse } from '@vitalhis/shared';
+import { CANCELLATION_KINDS, startPage, type SessionResponse } from '@vitalhis/shared';
 import { Toaster } from '@/components/ui/sonner';
 import { AppShell } from '@/components/app-shell';
 import { ErrorPage } from '@/components/error-page';
@@ -30,6 +30,7 @@ import { ProgramDetailPage } from '@/pages/program-detail';
 import { ClientsPage } from '@/pages/clients';
 import { InvoicesPage } from '@/pages/invoices';
 import { AmountsCheckPage } from '@/pages/amounts-check';
+import { CancellationsPage } from '@/pages/cancellations';
 import { ServicesPage } from '@/pages/services';
 import { StaffPage } from '@/pages/staff';
 import { StaffProfilePage } from '@/pages/staff-profile';
@@ -141,6 +142,14 @@ const amountsCheckRoute = createRoute({
   component: AmountsCheckPage,
 });
 
+// A month and a kind of cancellation: nothing about a person, so they may sit in the URL.
+const cancellationsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/cancellations',
+  validateSearch: z.object({ month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional().catch(undefined), kind: z.enum(['all', ...CANCELLATION_KINDS]).optional().catch(undefined) }),
+  component: CancellationsPage,
+});
+
 const invoicesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/invoices',
@@ -250,7 +259,7 @@ const chatRoute = createRoute({
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([startRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, invoicesRoute, amountsCheckRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, myNotificationSettingsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, signInSettingsRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, invoicesSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([startRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, invoicesRoute, amountsCheckRoute, cancellationsRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, myNotificationSettingsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, signInSettingsRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, invoicesSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent', defaultErrorComponent: ErrorPage });

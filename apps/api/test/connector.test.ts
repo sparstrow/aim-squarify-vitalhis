@@ -239,6 +239,16 @@ describe('sessions', () => {
     expect((await use('view', { what: 'amounts_check_week' })).error).toMatch(/first day/);
   });
 
+  it('looks at a month’s cancellations, and at one client’s', async () => {
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Free Emergency Cancellation' WHERE id = (SELECT id FROM clockify_time_entries WHERE project_name = 'Client Alpha (CA)' AND deleted_in_source_at IS NULL AND (start_at AT TIME ZONE $2)::date = $1::date LIMIT 1)`, [SOON, t.config.timeZone]);
+    const r = await use('view', { what: 'cancellations', from: SOON });
+    expect(r.sessions).toEqual([expect.objectContaining({ date: SOON, client: 'Client Alpha (CA)', kind: 'free' })]);
+    const alpha = r.clients.find((c: { name: string }) => c.name === 'Client Alpha (CA)');
+    expect(alpha).toMatchObject({ freeUsed: 1, freeLeft: 0 });
+    expect(await use('view', { what: 'client_cancellations', id: alpha.id })).toMatchObject({ clientName: 'Client Alpha (CA)' });
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = NULL WHERE id = $1`, [r.sessions[0].id]);
+  });
+
   it('shows each session’s warnings, counts them, and lists only those', async () => {
     // Only sessions of a known client service are checked.
     await t.db.query(`INSERT INTO services (workspace_id, name, kind) SELECT $1, 'Speech Therapy - Clinic', 'client' WHERE NOT EXISTS (SELECT 1 FROM services WHERE name = 'Speech Therapy - Clinic')`, [WS]);

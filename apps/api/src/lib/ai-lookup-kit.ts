@@ -134,6 +134,7 @@ export type ReadRoute =
   | 'GET /api/schedule-proposals'
   | 'GET /api/services/catalog'
   | 'GET /api/amounts-check'
+  | `GET /api/cancellations?${string}`
   | `GET /api/amounts-check/weeks/${string}`
   | `GET /api/invoices/weeks/${string}`
   | 'GET /api/invoices'

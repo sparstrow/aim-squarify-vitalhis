@@ -45,6 +45,15 @@
   --success: #16a34a;
   --warning: #d97706;
 
+  /* Kinds of cancellation, in the order they're stacked. Checked for colour blindness in both themes. */
+  --cancel-free: #0287c5;
+  --cancel-free-left: #b5dcf0;
+  --cancel-late: #d97706;
+  --cancel-no-show: #be185d;
+  --cancel-therapist: #7c3aed;
+  --cancel-notice: #0d9488;
+  --cancel-other: #737373;
+
   /* Motion tokens: use these, never one-off durations/easings. */
   --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
@@ -89,6 +98,14 @@
 
   --success: #4ade80;
   --warning: #fbbf24;
+
+  --cancel-free: #0ea5e9;
+  --cancel-free-left: #24506b;
+  --cancel-late: #d97706;
+  --cancel-no-show: #db2777;
+  --cancel-therapist: #8b5cf6;
+  --cancel-notice: #0d9488;
+  --cancel-other: #8a8a8a;
 }
 
 @theme inline {

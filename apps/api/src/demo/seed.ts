@@ -434,6 +434,41 @@ await q(`UPDATE clients SET sibling_group = (SELECT sibling_group FROM clients W
 await q(`UPDATE clients SET session_days = 'split' WHERE id = $1 RETURNING id`, [C('JW').id]);
 for (let w = 6; w <= 9; w++) await entry('NP', 'ABA Direct - Clinic', 'Leo Martin', dayOf(addDays(lastMonday, -7 * w), 2), '13:00', 120, 'Main Clinic', 'Room 2');
 for (let w = 2; w <= 5; w++) await entry('OC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(addDays(lastMonday, -7 * w), 3), '14:00', 60, 'West Clinic', 'Speech Room');
+// A year of cancellations, for the Cancellations page. One digit per month, oldest first, up to this one:
+// 0 a session that went ahead, 1 their free emergency cancellation, 2 that and a late one charged,
+// 3 that, a late one and a no-show. n: cancelled with notice. t: the therapist cancelled.
+const A_YEAR: Record<string, string> = {
+  AT: '0010n0100010', BC: '01201t110211', CN: '00010000t101', DB: '100n00010000', EF: '110201101132', FW: '0000n0000000',
+  HI: '01001t000100', IM: '001001n01001', JW: '10011001n010', KB: '0t00000100n0', LW: '000200000100', MR: '1010012t1102',
+};
+const monthBack = (n: number) => {
+  const m = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1 - n;
+  return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`;
+};
+for (const [i, [c, year]] of Object.entries(A_YEAR).entries()) {
+  const [, s, st, , , , l, room] = STANDING.find((r) => r[0] === c)!;
+  for (const [at, what] of [...year].entries()) {
+    const month = monthBack(11 - at);
+    // Evenings on a weekday, so nothing else is booked then; nothing still to come.
+    const add = async (day: number, opts: Parameters<typeof entry>[8]) => {
+      let date = `${month}-${String(day).padStart(2, '0')}`;
+      while (isoDow(date) > 5) date = addDays(date, 1);
+      return date < today ? entry(c, s, st, date, '18:00', 60, l, room, opts) : null;
+    };
+    const day = 2 + ((i * 5 + at * 3) % 11);
+    await add(day + 12, {});
+    if (what === 'n') await add(day, { status: 'Cancellation - More than 24hr Notice (Non-Billable)', billable: false });
+    if (what === 't') {
+      const id = await add(day, { status: 'Therapist Cancellation', billable: false });
+      if (id) await q(`INSERT INTO session_time_off_decisions (entry_id, action, decided_by) SELECT id, $2, $3 FROM clockify_time_entries WHERE clockify_id = $1 RETURNING entry_id AS id`, [id, i % 2 ? 'declined' : 'clinic_cancelled', ownerId]);
+    }
+    if (Number(what) >= 1) await add(day, { status: 'Free Emergency Cancellation', billable: false });
+    if (Number(what) >= 2) await add(day + 4, { status: 'Cancellation - Less than 24hr Notice (Billable)' });
+    if (Number(what) >= 3) await add(day + 8, { status: 'No Show' });
+  }
+}
+// Nina cancelled one this week, and nobody has decided about it yet.
+await entry('CN', 'ABA Direct - Clinic', 'Nina Costa', addDays(today, -1), '17:00', 60, 'West Clinic', 'Room A', { status: 'Therapist Cancellation', billable: false });
 await q(`UPDATE client_services cs SET session_count = x.n, last_session_at = x.last
            FROM (SELECT c.id AS client_id, s.id AS service_id, count(*)::int AS n, max(e.start_at) AS last
                    FROM clockify_time_entries e JOIN clients c ON c.clockify_project_id = e.clockify_project_id JOIN services s ON s.name = e.task_name
