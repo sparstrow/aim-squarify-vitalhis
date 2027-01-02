@@ -85,7 +85,10 @@ export function clinicMonthOf(timeZone: string, date: Date): { day: string; mont
 
 /** SQL text: did this session use a free late cancellation? */
 export const usedFreeSql = (e: string, freeStatus: string) =>
-  startsWithAnySql(`${e}.session_status`, [freeStatus]);
+  `(${e}.free_cancellation OR ${startsWithAnySql(`${e}.session_status`, [freeStatus])})`;
+
+/** SQL text: is this status one that charges a fee, or is free: a late cancellation or a no-show? */
+export const isLateSql = (status: string, policy: StatusBilling) => startsWithAnySql(status, [policy.clientLateStatus, ...policy.lateFee]);
 
 /** Other non-deleted sessions of this client in the same clinic month that already used a free cancellation. */
 async function queryUsedFreeSessions(
@@ -115,6 +118,8 @@ export interface StatusPolicyRow {
   task_name: string | null;
   billable: boolean;
   status_undo: unknown;
+  session_status: string | null;
+  free_cancellation: boolean;
 }
 
 /** A session already simulated earlier in the same preview batch. */
@@ -139,6 +144,8 @@ export interface StatusPolicyDeps {
   assumeBillable?: boolean;
   /** False: charge the fee and keep the client's free one. */
   useFree?: boolean;
+  /** The clinic has a free emergency cancellation switch in Clockify: a free one keeps its status and turns that on. */
+  freeSwitch: boolean;
 }
 
 export interface ResolvedStatusDecision extends StatusDecision {
@@ -173,7 +180,9 @@ export async function decideSessionStatusBilling(
   const projectId = row.clockify_project_id;
   const seen = (s: BillingState): BillingState => (deps.assumeBillable ? { ...s, billable: true } : s);
   const now = seen({ taskId: row.clockify_task_id, billable: row.billable });
-  const undo = undoBefore(row);
+  // A free one marked in Clockify, or with the old status, has no earlier state here: it would have been billed.
+  const wasFree = row.free_cancellation || startsWithAny(row.session_status, [deps.rules.freeStatus]);
+  const undo = undoBefore(row) ?? (deps.freeSwitch && wasFree ? { taskId: row.clockify_task_id, billable: true } : null);
   const before = undo && seen(undo);
   const base = before ?? now;
   const { day, monthKey, from, to } = clinicMonthOf(deps.timeZone, startAt);
@@ -254,6 +263,7 @@ export async function decideSessionStatusBilling(
       free,
     },
     off ? { ...deps.rules, notBilled: [...deps.rules.notBilled, picked] } : deps.rules,
+    deps.freeSwitch,
   );
 
   // If the policy switches to the free cancellation status, verify it is a real choice in Clockify.
@@ -284,7 +294,7 @@ export async function decideSessionStatusBilling(
   const statusUndo: StatusUndo | null = decision.before
     ? { before: decision.before, after: { taskId: decision.taskId, billable: decision.billable } }
     : null;
-  const countsAsFree = startsWithAny(finalStatus, [deps.rules.freeStatus]);
+  const countsAsFree = decision.outcome === 'free' || startsWithAny(finalStatus, [deps.rules.freeStatus]);
 
   return {
     ...decision,

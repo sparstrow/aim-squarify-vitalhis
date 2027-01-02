@@ -273,8 +273,8 @@ export const SETTINGS_HELP = {
   },
   freeStatus: {
     title: 'Free cancellation status',
-    body: 'The exact Clockify Session Status name saved when a late cancellation is covered as free (for example, “Free Emergency Cancellation”).',
-    note: 'Must match a choice in Clockify’s Session Status field. Picking this status by hand still saves it as not billed, and warns if the client has already used their free cancellations for the month.',
+    body: 'The Session Status that used to mean a free one. Older sessions that have it still count as free. Now the session keeps its late cancellation or no-show status, and the tick box turns on the Free Emergency Cancellation switch in Clockify.',
+    note: 'While the server isn’t set up for that switch, a free one is still saved as this status, so it must match a choice in Clockify’s Session Status field.',
   },
   clientCancellations: {
     title: 'Client cancellations',
@@ -327,7 +327,7 @@ export const SETTINGS_HELP = {
   invoiceStatuses: {
     title: 'By Session Status',
     body: 'A session is billed, charged as a cancellation fee, or left off by its status. To be confirmed ones wait under “Review first” on the Invoices page. So does a session whose status doesn’t match its service, and one with a status that isn’t listed here.',
-    note: 'The free emergency cancellation is a status too, so it’s never billed. The lists are on Settings → Cancellations and Clockify names.',
+    note: 'A session that used the free emergency cancellation is never billed. The lists are on Settings → Cancellations and Clockify names.',
   },
   invoiceSkipServices: {
     title: 'Services never billed',

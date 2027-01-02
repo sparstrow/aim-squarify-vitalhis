@@ -7,7 +7,7 @@ The clinic uses a single-select Clockify custom field named **Session Status** t
 - **No Show**
 - **Cancellation - More than 24hr Notice (Non-Billable)**
 - **Cancellation - Less than 24hr Notice (Billable)**
-- **Free Emergency Cancellation**
+- **Free Emergency Cancellation** (older sessions; now a [switch](../cancellation-policy/README.md#the-switch-in-clockify) beside the status)
 - **Therapist time off**: the therapist is away; not billed, and shows who has the session instead ([sessions during time off](../therapist-time-off/README.md))
 - **To Be Confirmed**
 

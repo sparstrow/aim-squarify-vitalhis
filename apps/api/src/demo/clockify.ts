@@ -55,6 +55,7 @@ export function demoClockify(db: Db): ClockifyClient {
           ],
           defaultValue: 'Completed',
         },
+        { id: 'demo-free-field', name: 'Free Emergency Cancellation', type: 'CHECKBOX', status: 'VISIBLE', allowedValues: [], defaultValue: null },
         { id: 'demo-type-field', name: 'Session Type', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Standing', 'One-time', 'Coverage'], defaultValue: null },
       ];
     },

@@ -25,6 +25,7 @@ import {
   NEEDS_ASSISTANT_TEXT,
   NOTE_READ_PERMISSION,
   sessionSetting,
+  startsWithAny,
   type AppointmentDetail,
   type AppointmentSaved,
   type AppointmentFilterOptions,
@@ -101,8 +102,8 @@ interface FormState {
   room: string;
   /** Non-null only when the person picked a status different from the preselected one. */
   status: string | null;
-  /** With a late cancellation: use the client's free one if there is one. */
-  useFree: boolean;
+  /** The free emergency cancellation box, once it's changed by hand; null: as it is, or ticked by itself for a late status just picked. */
+  useFree: boolean | null;
   /** A new therapist (our staff id); null keeps the session's own. */
   staffId: string | null;
   type: SessionType | null;
@@ -125,7 +126,7 @@ function toForm(a: AppointmentDetail): FormState {
     location: a.location ?? '',
     room: a.room ?? '',
     status: null,
-    useFree: true,
+    useFree: null,
     staffId: null,
     type: a.type ?? null,
     coveringFor: a.coveringFor?.id ?? null,
@@ -152,7 +153,8 @@ function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null
     ...(f.billable === null ? {} : { billable: f.billable }),
     location: f.location.trim() || null,
     room: f.room.trim() || null,
-    ...(f.status !== null ? { status: f.status, ...(f.useFree ? {} : { useFree: false }) } : {}),
+    ...(f.status !== null ? { status: f.status } : {}),
+    ...(f.useFree !== null ? { useFree: f.useFree } : {}),
     ...(f.staffId !== null ? { staffId: f.staffId } : {}),
     // Standing isn't picked here: it can only be left as it is.
     ...(was && f.type !== 'standing' && (f.staffId !== null || f.type !== was.type || f.coveringFor !== was.coveringFor) ? { type: f.type, coveringFor: f.type === 'coverage' ? f.coveringFor : null } : {}),
@@ -493,7 +495,8 @@ export interface CalendarTimes {
 
 export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void } & CalendarTimes) {
   const rules = useNameRules();
-  const policyEnabled = useClinicSettings().data?.statusBilling.enabled;
+  const policy = useClinicSettings().data?.statusBilling;
+  const policyEnabled = policy?.enabled;
   const seesBilling = useCan('billing.status') && a.billable !== null;
   const queryClient = useQueryClient();
   const ids = useId();
@@ -538,17 +541,21 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
   // Suggestions for location / room: values already used on synced sessions.
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
+  // Also for a session that is late already: its free one can be ticked or unticked as it is.
+  const lateAlready = !!policy?.enabled && startsWithAny(a.savedStatus, [policy.clientLateStatus, ...policy.lateFee]);
+  const previewStatus = form.status ?? (lateAlready ? a.savedStatus : null);
+  const statusTouched = form.status !== null || form.useFree !== null;
   const statusPreview = useQuery({
-    queryKey: ['appointments', 'status-preview', [a.id], form.status, form.useFree],
+    queryKey: ['appointments', 'status-preview', [a.id], previewStatus, form.useFree],
     queryFn: () =>
       api<StatusPreviewResponse>('/appointments/status-preview', {
         method: 'POST',
-        body: { ids: [a.id], status: form.status!, useFree: form.useFree } satisfies StatusPreview,
+        body: { ids: [a.id], status: previewStatus!, ...(form.useFree === null ? {} : { useFree: form.useFree }) } satisfies StatusPreview,
       }),
-    enabled: form.status !== null,
+    enabled: previewStatus !== null,
     retry: false,
     // Ticking keeps the box in place while the new answer comes.
-    placeholderData: (prev, q) => (q?.queryKey[3] === form.status ? prev : undefined),
+    placeholderData: (prev, q) => (q?.queryKey[3] === previewStatus ? prev : undefined),
   });
 
   // Changing the therapist creates the session for them and deletes the old one: needs both rights.
@@ -648,11 +655,11 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
   // A new therapist gets a new session, which the policy never touches.
   const policySkipped = form.staffId !== null;
   const statusPreviewNote =
-    form.status !== null && policySkipped
+    statusTouched && policySkipped
       ? statusPreview.data?.enabled
         ? { text: 'With a new therapist in the same save, the cancellation policy isn’t applied. Save the status on its own to use it.', tone: 'warning' as const }
         : null
-      : form.status !== null
+      : statusTouched
       ? statusPreviewMessage({
           data: statusPreview.data,
           isLoading: statusPreview.isPending,
@@ -925,7 +932,7 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
               id={`${ids}-status`}
               value={form.status ?? baseStatus}
               options={statuses}
-              onChange={(v) => set({ status: v === baseStatus ? null : v, useFree: true })}
+              onChange={(v) => set({ status: v === baseStatus ? null : v, useFree: null })}
             />
             <p
               aria-live="polite"
@@ -940,8 +947,8 @@ export function EditForm({ a, onDone, onDirty, moved: droppedAt, onTimes }: { a:
             >
               {statusPreviewNote?.text ?? ''}
             </p>
-            {form.status !== null && !manualBillingChange && !policySkipped && (
-              <FreeCancellationTick preview={statusPreview.data} checked={form.useFree} onChange={(useFree) => set({ useFree })} />
+            {previewStatus !== null && !manualBillingChange && !policySkipped && (
+              <FreeCancellationTick preview={statusPreview.data} value={form.useFree} isNew={form.status !== null} onChange={(useFree) => set({ useFree })} />
             )}
             {form.status && <TherapistCancelHint status={form.status} staffId={a.staffId} staffName={a.staffName} />}
           </div>

@@ -16,19 +16,24 @@ const monthName = new Intl.DateTimeFormat('en-CA', { month: 'long' });
 // ─── The tick box under Status ───
 
 /**
- * "Use the free emergency cancellation", for the late statuses while the cancellation policy is on. Ticked by
- * itself when there is a free one left; unticked, the fee applies and the free one is kept. Nothing when no
- * session in the preview has that choice.
+ * "Use the free emergency cancellation", for the late statuses while the cancellation policy is on. With a status
+ * just picked (`isNew`) it's ticked by itself when there is a free one left; on a session that is late already it
+ * shows whether that one used it. Unticked, the fee applies and the free one is kept. `value`: what was clicked,
+ * null when nothing was. Nothing when no session in the preview has that choice.
  */
-export function FreeCancellationTick({ preview, checked, onChange }: { preview: StatusPreviewResponse | undefined; checked: boolean; onChange: (use: boolean) => void }) {
+export function FreeCancellationTick({ preview, value, isNew, onChange }: { preview: StatusPreviewResponse | undefined; value: boolean | null; isNew: boolean; onChange: (use: boolean | null) => void }) {
   const id = useId();
   const choices = preview?.enabled ? preview.sessions.flatMap((s) => (s.free ? [s.free] : [])) : [];
   if (!choices.length) return null;
   const several = preview!.sessions.length > 1;
   const left = choices.some((c) => c.left);
   const usedOn = choices[0]!.usedOn;
+  const was = isNew || choices.some((c) => c.on);
+  const checked = value ?? was;
+  // Nothing to explain about one that is as it was saved.
+  const asSaved = !isNew && checked === was;
   const why = left
-    ? checked
+    ? checked || asSaved
       ? null
       : `The cancellation fee applies, and ${several ? 'the clients keep their free ones' : 'the client keeps the free one'} for later in the month.`
     : several
@@ -37,7 +42,7 @@ export function FreeCancellationTick({ preview, checked, onChange }: { preview: 
   return (
     <div className="space-y-1 rounded-lg border p-3">
       <div className="flex items-center gap-2">
-        <Checkbox id={id} checked={left && checked} disabled={!left} onCheckedChange={(v) => onChange(v === true)} aria-describedby={why ? `${id}-why` : undefined} />
+        <Checkbox id={id} checked={left && checked} disabled={!left} onCheckedChange={(v) => onChange((v === true) === was ? null : v === true)} aria-describedby={why ? `${id}-why` : undefined} />
         <HelpTarget help={APPOINTMENTS_HELP.useFree}>
           <Label htmlFor={id} className={cn('text-sm font-medium', !left && 'text-muted-foreground')}>
             {several ? 'Use free emergency cancellations' : 'Use the free emergency cancellation'}

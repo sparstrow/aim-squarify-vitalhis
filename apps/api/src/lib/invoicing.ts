@@ -59,6 +59,7 @@ interface Row {
   rate_cents: string | null;
   currency: string | null;
   session_status: string | null;
+  free_cancellation: boolean;
 }
 
 /** What an invoice_sessions row keeps of each session. */
@@ -91,11 +92,12 @@ type BilledAs = { kind: InvoiceKind } | { off: LeftOffReason };
  * What a session's status means for its invoice. No status means it went ahead, unless it's on a
  * fee service. A status that its service contradicts is held back: billing it either way could be wrong.
  */
-export function billedAs(r: Pick<Row, 'task_name' | 'session_status'>, { nameRules, statusBilling }: Pick<ClinicSettings, 'nameRules' | 'statusBilling'>): BilledAs {
+export function billedAs(r: Pick<Row, 'task_name' | 'session_status'> & Partial<Pick<Row, 'free_cancellation'>>, { nameRules, statusBilling }: Pick<ClinicSettings, 'nameRules' | 'statusBilling'>): BilledAs {
   const service = r.task_name ? serviceName(r.task_name) : null;
   const fee = statusBilling.fees.some((f) => normName(f.fee) === normName(service)) || startsWithAny(service, nameRules.cancellationServices);
   const status = r.session_status;
 
+  if (r.free_cancellation) return { off: 'free' };
   if (!status) return { kind: fee ? 'late_fees' : 'sessions' };
   if (normName(status) === normName(statusBilling.freeStatus) || startsWithAny(status, statusBilling.notBilled)) return { off: 'status' };
   if (isLate(r, statusBilling)) return { kind: 'late_fees' };
@@ -112,11 +114,11 @@ export async function buildWeek(db: DbClient, scope: WeekScope, monday: string, 
   // A late one that isn't billable is read too, to say that no fee is charged.
   const { rows } = await db.query<Row>(
     `SELECT e.id, c.id AS client_id, coalesce(c.name, e.project_name) AS client_name, c.invoiced, coalesce(s.kind = 'internal', false) AS internal,
-            e.task_name, e.user_name, e.start_at, e.end_at, e.duration_seconds, e.billable, e.rate_cents, e.currency, e.session_status
+            e.task_name, e.user_name, e.start_at, e.end_at, e.duration_seconds, e.billable, e.rate_cents, e.currency, e.session_status, e.free_cancellation
        FROM clockify_time_entries e
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
        LEFT JOIN services s ON s.workspace_id = e.workspace_id AND s.name = regexp_replace(btrim(e.task_name), '\\s+', ' ', 'g')
-      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND (e.billable OR ${startsWithAnySql('e.session_status', statusBilling.lateFee)}) AND e.end_at IS NOT NULL AND e.duration_seconds IS NOT NULL
+      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND (e.billable OR (${startsWithAnySql('e.session_status', statusBilling.lateFee)} AND NOT e.free_cancellation)) AND e.end_at IS NOT NULL AND e.duration_seconds IS NOT NULL
         AND e.start_at >= $2 AND e.start_at < $3 AND ($4::uuid IS NULL OR c.id = $4)
         AND NOT EXISTS (SELECT 1 FROM invoice_sessions x WHERE x.entry_id = e.id AND x.released_at IS NULL AND x.environment = $5)
       ORDER BY e.start_at, e.id`,

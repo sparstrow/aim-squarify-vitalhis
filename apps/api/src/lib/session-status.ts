@@ -22,23 +22,28 @@ export async function fetchStatusOptions(
 /** "(Billable)" / "(Non-Billable)" in a status name is for people with billing.status only. */
 export const statusFor = (name: string, billable: boolean): string => (billable ? name : (withoutBillingWords(name) ?? name.replace(/\s*\(?\s*(?:non[\s-]*|un)?billable\s*\)?/gi, '').trim()));
 
-/** A clockify_time_entries row's status as this person sees it. */
+/** After the status of a late cancellation or no-show that used the client's free one. */
+const FREE_SUFFIX = ' (Free)';
+
+/** A clockify_time_entries row's status as this person sees it. A free one never says "(Billable)". */
 export function rowStatus(
-  r: { session_status: string | null; task_name: string | null; end_at: Date | null },
+  r: { session_status: string | null; task_name: string | null; end_at: Date | null; free_cancellation: boolean },
   rules: NameRules,
   billable: boolean,
 ): { label: string; kind: SessionStatusKind } {
   const s = shownStatus({ status: r.session_status, serviceName: r.task_name, ended: !!r.end_at && r.end_at.getTime() <= Date.now() }, rules);
-  return { label: statusFor(s.label, billable), kind: s.kind };
+  return { label: r.free_cancellation ? statusFor(s.label, false) + FREE_SUFFIX : statusFor(s.label, billable), kind: s.kind };
 }
 
 /** SQL text: the label `rowStatus` shows, for filters, sorting, grouping and counts. */
 export function shownStatusSql(alias: string, rules: NameRules, billable: boolean): string {
   const saved = `${alias}.session_status`;
-  const words = billable ? saved : `btrim(regexp_replace(${saved}, '\\s*\\(?\\s*\\m(non[\\s-]*|un)?billable\\M\\s*\\)?', '', 'gi'))`;
+  const plain = `btrim(regexp_replace(${saved}, '\\s*\\(?\\s*\\m(non[\\s-]*|un)?billable\\M\\s*\\)?', '', 'gi'))`;
+  const words = billable ? saved : plain;
   const completed = `(${saved} IS NULL OR ${normNameSql(saved)} = ${nameLiteral(rules.completedStatus)})`;
   const completedText = `'${rules.completedStatus.replaceAll("'", "''")}'`;
-  return `(CASE WHEN NOT ${completed} THEN ${words}
+  return `(CASE WHEN ${alias}.free_cancellation THEN ${plain} || '${FREE_SUFFIX}'
+                WHEN NOT ${completed} THEN ${words}
                 WHEN ${saved} IS NULL AND ${cancelledSql(alias, rules)} THEN '${CANCELLED_LABEL}'
                 WHEN ${alias}.end_at IS NULL OR ${alias}.end_at > now() THEN '${SCHEDULED_LABEL}'
                 ELSE coalesce(${words}, ${completedText}) END)`;

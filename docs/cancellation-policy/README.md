@@ -8,22 +8,32 @@ When the cancellation policy is turned on (**Settings → Cancellations**), chan
 | Normal status (e.g. `Completed`, `To Be Confirmed`) | No prior policy change on the session (or manual edit since) | Picked status | Unchanged | Unchanged | `none` |
 | Normal status | Session still matches the prior policy change (`status_undo`) | Picked status | Restored to before | Restored to before | `restored` |
 | `notBilled` (e.g. `Cancellation - More than 24hr Notice`, `Therapist Cancellation`, `Holiday`) | Any | Picked status | `false` | Unchanged | `not_billed` |
-| `freeStatus` (`Free Emergency Cancellation`), picked by hand | Client has a free one left this month | `freeStatus` | `false` | Unchanged | `free` |
+| `freeStatus` (`Free Emergency Cancellation`), picked by hand (only without the switch, below) | Client has a free one left this month | `freeStatus` | `false` | Unchanged | `free` |
 | `freeStatus`, picked by hand | Client has none left this month | `freeStatus` | `false` | Unchanged | `free_over_limit` (warning) |
 | `lateFee` (`Cancellation - Less than 24hr Notice`, `No Show`) | Session wasn't billed anyway (`!billable`) | Picked status | `false` | Unchanged | `was_not_billed` |
-| `lateFee` | Client has a free one left this month | `freeStatus` | `false` | Unchanged | `free` |
+| `lateFee` | Client has a free one left this month | Picked status, and the switch on. Without the switch: `freeStatus` | `false` | Unchanged | `free` |
 | `lateFee` | No free one left; matching `Cancellation Fee - …` task exists for client | Picked status | `true` | Matching fee service (50% rate lives on that service in Clockify) | `fee` |
 | `lateFee` | No free one left; original service is already a fee service | Picked status | `true` | Unchanged | `fee` |
 | `lateFee` | No free one left; no matching fee rule or no matching Clockify task on client | Picked status | Unchanged | Unchanged | `no_fee_service` |
 
 Name matching follows [name rules](../name-rules/README.md): case and punctuation are ignored (`normName`), and `notBilled`, `lateFee`, and `fees[].service` match the start of the name (`startsWithAny`). When multiple `fees` entries match a service, the longest normalized `service` prefix wins (`feeServiceFor`).
 
+### The switch in Clockify
+`CLOCKIFY_FREE_FIELD_ID` is the id of an on/off time entry field in Clockify, *Free Emergency Cancellation*. With it set:
+- A free one keeps the status that says why (late, or no show) and turns the switch on. It shows as the status with **(Free)** after it, never "(Billable)", in lists, filters, calendars and exports.
+- `freeStatus` leaves the Status list and is refused (`400 free_is_ticked`), except on a session that has it already. Sessions that have it still count as free.
+- The tick box also shows on a session that is late already, as it was saved, and can be changed without changing the status (`useFree` alone).
+- `free_cancellation` is the switch **and** a late status (`clientLateStatus` or `lateFee`), worked out again on every sync. A switch left on under another status means nothing, and VitalHIS turns it off when it changes the status.
+- A free one that was marked in Clockify has no earlier billing here: it's taken to have been billed before.
+
+Without it, a free one is saved as `freeStatus`, as before. A switch that is off and one never set are the same, so they don't count as a change made in Clockify.
+
 ### Free cancellations per calendar month
 - **Limit & scope:** `freePerMonth` (`0`–`31`, default `1`; `0` disables free cancellations) and `freeCovers`:
   - `day` (default): one free cancellation covers every late cancellation for that client on the same calendar day (`freeLeft` allows another on a day already in `usedDays`, or when distinct `usedDays` is below `freePerMonth`).
   - `session`: each free cancellation covers one session (`usedDays.length < freePerMonth`).
 - **Calendar month and day:** Evaluated in the **clinic time zone** (`CLINIC_TIME_ZONE`).
-- **What counts as used:** Existing sessions for the same client in that calendar month whose `session_status` matches `freeStatus`. Sessions that weren't billed (`was_not_billed`) do not consume a free one.
+- **What counts as used:** Existing sessions for the same client in that calendar month with `free_cancellation`, or whose `session_status` matches `freeStatus`. Sessions that weren't billed (`was_not_billed`) do not consume a free one.
 
 ### The tick box and the pop-up
 - **Tick box:** picking a `lateFee` status shows **Use the free emergency cancellation** (single and bulk edit). Ticked by itself when the client has one left; greyed out, with the day it was used, when not. Unticked sends `useFree: false`: the fee applies and the free one is kept. It only shows while the policy is on, for a billed session, when `freePerMonth` isn't `0`.
@@ -45,6 +55,7 @@ Pausing or ending one of a client's services can cancel its booked sessions for 
 - `apps/api/migrations/0063_status_billing.sql`:
   - Adds `clinic_settings.status_billing jsonb NOT NULL` (default `enabled: false`, `freePerMonth: 1`, `freeCovers: 'day'`, `freeStatus: 'Free Emergency Cancellation'`, `notBilled`, `lateFee`, and the 7 default `fees` mappings), `CHECK (jsonb_typeof(status_billing) = 'object')`.
   - Adds `clockify_time_entries.status_undo jsonb` (`{"before": {"taskId", "billable"}, "after": {"taskId", "billable"}}`, or `null` when there is nothing to undo).
+- `apps/api/migrations/0118_free_cancellation_switch.sql`: `clockify_time_entries.free_cancellation boolean NOT NULL DEFAULT false`.
 - Shared (`packages/shared/src/status-billing.ts`, `packages/shared/src/clinic-settings.ts`):
   - `statusBillingSchema`, `DEFAULT_STATUS_BILLING`, `FREE_COVERS` (`'day' | 'session'`), `FEE_RULES_MAX` (`40`).
   - `latePercent` (0–100, default 50): what a late cancellation costs in the amounts VitalHIS works out itself, also while the policy is off. See [amounts-check](../amounts-check/README.md).

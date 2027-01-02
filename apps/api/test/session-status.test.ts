@@ -433,15 +433,18 @@ describe('Session Status (configured)', () => {
         [WS, c.cid, c.task, c.start, c.end, c.status],
       );
     }
+    // The free emergency cancellation switch adds to the label, and never says "(Billable)".
+    await t.db.query(`UPDATE clockify_time_entries SET free_cancellation = true WHERE clockify_id IN (SELECT clockify_id FROM clockify_time_entries WHERE session_status ILIKE '%less than%' OR session_status = 'No Show')`);
     const { rows } = await t.db.query<{
       clockify_id: string;
       session_status: string | null;
+      free_cancellation: boolean;
       task_name: string | null;
       end_at: Date | null;
       sql_billable: string | null;
       sql_nobill: string | null;
     }>(
-      `SELECT e.clockify_id, e.session_status, e.task_name, e.end_at,
+      `SELECT e.clockify_id, e.session_status, e.free_cancellation, e.task_name, e.end_at,
               ${shownStatusSql('e', DEFAULT_NAME_RULES, true)} AS sql_billable,
               ${shownStatusSql('e', DEFAULT_NAME_RULES, false)} AS sql_nobill
          FROM clockify_time_entries e`,

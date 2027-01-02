@@ -30,6 +30,7 @@ export function demoEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
     CLOCKIFY_ROOM_FIELD_ID: 'demo-room-field',
     CLOCKIFY_STATUS_FIELD_ID: 'demo-status-field',
     CLOCKIFY_TYPE_FIELD_ID: 'demo-type-field',
+    CLOCKIFY_FREE_FIELD_ID: 'demo-free-field',
     // The demo server passes a stand-in for Square too.
     SQUARE_ACCESS_TOKEN: '',
     SQUARE_LOCATION_ID: '',

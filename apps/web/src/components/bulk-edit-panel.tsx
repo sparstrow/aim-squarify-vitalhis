@@ -47,7 +47,7 @@ interface FormState {
   location: string;
   room: string;
   status: string;
-  useFree: boolean;
+  useFree: boolean | null;
   type: SessionType | null;
   coveringFor: string | null;
 }
@@ -60,7 +60,7 @@ const EMPTY: FormState = {
   location: '',
   room: '',
   status: '',
-  useFree: true,
+  useFree: null,
   type: 'one_time',
   coveringFor: null,
 };
@@ -78,7 +78,7 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
   if (f.on.status) {
     if (!f.status) return { missing: 'Pick a status' };
     c.status = f.status;
-    if (!f.useFree) c.useFree = false;
+    if (f.useFree !== null) c.useFree = f.useFree;
   }
   if (f.on.type && f.type !== 'standing') {
     c.type = f.type;
@@ -220,7 +220,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
     queryFn: () =>
       api<StatusPreviewResponse>('/appointments/status-preview', {
         method: 'POST',
-        body: { ids: rowIds, status: form.status, useFree: form.useFree } satisfies StatusPreview,
+        body: { ids: rowIds, status: form.status, ...(form.useFree === null ? {} : { useFree: form.useFree }) } satisfies StatusPreview,
       }),
     enabled: previewEnabled,
     retry: false,
@@ -389,7 +389,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                     id={`${ids}-status`}
                     value={form.status}
                     options={options.data!.statuses}
-                    onChange={(status) => set({ status, useFree: true })}
+                    onChange={(status) => set({ status, useFree: null })}
                   />
                   <p
                     aria-live="polite"
@@ -404,7 +404,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   >
                     {statusPreviewNote?.text ?? ''}
                   </p>
-                  {!form.on.client && !form.on.billable && <FreeCancellationTick preview={statusPreview.data} checked={form.useFree} onChange={(useFree) => set({ useFree })} />}
+                  {!form.on.client && !form.on.billable && <FreeCancellationTick preview={statusPreview.data} value={form.useFree} isNew onChange={(useFree) => set({ useFree })} />}
                   {form.on.status && <TherapistCancelHint status={form.status} />}
                 </FieldBlock>
               )}

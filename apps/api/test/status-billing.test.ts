@@ -864,9 +864,9 @@ describe('status billing (integration)', () => {
     expect(prevLate.json()).toEqual({
       enabled: true,
       sessions: [
-        { id: r2.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic', free: { left: false, usedOn: '2026-05-05' } },
-        { id: r1.id, outcome: 'free', status: 'Free Emergency Cancellation', service: null, free: { left: true, usedOn: null } },
-        { id: r3.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic', free: { left: false, usedOn: '2026-05-05' } },
+        { id: r2.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic', free: { left: false, usedOn: '2026-05-05', on: false } },
+        { id: r1.id, outcome: 'free', status: 'Free Emergency Cancellation', service: null, free: { left: true, usedOn: null, on: false } },
+        { id: r3.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic', free: { left: false, usedOn: '2026-05-05', on: false } },
       ],
     });
     expect(prevLate.body.toLowerCase()).not.toContain('bill');
@@ -914,14 +914,14 @@ describe('status billing (integration)', () => {
           outcome: 'fee',
           status: 'Cancellation - Less than 24hr Notice (Billable)',
           service: 'Cancellation Fee - ABA Clinic',
-          free: { left: false, usedOn: '2026-05-05' },
+          free: { left: false, usedOn: '2026-05-05', on: false },
         },
         {
           id: s1.id,
           outcome: 'free',
           status: 'Free Emergency Cancellation',
           service: null,
-          free: { left: true, usedOn: null },
+          free: { left: true, usedOn: null, on: false },
         },
       ],
     });
