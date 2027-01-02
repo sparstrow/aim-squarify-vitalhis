@@ -106,7 +106,7 @@ export const SCHEDULE_HELP = {
   addMissing: {
     title: 'Add missing recurring',
     body: 'Adds the recurring sessions this week’s draft doesn’t have yet, such as people you left out when you started it, or a recurring session added since. On a profile it adds only that person’s.',
-    note: 'On a profile, this also brings back recurring sessions you removed from this draft. In the whole clinic’s draft they stay removed, and the message says how many.',
+    note: 'This also brings back recurring sessions that were removed from this draft, whoever removed them. The message says how many.',
   },
   newDraft: {
     title: 'New draft',
