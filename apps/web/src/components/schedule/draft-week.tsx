@@ -330,13 +330,13 @@ export function DraftBar({
     onSuccess: (next) => {
       settle({ ...next, added: undefined, removed: undefined, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined, offWeek: undefined });
       const leftOut = [
+        next.removed && `${next.removed} of them removed from this draft earlier`,
         next.linked && `${next.linked} already in Clockify`,
         next.clientAway && `${next.clientAway} during a client’s time off`,
         next.holiday && `${next.holiday} on a day the clinic is closed`,
         next.offWeek && `${next.offWeek} left out: every 2 weeks, and this is an off week`,
         next.away && `${next.away} left out: client away or stopped, or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
-        next.removed && `${next.removed} removed from this draft earlier: add them back from the person’s profile`,
       ].filter(Boolean);
       toast.success([next.added ? `${count(next.added, 'recurring session', 'recurring sessions')} added` : 'No recurring sessions to add', ...leftOut].join(' · '));
     },

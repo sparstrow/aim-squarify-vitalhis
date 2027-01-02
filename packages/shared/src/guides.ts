@@ -1222,7 +1222,7 @@ export const GUIDES: Guide[] = [
       { when: 'Everyone is published', shows: 'The week changes to Published by itself. Mark ready and Publish week are still there for doing the rest in one go.' },
       { when: 'You discard the draft after publishing some people', shows: 'Only what isn’t in Clockify is thrown away. The published sessions stay.' },
       { when: 'Make sessions ahead runs while the week is a draft', shows: 'It adds missing recurring sessions to your draft and books nothing. That goes for everyone, also when you started the draft for one person.' },
-      { when: 'You removed a recurring session from the draft and want it back', shows: 'Open the client’s or therapist’s profile, go to that week on the Schedule tab and click Add missing recurring. From the Calendar, removed sessions stay out, and the message says how many.' },
+      { when: 'You removed a recurring session from the draft and want it back', shows: 'Click Add missing recurring. On a profile it brings back that person’s, and in the Calendar everyone’s, whoever removed them. The message says how many.' },
     ],
   },
   {

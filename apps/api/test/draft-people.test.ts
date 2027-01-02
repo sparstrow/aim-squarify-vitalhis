@@ -81,17 +81,18 @@ describe('planning one person’s week', () => {
     expect((await req('POST', url(`/${W}/fill`))).json<DraftWeek>().added).toBe(0);
   });
 
-  it('brings back a removed session from a profile, once, but not for the whole clinic', async () => {
+  it('brings back removed sessions, once, for one person or the whole clinic', async () => {
     const [first] = (await start({ person: client('Two') })).json<DraftWeek>().sessions;
     await req('DELETE', url(`/${W}/sessions/${first!.id}`));
-    // Everyone: the others are added, the removed one is only counted.
-    const all = (await req('POST', url(`/${W}/fill`))).json<DraftWeek>();
-    expect(all).toMatchObject({ added: 2, removed: 1 });
-    expect(brief(all)).toEqual(['One/Ann', 'One/Bob']);
     const back = (await req('POST', url(`/${W}/fill`), { person: client('Two') })).json<DraftWeek>();
-    expect(back).toMatchObject({ added: 1, removed: 0 });
-    expect(brief(back)).toEqual(['One/Ann', 'One/Bob', 'Two/Ann']);
+    expect(back).toMatchObject({ added: 1, removed: 1 });
+    expect(brief(back)).toEqual(['Two/Ann']);
     expect((await req('POST', url(`/${W}/fill`), { person: client('Two') })).json<DraftWeek>().added).toBe(0);
+    // Everyone: the removed one comes back with the others that were missing.
+    await req('DELETE', url(`/${W}/sessions/${back.sessions[0]!.id}`));
+    const all = (await req('POST', url(`/${W}/fill`))).json<DraftWeek>();
+    expect(all).toMatchObject({ added: 3, removed: 1 });
+    expect(brief(all)).toEqual(['One/Ann', 'One/Bob', 'Two/Ann']);
     expect((await req('POST', url(`/${W}/fill`))).json<DraftWeek>()).toMatchObject({ added: 0, removed: 0 });
   });
 

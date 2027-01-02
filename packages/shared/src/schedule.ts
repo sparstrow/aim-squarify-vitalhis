@@ -828,7 +828,7 @@ export const draftWeekSchema = z.object({
   sessions: z.array(draftSessionSchema),
   /** Only after adding missing recurring sessions: how many were added. */
   added: z.number().int().optional(),
-  /** Only after adding them for the whole clinic: left out because somebody removed them from this week. */
+  /** Only after adding missing recurring sessions: how many of those somebody had removed from this week. */
   removed: z.number().int().optional(),
   /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
   linked: z.number().int().optional(),

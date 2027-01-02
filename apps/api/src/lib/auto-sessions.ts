@@ -141,7 +141,7 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
 }
 
 export interface FillCounts {
-  /** Topping up only: left out because somebody removed them from this week. */
+  /** Topping up with `restoreRemoved`: how many of `created` somebody had removed from this week. */
   removed: number;
   /** Draft sessions added. */
   created: number;
@@ -175,9 +175,9 @@ const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAw
  * (`client-time-off.ts`), unless the clinic setting `markClientAwaySessions` is off. A copy is left out.
  * `topUp`: only standing sessions that have no draft row at all in this week (not even a removed one),
  * so a session someone removed never comes back and a changed one is left as it is.
- * `restoreRemoved` (a person clicking Add missing recurring on a profile): with `topUp`, the ones removed
+ * `restoreRemoved` (a person clicking Add missing recurring): with `topUp`, the ones removed
  * from the week are added again, as agreed. Not when a session was added by hand instead (same client,
- * service and day). Without it they are left out and counted as removed.
+ * service and day). Without it (the job) they stay removed.
  * `recordLinked` (the job): a candidate already in Clockify is kept as a published row linked to that
  * session, so the job remembers it: if the session is later deleted or cancelled in Clockify, the next
  * run doesn't make it again. Without it (a person's New draft) it's only left out, as before.
@@ -268,10 +268,7 @@ export async function fillWeek(
       counts.offWeek++;
       continue;
     }
-    if (r.removed && !opts.restoreRemoved) {
-      if (!r.linked && !r.held) counts.removed++;
-      continue;
-    }
+    if (r.removed && !opts.restoreRemoved) continue;
     if (r.linked) {
       counts.linked++;
       if (opts.recordLinked) toLink.push(r);
@@ -290,6 +287,7 @@ export async function fillWeek(
     if (r.copied === 'given_back') counts.givenBack++;
     if (closed) counts.holiday++;
     else if (r.client_off) counts.clientAway++;
+    if (r.removed) counts.removed++;
     toInsert.push(r);
   }
   if (toInsert.length) {
