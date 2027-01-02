@@ -43,7 +43,7 @@ export const CALENDAR_HELP = {
   filter: {
     title: 'Filter',
     body: 'Shows only the sessions you want to see: by location, session type, status, setting (clinic, in-home, online…), discipline, service, staff, client or room. Tick several values of one field to see any of them; fields add up. In the Staff and Client views, only the people with a matching session stay listed. The number beside each value is how many sessions have it in the dates shown.',
-    note: 'A field is only offered when the sessions differ in it. In the Client view, planners can also filter by Goal. Advanced (Shift+F) combines conditions: any of them, groups, “is not”. Views (V) keeps your filters under a name, for you only. Weekly goals and hours goals always count every session, whatever is filtered.',
+    note: 'Each field lists every choice, with 0 beside one that no session in these dates has, so you can pick it first and move the dates after. In the Client view, planners can also filter by Goal. Advanced (Shift+F) combines conditions: any of them, groups, “is not”. Views (V) keeps your filters under a name, for you only. Weekly goals and hours goals always count every session, whatever is filtered.',
   },
   showing: {
     title: 'What the calendar shows',

@@ -440,7 +440,7 @@ describe('warnings on the appointments list', () => {
 
   it('counts each kind for the filter menu', async () => {
     const f = (await post('/api/appointments/facets', day(0), day(4), {}, h.scheduler!)).json() as AppointmentsFacetsResponse;
-    expect(Object.fromEntries(f.warnings!.map((b) => [b.value ?? '', b.count]))).toEqual({ outside_hours: 1, time_off: 1, staff_booked: 2, room_full: 2, clinic_closed: 1, '': 1 });
+    expect(Object.fromEntries(f.warnings!.filter((b) => b.count).map((b) => [b.value ?? '', b.count]))).toEqual({ outside_hours: 1, time_off: 1, staff_booked: 2, room_full: 2, clinic_closed: 1, '': 1 });
   });
 
   it('exports the warnings, and only the sessions that have one', async () => {

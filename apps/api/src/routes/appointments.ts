@@ -20,6 +20,8 @@ import {
   type FilterOption,
   type NameRules,
   type SyncStatus,
+  SESSION_PROBLEM_KINDS,
+  SESSION_TYPES,
   SESSION_TYPE_LABELS,
   SESSION_WARNING_LABELS,
   isWarningNote,
@@ -42,6 +44,7 @@ import { sessionWarnings } from '../lib/session-warnings.ts';
 import { sessionPeople } from '../lib/session-people.ts';
 import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { loadListedNames, withEvery } from '../lib/filter-values.ts';
 import { compileFilterTree, invalidFilter, type SqlCustomBuilder, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, moneyCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 import { clockifyConfigured, type Jobs } from '../jobs/index.ts';
@@ -602,54 +605,55 @@ export async function appointmentRoutes(
     },
   );
 
-  // Value lists with counts for the Filter dropdown over the selected date range.
+  // Value lists for the Filter dropdown, with counts over the selected date range.
   // Lists client names, so it is a PHI read and audited.
   app.post('/api/appointments/facets', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const q = appointmentsFacetsQuerySchema.parse(req.body);
     const ownUserId = ownSessionsUserId(req);
     const billable = seesBillable(req);
     const rules = await loadNameRules(db);
-    const facet = async (column: 'project_name' | 'task_name' | 'user_name' | 'location' | 'room'): Promise<FacetBucket[]> => {
+    /**
+     * Counts are for the dates asked; the values are those of sessions on any date (own sessions only
+     * for those accounts), with 0 when none is in the dates.
+     */
+    const derived = async (from: string, value: string, order = '2 DESC, 1', extra: unknown[] = [], only = ''): Promise<FacetBucket[]> => {
       const { rows } = await db.query<{ value: string | null; count: number }>(
-        `SELECT mode() WITHIN GROUP (ORDER BY NULLIF(${column}, '')) AS value,
-                count(*)::int AS count
-           FROM clockify_time_entries e
-          WHERE e.deleted_in_source_at IS NULL
-            AND e.workspace_id = ANY($3::text[])
-            AND e.start_at >= $1 AND e.start_at < $2
-            AND ${ownSessionsSql(4, 'e')}
-          GROUP BY lower(NULLIF(${column}, ''))
-          ORDER BY (lower(NULLIF(${column}, '')) IS NULL), count(*) DESC, 1`,
-        [q.from, q.to, config.clockify.workspaceIds, ownUserId],
-      );
-      return rows.map((r) => ({ value: r.value, count: r.count }));
-    };
-
-    /** Values that aren't one column: its status, or its clock time. */
-    const derived = async (from: string, value: string, order: string, extra: unknown[] = []): Promise<FacetBucket[]> => {
-      const { rows } = await db.query<{ value: string | null; count: number }>(
-        `SELECT ${value} AS value, count(*)::int AS count
+        `SELECT ${value} AS value, count(*) FILTER (WHERE e.start_at >= $1 AND e.start_at < $2)::int AS count
            FROM clockify_time_entries e ${from}
           WHERE e.deleted_in_source_at IS NULL
             AND e.workspace_id = ANY($3::text[])
-            AND e.start_at >= $1 AND e.start_at < $2
-            AND ${ownSessionsSql(4, 'e')}
+            AND ${ownSessionsSql(4, 'e')} ${only}
           GROUP BY 1
           ORDER BY ${order}`,
         [q.from, q.to, config.clockify.workspaceIds, ownUserId, ...extra],
       );
       return rows.map((r) => ({ value: r.value, count: r.count }));
     };
-    const [client, service, staff, location, room, status, type, coveringFor, startTime, endTime] = await Promise.all([
+    /** Spellings that differ only in case are one value, in the spelling most used in the dates. */
+    const facet = async (column: 'project_name' | 'task_name' | 'user_name' | 'location' | 'room'): Promise<FacetBucket[]> => {
+      const byKey = new Map<string | null, FacetBucket>();
+      for (const b of await derived('', `NULLIF(e.${column}, '')`)) {
+        const key = b.value?.toLowerCase() ?? null;
+        const seen = byKey.get(key);
+        if (seen) seen.count += b.count;
+        else byKey.set(key, b);
+      }
+      return [...byKey.values()];
+    };
+    /** Sessions are clocked to the minute, so of the times on other dates only the quarter hours are listed. */
+    const offeredTime = (b: FacetBucket) => b.count > 0 || b.value === null || /:(00|15|30|45)$/.test(b.value);
+    const [listed, client, service, staff, location, room, status, type, coveringFor, startTime, endTime] = await Promise.all([
+      loadListedNames(db, config.clockify.workspaceIds, req.auth!.user.permissions, ownUserId !== null),
       facet('project_name'),
       facet('task_name'),
       facet('user_name'),
       facet('location'),
       facet('room'),
-      derived(`CROSS JOIN LATERAL (SELECT NULLIF(${shownStatusSql('e', rules, billable)}, '') AS st) s`, 's.st', '(s.st IS NULL), count(*) DESC, 1'),
-      derived(`CROSS JOIN LATERAL (SELECT ${sessionTypeSql('e', rules)} AS ty) s`, 's.ty', '(s.ty IS NULL), count(*) DESC, 1'),
+      derived(`CROSS JOIN LATERAL (SELECT NULLIF(${shownStatusSql('e', rules, billable)}, '') AS st) s`, 's.st'),
+      // Every type is known, so only the dates are read.
+      derived(`CROSS JOIN LATERAL (SELECT ${sessionTypeSql('e', rules)} AS ty) s`, 's.ty', '2 DESC, 1', [], 'AND e.start_at >= $1 AND e.start_at < $2'),
       // Coverage only: the others have nobody to count.
-      derived(`JOIN LATERAL (SELECT ${coveredNameSql('e', rules)} AS name, ${sessionTypeSql('e', rules)} AS ty) s ON s.ty = 'coverage'`, 's.name', '(s.name IS NULL), count(*) DESC, 1'),
+      derived(`JOIN LATERAL (SELECT ${coveredNameSql('e', rules)} AS name, ${sessionTypeSql('e', rules)} AS ty) s ON s.ty = 'coverage'`, 's.name'),
       derived('', clockSql('start_at', '$5'), '1', [config.timeZone]),
       derived('', clockSql('end_at', '$5'), '1', [config.timeZone]),
     ]);
@@ -661,8 +665,7 @@ export async function appointmentRoutes(
       const counts = new Map<string, number>();
       for (const list of found.values()) for (const kind of problemKinds(list)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
       const all = client.reduce((n, b) => n + b.count, 0);
-      const none = all - problemCounts(found).length;
-      warnings = [...[...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)), ...(none > 0 ? [{ value: null, count: none }] : [])];
+      warnings = withEvery([...[...counts].map(([value, count]) => ({ value, count })), { value: null, count: all - problemCounts(found).length }], SESSION_PROBLEM_KINDS);
     }
 
     await writeAudit(db, {
@@ -673,7 +676,19 @@ export async function appointmentRoutes(
       metadata: { from: q.from, to: q.to, scope: ownUserId ? 'own' : 'all' },
     });
 
-    const body: AppointmentsFacetsResponse = { client, service, staff, location, room, status, type, coveringFor, startTime, endTime, ...(warnings ? { warnings } : {}) };
+    const body: AppointmentsFacetsResponse = {
+      client: withEvery(client, listed.client),
+      service: withEvery(service, listed.service),
+      staff: withEvery(staff, listed.staff),
+      location: withEvery(location, listed.location),
+      room: withEvery(room, listed.room),
+      status: withEvery(status, []),
+      type: withEvery(type, [...SESSION_TYPES, null]),
+      coveringFor: withEvery(coveringFor, []),
+      startTime: startTime.filter(offeredTime),
+      endTime: endTime.filter(offeredTime),
+      ...(warnings ? { warnings } : {}),
+    };
     return body;
   });
 

@@ -98,7 +98,7 @@ All routes need `schedule.plan`. Request and response shapes are in
 
 | Route | Does |
 |---|---|
-| `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, how many have a warning, groups, filter values and the disciplines (for colouring a week calendar). `onlyWarnings: true` lists only those with a warning. |
+| `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, how many have a warning, groups, filter values (every one there is, with 0 when the open tab has none; counts follow the tab) and the disciplines (for colouring a week calendar). `onlyWarnings: true` lists only those with a warning. |
 | `GET /api/standing-sessions/options` | Clients with a service taken, and active therapists with the client services each offers (`serviceIds`). |
 | `POST /api/standing-sessions/export` | Excel file (all matches, this page or the ticked rows). Also needs `data.export`. |
 | `POST /api/standing-sessions/bulk-update` | Changes therapist, location and room, or end date on the ids given. |

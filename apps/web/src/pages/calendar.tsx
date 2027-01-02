@@ -302,7 +302,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null, own = fals
   );
 
   const sessions = useMemo(() => scoped.filter((s) => matchesCalendarFilter(s, filter.value) && matchesSearch(s, search.trim())), [scoped, filter.value, search]);
-  const filterFields = useCalendarFilterFields(filter, scoped, data, { without: staffId || own ? 'staff' : clientId ? 'client' : undefined });
+  const filterFields = useCalendarFilterFields(filter, scoped, data, { without: staffId || own ? ['staff'] : clientId ? ['client'] : undefined });
   const byDay = useMemo(() => sessionsByDay(sessions), [sessions]);
   // A client profile: "Left" after their last day, "Away" on their time off.
   const client = useMemo<ClientDays | undefined>(() => (clientId ? { lastDay, away: (data?.clientAway ?? []).filter((a) => a.clientId === clientId) } : undefined), [data, clientId, lastDay]);

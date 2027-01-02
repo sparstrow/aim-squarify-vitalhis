@@ -105,6 +105,12 @@ describe('standing sessions page', () => {
       { value: 'Ann', count: 1 },
       { value: 'Bob', count: 1 },
     ]);
+    // Counts follow the tab; the lists have everyone, and every warning.
+    const inEnded = (await query({ tab: 'ended' })).facets;
+    expect(inEnded.staff).toContainEqual({ value: 'Bob', count: 0 });
+    expect(inEnded.client).toContainEqual({ value: 'Client One', count: 0 });
+    expect(inEnded.start.map((b) => b.value)).toEqual(['09:00', '10:00', '11:00']);
+    expect(inEnded.checks).toContainEqual({ value: 'client_excluded', count: 0 });
     expect(JSON.stringify(await audits('standing_sessions.viewed'))).not.toMatch(/"two"|"ann"|Client One|Client Two/i);
   });
 

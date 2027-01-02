@@ -34,6 +34,7 @@ import { findClient, loadStanding, type AgreedClient } from '../lib/agreed-sched
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { serviceDatesSql } from '../lib/staff-offers.ts';
+import { loadListedNames, withEvery } from '../lib/filter-values.ts';
 import { compileFilterTree, invalidFilter, type SqlCustomBuilder, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 import { deleteStandingSession, updateStandingSession } from './standing-sessions.ts';
@@ -270,7 +271,11 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
     const { rows: disciplines } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`);
     const matches = await match(db, config, q, all);
     const rows = matches.filter((s) => inTab(s, q.tab));
-    const inOpenTab = [...all.values()].filter((s) => inTab(s, q.tab));
+    const everyone = [...all.values()];
+    const inOpenTab = everyone.filter((s) => inTab(s, q.tab));
+    // Counts are for the open tab; the values are everyone's, with 0 when the tab has none.
+    const listed = await loadListedNames(db, config.clockify.workspaceIds, req.auth!.user.permissions, !!own);
+    const every = (value: (s: StandingListRow) => string | null, names: string[] = []) => withEvery(buckets(inOpenTab.map(value)), [...everyone.map(value), ...names]);
 
     let groups: StandingListResponse['groups'];
     if (q.groupBy !== 'none') {
@@ -299,15 +304,18 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
       disciplines,
       ...(own ? { own } : {}),
       facets: {
-        client: buckets(inOpenTab.map((s) => s.clientName)),
-        service: buckets(inOpenTab.map((s) => s.serviceName)),
-        staff: buckets(inOpenTab.map((s) => s.staffName)),
-        location: buckets(inOpenTab.map((s) => s.location)),
-        room: buckets(inOpenTab.map((s) => s.room)),
+        client: every((s) => s.clientName, listed.client),
+        service: every((s) => s.serviceName, listed.service),
+        staff: every((s) => s.staffName, listed.staff),
+        location: every((s) => s.location, listed.location),
+        room: every((s) => s.room, listed.room),
         weekday: buckets(inOpenTab.map((s) => String(s.weekday))),
-        start: buckets(inOpenTab.map((s) => s.start.slice(0, 5))).sort((a, b) => a.value!.localeCompare(b.value!)),
+        start: every((s) => s.start.slice(0, 5)).sort((a, b) => a.value!.localeCompare(b.value!)),
         // One count per kind a session has; with none it counts under the empty value.
-        checks: buckets(inOpenTab.flatMap((s) => (s.warnings.length ? [...new Set(s.warnings.map((w) => w.kind))] : [null]))),
+        checks: withEvery(
+          buckets(inOpenTab.flatMap((s) => (s.warnings.length ? [...new Set(s.warnings.map((w) => w.kind))] : [null]))),
+          own ? [] : [...Object.keys(STANDING_WARNING_LABELS), null],
+        ),
       },
     };
     return body;

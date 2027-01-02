@@ -698,6 +698,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'A choice has 0 beside it', shows: 'Nothing in the dates or tab you have open has it, for example a client with no session this week. You can still tick it, then move the dates: the filter stays on. The calendars’ Filter works the same way.' },
       { when: 'You’re on Staff or Clients', shows: 'A list on a computer, with sortable column headers, column picking (Display) and bulk edit; cards on a phone. Cards and List on the bar switch between them, and your choice is remembered on that device.' },
       { when: 'A column’s name has an ⓘ', shows: 'Click the name to sort. The ⓘ beside it appears when you point at the header and explains the column.' },
       { when: 'Nothing matches', shows: 'The table says so, with a button to clear the filters.' },
@@ -1542,7 +1543,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session has a red outline', shows: 'It is in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and tell the scheduling team.' },
       { when: 'A session is cancelled', shows: 'It stays on the calendar, crossed out and marked Cancelled. It is never shown as the next one.' },
       { when: 'Nothing is left this week', shows: '“No more sessions this week”, with a link to the next one.' },
-      { when: 'You only want to see some of your sessions', shows: 'Click Filter: by client, status, location and more. Only what your own sessions differ in is listed.' },
+      { when: 'You only want to see some of your sessions', shows: 'Click Filter: by client, status, location and more. It lists what your own sessions have on any date, and the clients you see in the dates on screen.' },
       { when: 'The page says your account isn’t linked to Clockify yet', shows: 'No sessions. Ask an owner or admin to link it.' },
     ],
   },

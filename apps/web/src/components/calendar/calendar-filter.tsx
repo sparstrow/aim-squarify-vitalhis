@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Building2, CircleDot, DoorOpen, MapPin, Repeat, Shapes, Stethoscope, Target, UserRound, Users, type LucideIcon } from 'lucide-react';
 import {
   CALENDAR_FILTER_FIELDS,
@@ -12,6 +13,7 @@ import {
   isSimpleFilterTree,
   type CalendarFilter,
   type CalendarFilterField,
+  type CalendarFilterValues,
   type CalendarSession,
   type CalendarViewKey,
   type FilterOp,
@@ -19,6 +21,7 @@ import {
 } from '@vitalhis/shared';
 import { AdvancedFilterSheet, FilterChips, FilterMenu, useTableViews, ViewsMenu, type FilterFieldDef } from '@/components/data-table';
 import { HelpTarget } from '@/components/help/help-target';
+import { api } from '@/lib/api';
 import { CALENDAR_HELP } from './help';
 
 const ICONS: Record<CalendarFilterField, LucideIcon> = {
@@ -71,28 +74,34 @@ export type CalendarFilterState = ReturnType<typeof useCalendarFilter>;
 
 const NO_PEOPLE: readonly { id: string; name: string }[] = [];
 
+/** Until they're loaded (or if they can't be), the lists still have everyone and every type. */
+const NO_VALUES: CalendarFilterValues = { location: [], room: [], service: [], status: [] };
+
 /**
- * The fields worth offering for these sessions: one that says the same about all of them can't narrow
- * anything, so it's left out (a clinic with one location has no Location filter).
+ * The fields worth offering: one with a single choice can't narrow anything, so it's left out (a clinic
+ * with one location has no Location filter). Each lists every value there is, whatever the dates.
  */
 export function useCalendarFilterFields(
   filter: CalendarFilterState,
   sessions: readonly CalendarSession[],
   data: { disciplines: { id: string; name: string }[]; staff?: readonly { id: string; name: string }[]; clients?: readonly { id: string; name: string }[] } | undefined,
-  opts: { /** The view has a row for each of these: list them all. */ rows?: 'staff' | 'client'; /** One person's calendar: not by them. */ without?: 'staff' | 'client'; goals?: boolean } = {},
+  opts: { /** Fields that say nothing here: a person's own calendar isn't filtered by them. */ without?: readonly CalendarFilterField[]; goals?: boolean } = {},
 ): FilterFieldDef<CalendarFilterField>[] {
-  const { rows, without, goals } = opts;
+  const { goals } = opts;
+  const without = opts.without?.join();
+  const values = useQuery({ queryKey: ['calendar', 'filter-values'], queryFn: () => api<CalendarFilterValues>('/calendar/filter-values'), staleTime: 5 * 60_000 }).data ?? NO_VALUES;
   return useMemo(() => {
     if (!data) return [];
-    const options = calendarFilterOptions(sessions, { disciplines: data.disciplines, staff: data.staff ?? NO_PEOPLE, clients: data.clients ?? NO_PEOPLE }, filter.value, rows);
+    const options = calendarFilterOptions(sessions, { disciplines: data.disciplines, staff: data.staff ?? NO_PEOPLE, clients: data.clients ?? NO_PEOPLE }, filter.value, values);
     const ticked = new Set(flattenFilterConditions(filter.value).map((c) => c.field));
+    const left = new Set(without?.split(','));
     return CALENDAR_FILTER_FIELDS.flatMap((key): FilterFieldDef<CalendarFilterField>[] => {
       const field = { key, label: CALENDAR_FILTER_LABELS[key], kind: 'enum' as const, icon: ICONS[key], ...(CODED.includes(key) ? { ops: CODED_OPS } : {}) };
       if (key === 'goal') return goals ? [{ ...field, options: GOAL_STATES.map((g) => ({ value: g, label: GOAL_STATE_LABELS[g] })) }] : [];
-      if (key === without || (options[key].length < 2 && !ticked.has(key))) return [];
+      if (left.has(key) || (options[key].length < 2 && !ticked.has(key))) return [];
       return [{ ...field, options: options[key] }];
     });
-  }, [sessions, data, filter.value, rows, without, goals]);
+  }, [sessions, data, filter.value, values, without, goals]);
 }
 
 /** The Filter button. `shown`: what the phone sheet's button says it will show, e.g. "12 sessions". */

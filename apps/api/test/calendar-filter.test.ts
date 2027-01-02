@@ -7,6 +7,7 @@ import {
   setQuickFilterValues,
   type CalendarFilter,
   type CalendarFilterField,
+  type CalendarFilterValues,
   type CalendarSession,
   type GoalState,
 } from '@vitalhis/shared';
@@ -40,6 +41,12 @@ const data = {
   disciplines: [{ id: 'd-aba', name: 'ABA' }, { id: 'd-speech', name: 'Speech' }],
   staff: [{ id: 't-1', name: 'Ana' }, { id: 't-2', name: 'Bob' }],
   clients: [{ id: 'c-1', name: 'Alpha Client' }, { id: 'c-2', name: 'Beta Client' }],
+};
+const every: CalendarFilterValues = {
+  location: ['East', 'North'],
+  room: ['1'],
+  service: ['Assessment'],
+  status: [{ label: 'No Show', kind: 'other' }, { label: 'Scheduled', kind: 'scheduled' }],
 };
 const matching = (values: Parameters<typeof filterOf>[0]) => all.filter((s) => matchesCalendarFilter(s, filterOf(values))).map((s) => s.id);
 
@@ -148,33 +155,35 @@ describe('rows with an advanced filter', () => {
 
 describe('what the calendar filter offers', () => {
   it('lists the values in the dates shown with their counts, not set last', () => {
-    const o = calendarFilterOptions(all, data, filterOf({}));
+    const o = calendarFilterOptions(all, data, filterOf({}), every);
     expect(o.location).toEqual([
+      { value: 'East', label: 'East', count: 0 },
       { value: 'North', label: 'North', count: 2 },
       { value: 'South', label: 'South', count: 1 },
       { value: '', label: 'Not set', count: 1 },
     ]);
-    expect(o.type.map((x) => x.label)).toEqual(['Recurring', 'One-time', 'Not set']);
-    expect(o.status.map((x) => x.label)).toEqual(['Draft', 'Scheduled', 'Late Cancellation', 'Not set']);
-    expect(o.room.map((x) => x.label)).toEqual(['2', '10', 'Not set']);
-    expect(o.staff.map((x) => x.label)).toEqual(['Ana', 'No staff']);
+    expect(o.type.map((x) => x.label)).toEqual(['Recurring', 'One-time', 'Coverage', 'Not set']);
+    expect(o.status.map((x) => x.label)).toEqual(['Draft', 'Scheduled', 'Late Cancellation', 'No Show', 'Not set']);
+    expect(o.room.map((x) => x.label)).toEqual(['1', '2', '10', 'Not set']);
+    expect(o.service).toContainEqual({ value: 'Assessment', label: 'Assessment', count: 0 });
   });
 
-  it('lists everyone for the view with a row each', () => {
-    expect(calendarFilterOptions(all, data, filterOf({}), 'staff').staff).toEqual([
+  it('lists everyone, also with no session in the dates', () => {
+    expect(calendarFilterOptions(all, data, filterOf({}), every).staff).toEqual([
       { value: 't-1', label: 'Ana', count: 3 },
       { value: 't-2', label: 'Bob', count: 0 },
       { value: '', label: 'No staff', count: 1 },
     ]);
+    expect(calendarFilterOptions([], data, filterOf({}), every).client.map((x) => x.label)).toEqual(['Alpha Client', 'Beta Client']);
   });
 
   it('keeps a ticked value listed when the dates change', () => {
-    const o = calendarFilterOptions([plain], data, filterOf({ location: ['South'], client: ['c-2'], staff: ['t-9'] }));
+    const o = calendarFilterOptions([plain], data, filterOf({ location: ['South'], client: ['c-2'], staff: ['t-9'] }), every);
     expect(o.location).toContainEqual({ value: 'South', label: 'South', count: 0 });
     expect(o.client).toContainEqual({ value: 'c-2', label: 'Beta Client', count: 0 });
     expect(o.staff).toContainEqual({ value: 't-9', label: 'Not in these dates', count: 0 });
     // Inside a group too.
-    const grouped = calendarFilterOptions([plain], data, { match: 'all', items: [{ match: 'any', conditions: [{ field: 'location', op: 'is_not', values: ['South'] }] }] });
+    const grouped = calendarFilterOptions([plain], data, { match: 'all', items: [{ match: 'any', conditions: [{ field: 'location', op: 'is_not', values: ['South'] }] }] }, every);
     expect(grouped.location).toContainEqual({ value: 'South', label: 'South', count: 0 });
   });
 });

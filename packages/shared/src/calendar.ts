@@ -160,3 +160,12 @@ export const calendarResponseSchema = z.object({
   own: z.object({ linkedStaff: z.number().int() }).optional(),
 });
 export type CalendarResponse = z.infer<typeof calendarResponseSchema>;
+
+/** GET /api/calendar/filter-values: what the calendar's Filter lists whatever the dates. No client or staff names. */
+export const calendarFilterValuesSchema = z.object({
+  location: z.array(z.string()),
+  room: z.array(z.string()),
+  service: z.array(z.string()),
+  status: z.array(z.object({ label: z.string(), kind: z.enum(SESSION_STATUS_KINDS) })),
+});
+export type CalendarFilterValues = z.infer<typeof calendarFilterValuesSchema>;

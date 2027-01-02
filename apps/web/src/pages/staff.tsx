@@ -109,6 +109,7 @@ import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { servicesQuery } from '@/components/client-services';
 import { usePhone } from '@/lib/use-media';
 import { TIGHT, ToolRow } from '@/components/data-table/tool-row';
 import { cn } from '@/lib/utils';
@@ -339,12 +340,16 @@ export function StaffPage() {
     [],
   );
 
+  // The Service filter lists every service, also one nobody offers yet.
+  const seesCatalogue = useCan('clients.read');
+  const catalogue = useQuery({ ...servicesQuery, enabled: allowed && seesCatalogue }).data?.services;
+
   const filterFields = useMemo<FilterFieldDef<StaffFilterField>[]>(() => {
     const all = data?.staff ?? [];
     const activeCount = all.filter((s) => s.active).length;
     // Values with how many staff have each; the empty value is "none".
-    const counted = (values: (s: StaffMember) => string[], none: string) => {
-      const counts = new Map<string, number>();
+    const counted = (values: (s: StaffMember) => string[], none: string, every: readonly string[] = []) => {
+      const counts = new Map<string, number>(every.map((v) => [v, 0]));
       let empty = 0;
       for (const s of all) {
         const list = values(s);
@@ -352,7 +357,7 @@ export function StaffPage() {
         for (const v of new Set(list)) counts.set(v, (counts.get(v) ?? 0) + 1);
       }
       const options = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, label: value, count }));
-      return empty ? [...options, { value: '', label: none, count: empty }] : options;
+      return [...options, { value: '', label: none, count: empty }];
     };
     const setCounts = (has: (s: StaffMember) => unknown) => SET_OPTIONS.map((o) => ({ ...o, count: all.filter((s) => setOrNot(has(s)) === o.value).length }));
     return [
@@ -387,7 +392,7 @@ export function StaffPage() {
           { value: 'left', label: 'Last day passed', count: all.filter((s) => leavingState(s, leavingSoonDays) === 'left').length },
         ],
       },
-      { key: 'services', label: 'Service', kind: 'enum', icon: Stethoscope, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => notEnded(s.services, today).map((x) => x.name), 'No services') },
+      { key: 'services', label: 'Service', kind: 'enum', icon: Stethoscope, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => notEnded(s.services, today).map((x) => x.name), 'No services', catalogue?.filter((x) => x.active && x.kind === 'client').map((x) => x.name)) },
       { key: 'account', label: 'App account', kind: 'enum', icon: UserCog, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => (s.user ? [s.user.name] : []), 'No account') },
       {
         key: 'serviceCheck',
@@ -437,7 +442,7 @@ export function StaffPage() {
       { key: 'recentHours', label: `Hours (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Clock, unit: 'h' },
       { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock },
     ];
-  }, [data, missingOf, today, whereTheyWork]);
+  }, [data, missingOf, today, whereTheyWork, catalogue]);
 
   // Filtered by search + filterTree (minus the tab), used for tab counts.
   const baseFiltered = useMemo(() => {
