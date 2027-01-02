@@ -113,7 +113,7 @@ export function statusPreviewMessage(args: {
         return null;
       case 'free':
         return {
-          text: seesBilling ? `Free this month: saved as “${s.status}”, not billed.` : `Free this month: saved as “${s.status}”.`,
+          text: seesBilling ? 'Uses the free emergency cancellation: not billed.' : 'Uses the free emergency cancellation.',
           tone: 'muted',
         };
       case 'free_over_limit':

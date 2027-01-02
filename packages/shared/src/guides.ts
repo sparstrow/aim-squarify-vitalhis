@@ -1492,7 +1492,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'A session’s status is More than 24hr Notice, Free Emergency Cancellation, Therapist Cancellation, Therapist time off or Holiday', shows: 'It’s never invoiced, even when it’s marked billable. It’s listed under Not on an invoice.' },
+      { when: 'A session used the free emergency cancellation, or its status is More than 24hr Notice, Therapist Cancellation, Therapist time off or Holiday', shows: 'It’s never invoiced, even when it’s marked billable. It’s listed under Not on an invoice.' },
       { when: 'A session’s status is To Be Confirmed', shows: 'It waits under Review first. The client’s other sessions can be invoiced meanwhile; if you confirm it later, it goes on a second invoice.' },
       { when: 'A session has no status', shows: 'It counts as completed and is billed. On a cancellation fee service it goes on the late fee invoice.' },
       { when: 'A session is shorter or longer than a quarter of an hour', shows: 'Its time is rounded to the nearest 15 minutes on the invoice. The session keeps its real time.' },
@@ -2992,7 +2992,7 @@ export const GUIDES: Guide[] = [
     prereqs: [{ text: 'Know how to set a session’s status in Appointments or on the calendar.', guide: 'session-status' }],
     steps: [
       {
-        text: 'Open Settings → Cancellations and check the two status lists: the ones that are never billed (such as more than 24 hours’ notice, free emergency, or therapist cancellations) and the late ones that charge a fee (such as less than 24 hours’ notice or No Show).',
+        text: 'Open Settings → Cancellations and check the two status lists: the ones that are never billed (such as more than 24 hours’ notice, or therapist cancellations) and the late ones that charge a fee (such as less than 24 hours’ notice or No Show).',
         shot: { src: 'cancellation-settings.png', caption: 'Settings → Cancellations: the policy switch and status lists.' },
       },
       {
@@ -3007,7 +3007,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cancellation-preview.png', caption: 'The preview line and the tick box under Status before saving.' },
       },
       {
-        text: 'For a late cancellation or no-show, check the box Use the free emergency cancellation. It is ticked by itself when the client still has one that month. Untick it to charge the fee and keep the free one for later in the month.',
+        text: 'For a late cancellation or no-show, check the box Use the free emergency cancellation. It is ticked by itself when the client still has one that month. Untick it to charge the fee and keep the free one for later in the month. To change your mind later, open the session again and tick or untick it: the status stays as it is.',
         shot: { src: 'cancellation-unticked.png', caption: 'Unticked: the fee applies and the client keeps the free one.' },
       },
       {
@@ -3018,7 +3018,15 @@ export const GUIDES: Guide[] = [
     situations: [
       {
         when: 'A client has their first late cancellation or no-show this month',
-        shows: 'The status is saved as Free Emergency Cancellation, the session is marked not billed, and the service stays as it was.',
+        shows: 'The session keeps the status you picked and shows (Free) after it. It’s marked not billed, and the service stays as it was. In Clockify, its Free Emergency Cancellation switch is on.',
+      },
+      {
+        when: 'You look for Free Emergency Cancellation in the Status list',
+        shows: 'It isn’t there any more: pick the late cancellation or No Show, and use the box. Older sessions that have it still count as free.',
+      },
+      {
+        when: 'Someone turns the switch on in Clockify',
+        shows: 'It counts after the next sync, if the session has a late cancellation or no-show status. The billing isn’t changed: set it in Clockify, or use the box here instead.',
       },
       {
         when: 'The client has none left this month',

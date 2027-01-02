@@ -62,6 +62,7 @@ interface Row {
   location: string | null;
   room: string | null;
   session_status: string | null;
+  free_cancellation: boolean;
 }
 
 const typeLabel = (t: SessionType | undefined) => (t ? SESSION_TYPE_LABELS[t] : null);
@@ -184,7 +185,7 @@ function sortSql(sort: AppointmentSort | undefined, tz: string, statusExpr: stri
 }
 
 const APPOINTMENT_SELECT_COLUMNS = `id, workspace_id, start_at, end_at, duration_seconds, project_name, task_name, user_name,
-              billable, amount_cents, currency, location, room, session_status`;
+              billable, amount_cents, currency, location, room, session_status, free_cancellation`;
 
 const billingOnly = () => new HttpError(403, 'billing_only', 'Session amounts need billing access.');
 const billableOnly = () => new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');

@@ -23,8 +23,9 @@ export type CancellationKind = (typeof CANCELLATION_KINDS)[number];
  * Which kind a session is, or null when it went ahead, or the clinic was closed. Names come from the
  * cancellation rules and the name rules in Settings, never from here.
  */
-export function cancellationKind(s: { status: string | null; serviceName: string | null }, rules: NameRules, policy: StatusBilling): CancellationKind | null {
+export function cancellationKind(s: { status: string | null; serviceName: string | null; /** Its free emergency cancellation switch counts. */ free?: boolean }, rules: NameRules, policy: StatusBilling): CancellationKind | null {
   const { status } = s;
+  if (s.free) return 'free';
   if (!status || normName(status) === normName(rules.completedStatus)) return startsWithAny(s.serviceName, rules.cancellationServices) ? 'late' : null;
   if (isHolidayStatus(status, rules)) return null;
   if (isTherapistOff(status, rules) || startsWithAny(status, rules.therapistCancelStatuses)) return 'therapist';

@@ -346,7 +346,7 @@ await q(`INSERT INTO client_goals (client_id, discipline_id, unit, amount, sessi
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;
-async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { billable?: boolean; status?: string | null; type?: 'Standing' | 'One-time' | 'Coverage'; covers?: string } = {}) {
+async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { billable?: boolean; status?: string | null; type?: 'Standing' | 'One-time' | 'Coverage'; covers?: string; /** Its free emergency cancellation switch is on. */ free?: boolean } = {}) {
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
@@ -370,13 +370,14 @@ async function entry(c: string | null, service: string, st: string, date: string
       { customFieldId: 'demo-room-field', value: room },
       ...(status ? [{ customFieldId: 'demo-status-field', value: status }] : []),
       ...(opts.type ? [{ customFieldId: 'demo-type-field', value: opts.type }] : []),
+      ...(opts.free ? [{ customFieldId: 'demo-free-field', value: true }] : []),
     ],
   };
   await q(
     `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
-       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, location, room, session_status, raw, source_hash, session_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, 'demo', $19) RETURNING id`,
-    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, l, room, status, raw, opts.type ?? null],
+       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, location, room, session_status, raw, source_hash, session_type, free_cancellation)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, 'demo', $19, $20) RETURNING id`,
+    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, l, room, status, raw, opts.type ?? null, opts.free ?? false],
   );
   if (opts.covers) await q(`INSERT INTO session_coverage (entry_id, covered_staff_id, created_by) SELECT id, $2, $3 FROM clockify_time_entries WHERE clockify_id = $1 RETURNING entry_id AS id`, [clockifyId, staff[opts.covers]!.id, ownerId]);
   return clockifyId;
@@ -462,7 +463,7 @@ for (const [i, [c, year]] of Object.entries(A_YEAR).entries()) {
       const id = await add(day, { status: 'Therapist Cancellation', billable: false });
       if (id) await q(`INSERT INTO session_time_off_decisions (entry_id, action, decided_by) SELECT id, $2, $3 FROM clockify_time_entries WHERE clockify_id = $1 RETURNING entry_id AS id`, [id, i % 2 ? 'declined' : 'clinic_cancelled', ownerId]);
     }
-    if (Number(what) >= 1) await add(day, { status: 'Free Emergency Cancellation', billable: false });
+    if (Number(what) >= 1) await add(day, { status: 'Cancellation - Less than 24hr Notice (Billable)', billable: false, free: true });
     if (Number(what) >= 2) await add(day + 4, { status: 'Cancellation - Less than 24hr Notice (Billable)' });
     if (Number(what) >= 3) await add(day + 8, { status: 'No Show' });
   }

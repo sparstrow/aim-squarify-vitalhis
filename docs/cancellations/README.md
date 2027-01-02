@@ -9,7 +9,7 @@
 |---|---|
 | none | No status, or the completed one, unless the service is a cancellation fee (then *Late*); the holiday status; a status that is neither cancelled nor late |
 | By the therapist | `therapistCancelStatuses` or `therapistOffStatus` |
-| Free emergency | `freeStatus` |
+| Free emergency | The [switch](../cancellation-policy/README.md#the-switch-in-clockify) on a late status, or `freeStatus` |
 | Late | `clientLateStatus` or `lateFee`, and a cancelled status |
 | No show | The same, but not a cancelled status: nobody came |
 | Enough notice | `clientCancelStatus` or `notBilled` |

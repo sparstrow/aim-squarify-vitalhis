@@ -19,6 +19,7 @@ import {
   isHolidayStatus,
   isTherapistOff,
   startsWithAny,
+  type StatusBilling,
   statusPreviewSchema,
   type AppointmentCreateResult,
   type AppointmentBulkDeleteResult,
@@ -55,7 +56,7 @@ import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } f
 import { bookSession } from '../lib/book-session.ts';
 import { isServicePaused, SERVICE_PAUSED_TEXT } from '../lib/service-hold.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
-import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadClinicSettings, loadNameRules, loadStatusBilling, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { offeredOnSql } from '../lib/staff-offers.ts';
 import { closedMessage, holidayOption, loadClosedDays } from '../lib/holidays.ts';
@@ -69,7 +70,7 @@ import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '..
 import { createStandingScope } from './standing-scope.ts';
 import { markOff, timeOffSessionRoutes } from './time-off-sessions.ts';
 import { isTherapistOut, loadTimeOffInfo, saveTimeOffDecision } from '../lib/time-off-sessions.ts';
-import { deleteSession, readFreshEntry, safeClockifyError } from '../lib/clockify-entry.ts';
+import { deleteSession, isOn, readFreshEntry, safeClockifyError } from '../lib/clockify-entry.ts';
 import { linkBooked, seriesKinds } from '../lib/booked-series.ts';
 import { sessionPeople } from '../lib/session-people.ts';
 import { addStanding, autoSessionsOn, previewAddStanding, startBookedStanding } from '../lib/add-standing.ts';
@@ -108,6 +109,8 @@ export interface EntryRow {
   location: string | null;
   room: string | null;
   session_status: string | null;
+  /** A late cancellation or no-show that used the client's free one (the switch in Clockify). */
+  free_cancellation: boolean;
   /** The Session Type saved in Clockify, as written there. */
   session_type: string | null;
   status_undo: unknown;
@@ -115,7 +118,7 @@ export interface EntryRow {
 }
 
 const ROW_COLUMNS = `id, workspace_id, clockify_id, start_at, end_at, duration_seconds, clockify_project_id, project_name,
-  clockify_task_id, task_name, user_name, clockify_user_id, billable, rate_cents, amount_cents, currency, location, room, session_status, session_type, status_undo, raw`;
+  clockify_task_id, task_name, user_name, clockify_user_id, billable, rate_cents, amount_cents, currency, location, room, session_status, free_cancellation, session_type, status_undo, raw`;
 
 /** The full state a session should end up in. */
 export interface Target {
@@ -130,8 +133,10 @@ export interface Target {
   /** The type to save (null clears it) and who it covers for (null = nobody, or not known). Left out: as it is. */
   type?: SessionType | null;
   coveringFor?: string | null;
-  /** False: a late cancellation is charged, and the client's free one is kept. */
+  /** False: a late cancellation is charged, and the client's free one is kept. On one that is late already: change which. */
   useFree?: boolean;
+  /** What the cancellation policy decided: turn the free emergency cancellation switch on or off. Left out: as it is, or off with another status. */
+  free?: boolean;
 }
 
 export async function appointmentEditRoutes(
@@ -200,11 +205,16 @@ export async function appointmentEditRoutes(
       throw new HttpError(409, 'not_configured', 'Session status isn’t set up for this clinic.');
     }
   };
-  async function resolveStatus(ws: string, picked: string, billable: boolean): Promise<string> {
+  /** With the switch in Clockify, a free one is ticked, never picked as a status. */
+  const freeSwitch = !!config.clockify.freeFieldId;
+  const isFreeStatus = (status: string, policy: StatusBilling) => freeSwitch && normName(status) === normName(policy.freeStatus);
+  /** `now`: the status it has, which can stay even when it's no longer one to pick. */
+  async function resolveStatus(ws: string, picked: string, billable: boolean, policy: StatusBilling, now: string | null = null): Promise<string> {
     const hit =
       pickStatus((await statusOptions(ws, false)).values, picked, billable) ??
       pickStatus((await statusOptions(ws, true)).values, picked, billable);
     if (!hit) throw new HttpError(400, 'bad_choice', 'Pick a status from the list.');
+    if (hit !== now && isFreeStatus(hit, policy)) throw new HttpError(400, 'free_is_ticked', 'Pick the late cancellation or no-show status, and use the free emergency cancellation with it.');
     return hit;
   }
 
@@ -288,7 +298,7 @@ export async function appointmentEditRoutes(
   app.get('/api/appointments/edit-options', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const { workspaceId } = z.object({ workspaceId: z.string().max(64) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
-    const [clients, statusOpts, labels] = await Promise.all([projects(workspaceId), statusOptions(workspaceId), typeLabels(workspaceId)]);
+    const [clients, statusOpts, labels, policy] = await Promise.all([projects(workspaceId), statusOptions(workspaceId), typeLabels(workspaceId), loadStatusBilling(db)]);
     const therapists = await db.query<{ id: string; name: string }>(`SELECT id, name FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name), id`, [workspaceId]);
     const billable = seesBillable(req);
     await writeAudit(db, {
@@ -301,7 +311,7 @@ export async function appointmentEditRoutes(
     });
     const body: EditOptions = {
       clients,
-      statuses: statusOpts.values.map((v) => statusFor(v, billable)),
+      statuses: statusOpts.values.filter((v) => !isFreeStatus(v, policy)).map((v) => statusFor(v, billable)),
       defaultStatus: statusOpts.defaultValue ? statusFor(statusOpts.defaultValue, billable) : null,
       typesOn: PICKABLE_SESSION_TYPES.every((t) => labels[t]),
       therapists: therapists.rows,
@@ -439,6 +449,8 @@ export async function appointmentEditRoutes(
     const covers = t.coveringFor === undefined ? covered : t.coveringFor;
     if (covers && covers !== covered) await checkCovered(ws, covers, row.clockify_user_id);
 
+    // The policy says; without it another status drops the free one.
+    const free = t.free ?? (t.status === row.session_status && row.free_cancellation);
     // Which fields change - names only, for the audit log.
     const changed = [
       new Date(t.start).getTime() !== row.start_at.getTime() && 'start',
@@ -449,6 +461,7 @@ export async function appointmentEditRoutes(
       t.location !== row.location && 'location',
       t.room !== row.room && 'room',
       t.status !== row.session_status && 'status',
+      free !== row.free_cancellation && 'freeCancellation',
       label !== row.session_type && 'type',
     ].filter((x): x is string => !!x);
     // Who was covered is kept here only: nothing to write to Clockify for it.
@@ -521,6 +534,9 @@ export async function appointmentEditRoutes(
     if (changed.includes('room')) setField(config.clockify.roomFieldId, t.room);
     if (changed.includes('status')) setField(config.clockify.statusFieldId, t.status);
     if (changed.includes('type')) setField(config.clockify.typeFieldId, label);
+    // Also when only the status changes: a switch left on in Clockify would count again with a later late status.
+    const { freeFieldId } = config.clockify;
+    if (freeFieldId && (changed.includes('status') || changed.includes('freeCancellation')) && isOn(fields.get(freeFieldId)) !== free) fields.set(freeFieldId, free);
 
     const update: Parameters<ClockifyClient['updateEntry']>[2] = {
       start: new Date(t.start).toISOString(),
@@ -553,7 +569,7 @@ export async function appointmentEditRoutes(
                 clockify_task_id = $7, task_name = $8, billable = $9, location = $10, room = $11,
                 session_status = $12, amount_cents = $13, source_hash = '', last_changed_at = now(),
                 raw = $14::jsonb,
-                status_undo = CASE WHEN $15::boolean THEN $16::jsonb ELSE status_undo END, session_type = $17
+                status_undo = CASE WHEN $15::boolean THEN $16::jsonb ELSE status_undo END, session_type = $17, free_cancellation = $18
           WHERE id = $1
           RETURNING ${ROW_COLUMNS}`,
         [
@@ -585,6 +601,7 @@ export async function appointmentEditRoutes(
           writeUndo,
           statusUndo ? JSON.stringify(statusUndo) : null,
           label,
+          free,
         ],
       );
       if (covers !== covered) await saveCoverage(tx, row.id, covers, req.auth!.user.id);
@@ -597,6 +614,9 @@ export async function appointmentEditRoutes(
     });
     return { status: 'updated', row: updated };
   }
+
+  /** Is it late already, so its free emergency cancellation can be ticked or unticked as it is? */
+  const canTick = (row: EntryRow, policy: StatusBilling) => freeSwitch && startsWithAny(row.session_status, [policy.clientLateStatus, ...policy.lateFee]);
 
   /**
    * Runs the cancellation policy (when enabled and only status changed on a client session) and
@@ -624,7 +644,9 @@ export async function appointmentEditRoutes(
       const before = marked && !settings.statusBilling.enabled ? undoBefore(row) : null;
       if (before) return applyEdit(req, row, { ...baseTarget, ...before }, settings.nameRules, { ...extra, policy: 'restored' }, null, closedDays);
     }
-    if (!settings.statusBilling.enabled || !statusChanged || !row.clockify_project_id) {
+    // The tick box on a session that is late already: free after all, or charged after all.
+    const ticked = !statusChanged && canTick(row, settings.statusBilling) && baseTarget.useFree !== undefined && baseTarget.useFree !== row.free_cancellation;
+    if (!settings.statusBilling.enabled || !(statusChanged || ticked) || !row.clockify_project_id) {
       return applyEdit(req, row, baseTarget, settings.nameRules, extra, undefined, closedDays);
     }
     const manualBilling =
@@ -648,12 +670,13 @@ export async function appointmentEditRoutes(
           tasks,
           statusOptions,
           useFree: baseTarget.useFree,
+          freeSwitch,
         },
       );
       const saved = await applyEdit(
         req,
         row,
-        { ...baseTarget, taskId: decision.taskId, billable: decision.billable, status: decision.status },
+        { ...baseTarget, taskId: decision.taskId, billable: decision.billable, status: decision.status, ...(freeSwitch ? { free: decision.outcome === 'free' } : {}) },
         settings.nameRules,
         { ...extra, policy: decision.outcome, ...(decision.freeChoice?.left && decision.outcome !== 'free' ? { freeDeclined: true } : {}) },
         decision.statusUndo,
@@ -741,7 +764,7 @@ export async function appointmentEditRoutes(
 
     const statusByWs = new Map<string, string>();
     for (const ws of new Set(existingIds.map((id) => byId.get(id)!.workspace_id))) {
-      statusByWs.set(ws, await resolveStatus(ws, rawStatus, canSeeBillable));
+      statusByWs.set(ws, await resolveStatus(ws, rawStatus, canSeeBillable, settings.statusBilling, existingIds.length === 1 ? byId.get(existingIds[0]!)!.session_status : null));
     }
 
     const byResult = new Map<string, StatusPreviewResponse['sessions'][number]>();
@@ -767,7 +790,8 @@ export async function appointmentEditRoutes(
         const simulated = new Map<string, SimulatedSession>();
         for (const row of list) {
           const picked = statusByWs.get(row.workspace_id)!;
-          if (!row.clockify_project_id || picked === row.session_status) {
+          const same = picked === row.session_status;
+          if (!row.clockify_project_id || (same && !canTick(row, settings.statusBilling))) {
             byResult.set(row.id, { id: row.id, outcome: 'none', status: statusFor(picked, canSeeBillable), service: null, free: null });
             continue;
           }
@@ -784,9 +808,16 @@ export async function appointmentEditRoutes(
               statusOptions,
               simulated,
               assumeBillable: !canSeeBillable,
-              useFree,
+              useFree: same ? (useFree ?? row.free_cancellation) : useFree,
+              freeSwitch,
             },
           );
+          // Late already: nothing happens until the tick box changes.
+          if (same && (useFree === undefined || useFree === row.free_cancellation)) {
+            const free = decision.freeChoice && { ...decision.freeChoice, left: decision.freeChoice.left || row.free_cancellation, on: row.free_cancellation };
+            byResult.set(row.id, { id: row.id, outcome: 'none', status: statusFor(picked, canSeeBillable), service: null, free });
+            continue;
+          }
           simulated.set(row.id, {
             workspaceId: row.workspace_id,
             projectId: row.clockify_project_id,
@@ -799,7 +830,7 @@ export async function appointmentEditRoutes(
             outcome: visiblePreviewOutcome(decision.outcome, canSeeBillable),
             status: statusFor(decision.status, canSeeBillable),
             service: decision.serviceName,
-            free: decision.freeChoice,
+            free: decision.freeChoice && { ...decision.freeChoice, left: decision.freeChoice.left || (same && row.free_cancellation), on: same && row.free_cancellation },
           });
         }
       }
@@ -825,7 +856,7 @@ export async function appointmentEditRoutes(
     needStatusField(u.status);
     needClockify();
     const [row, settings] = await Promise.all([loadRow(id), loadClinicSettings(db)]);
-    const nextStatus = u.status !== undefined ? await resolveStatus(row.workspace_id, u.status, seesBillable(req)) : row.session_status;
+    const nextStatus = u.status !== undefined ? await resolveStatus(row.workspace_id, u.status, seesBillable(req), settings.statusBilling, row.session_status) : row.session_status;
     const target: Target = {
       ...u,
       billable: u.billable ?? row.billable,
@@ -884,7 +915,7 @@ export async function appointmentEditRoutes(
           throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');
       }
       if (c.status !== undefined) {
-        statusByWs.set(ws, await resolveStatus(ws, c.status, seesBillable(req)));
+        statusByWs.set(ws, await resolveStatus(ws, c.status, seesBillable(req), settings.statusBilling));
       }
     }
 
@@ -1112,7 +1143,7 @@ export async function appointmentEditRoutes(
     const room = c.room ?? null;
     let status: string | null = null;
     if (c.status !== undefined) {
-      status = await resolveStatus(ws, c.status, seesBillable(req));
+      status = await resolveStatus(ws, c.status, seesBillable(req), await loadStatusBilling(db));
     } else if (config.clockify.statusFieldId) {
       try {
         status = (await statusOptions(ws)).defaultValue;

@@ -5,13 +5,15 @@ import type { Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
 import { markActor } from '../lib/change-actor.ts';
 import { ClockifyError, reportEntrySchema, type ClockifyClient, type ProjectForSync } from './client.ts';
+import type { StatusBilling } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { syncStaff } from './staff.ts';
 import { fillServicesFromReport } from './services-fill.ts';
 import { refreshServiceState } from './service-usage.ts';
 import { dropStaleCoverage } from '../lib/session-type.ts';
 import { dropStaleTimeOff } from '../lib/time-off-sessions.ts';
-import { loadNameRules } from '../lib/clinic-settings.ts';
+import { loadNameRules, loadStatusBilling } from '../lib/clinic-settings.ts';
+import { isLateSql } from '../lib/status-billing.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { recordPrices } from '../lib/pricing.ts';
 
@@ -170,20 +172,29 @@ const customFieldText = (param: string) => `NULLIF(regexp_replace(trim((
        LIMIT 1
     )), '[[:space:]]+', ' ', 'g'), '')`;
 
+/** Is a switch on, on the raw entry? */
+const customFieldOn = (param: string) => `EXISTS (
+      SELECT 1
+        FROM jsonb_array_elements(
+               CASE WHEN jsonb_typeof(raw->'customFields') = 'array' THEN raw->'customFields' ELSE '[]'::jsonb END
+             ) AS cf
+       WHERE cf->>'customFieldId' = ${param}::text AND lower(cf->>'value') = 'true')`;
+
 /**
- * Re-derives location ($2), room ($3), session_status ($4) and session_type ($5) from every entry in the workspace ($1),
+ * Re-derives location ($2), room ($3), session_status ($4), session_type ($5) and free_cancellation ($6) from every entry in the workspace ($1),
  * so a changed field id, or a value filled in later in Clockify, shows up on the next sync.
  * Only rows that differ are written.
  */
-const CUSTOM_FIELDS_SQL = `
+const customFieldsSql = (policy: StatusBilling) => `
   UPDATE clockify_time_entries t
-     SET location = d.loc, room = d.room, session_status = d.status, session_type = d.type
+     SET location = d.loc, room = d.room, session_status = d.status, session_type = d.type, free_cancellation = d.free AND ${isLateSql('d.status', policy)}
     FROM (
-      SELECT id, ${customFieldText('$2')} AS loc, ${customFieldText('$3')} AS room, ${customFieldText('$4')} AS status, ${customFieldText('$5')} AS type
+      SELECT id, ${customFieldText('$2')} AS loc, ${customFieldText('$3')} AS room, ${customFieldText('$4')} AS status, ${customFieldText('$5')} AS type, ${customFieldOn('$6')} AS free
         FROM clockify_time_entries
        WHERE workspace_id = $1
     ) d
-   WHERE t.id = d.id AND (t.location IS DISTINCT FROM d.loc OR t.room IS DISTINCT FROM d.room OR t.session_status IS DISTINCT FROM d.status OR t.session_type IS DISTINCT FROM d.type)`;
+   WHERE t.id = d.id AND (t.location IS DISTINCT FROM d.loc OR t.room IS DISTINCT FROM d.room OR t.session_status IS DISTINCT FROM d.status OR t.session_type IS DISTINCT FROM d.type
+          OR t.free_cancellation <> (d.free AND ${isLateSql('d.status', policy)}))`;
 
 const RECORD_COLUMNS = `
   clockify_id text, clockify_user_id text, user_name text, clockify_project_id text, project_name text,
@@ -500,7 +511,8 @@ export async function syncWorkspace(
           result.removed = removed.rowCount ?? 0;
           // Location, room and status come from custom fields: re-derive them for the whole workspace,
           // so existing rows follow a change of field id.
-          await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId, deps.config.clockify.typeFieldId]);
+          const { locationFieldId, roomFieldId, statusFieldId, typeFieldId, freeFieldId } = deps.config.clockify;
+          await client.query(customFieldsSql(await loadStatusBilling(client)), [workspaceId, locationFieldId, roomFieldId, statusFieldId, typeFieldId, freeFieldId]);
           await dropStaleCoverage(client, workspaceId);
           await dropStaleTimeOff(client, workspaceId, await loadNameRules(client));
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency, listedAt);

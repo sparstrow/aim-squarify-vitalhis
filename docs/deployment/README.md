@@ -41,7 +41,7 @@ Pushes to the deployed branch now redeploy automatically.
 | `CLINIC_TIME_ZONE` | `America/Toronto` |
 | `CLOCKIFY_API_KEY` | the Clockify API key (secret) |
 | `CLOCKIFY_WORKSPACE_IDS` | same as the dev `.env` |
-| `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID`, `CLOCKIFY_STATUS_FIELD_ID`, `CLOCKIFY_TYPE_FIELD_ID` | same as the dev `.env` |
+| `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID`, `CLOCKIFY_STATUS_FIELD_ID`, `CLOCKIFY_TYPE_FIELD_ID`, `CLOCKIFY_FREE_FIELD_ID` | same as the dev `.env` |
 | `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID` | the Square access token (secret) and location id, for [invoices](../invoices/README.md). Leave both out for no invoicing |
 | `SQUARE_ENVIRONMENT` | `sandbox` for Square's test account, `production` to bill real families |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | optional, for [Ask VitalHIS](../ai-chat/README.md) (the key is secret). Needs a health-privacy agreement with the provider first |

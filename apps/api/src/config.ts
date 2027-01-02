@@ -37,6 +37,7 @@ const envSchema = z.object({
   CLOCKIFY_ROOM_FIELD_ID: z.string().max(64).optional(),
   CLOCKIFY_STATUS_FIELD_ID: z.string().max(64).optional(),
   CLOCKIFY_TYPE_FIELD_ID: z.string().max(64).optional(),
+  CLOCKIFY_FREE_FIELD_ID: z.string().max(64).optional(),
   CLINIC_TIME_ZONE: z.string().default('America/Toronto'),
   // Invite emails. Without SMTP_URL nothing is sent and the invite link is shown to the owner to share.
   SMTP_URL: z.string().optional(),
@@ -136,6 +137,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       roomFieldId: e.CLOCKIFY_ROOM_FIELD_ID?.trim() || null,
       statusFieldId: e.CLOCKIFY_STATUS_FIELD_ID?.trim() || null,
       typeFieldId: e.CLOCKIFY_TYPE_FIELD_ID?.trim() || null,
+      /** The on/off field for a free emergency cancellation. Without it, a free one is a Session Status of its own. */
+      freeFieldId: e.CLOCKIFY_FREE_FIELD_ID?.trim() || null,
     },
     timeZone: e.CLINIC_TIME_ZONE,
     mail: {

@@ -271,6 +271,7 @@ export interface MadeRow {
   user_name: string | null;
   clockify_user_id: string | null;
   session_status: string | null;
+  free_cancellation: boolean;
   location: string | null;
   room: string | null;
   start_at: Date;
@@ -282,7 +283,7 @@ export interface MadeRow {
 /** The MadeRow columns of an entry `e` (with `standing` the standing session id expression). */
 export const madeColumns = (standing: string, clientNames?: boolean) =>
   `e.id, e.clockify_id, e.workspace_id, ${standing} AS standing_session_id, ${clientNames ? 'e.project_name' : 'NULL::text'} AS client_name,
-   e.task_name, e.user_name, e.clockify_user_id, e.session_status, e.location, e.room, e.start_at, e.end_at,
+   e.task_name, e.user_name, e.clockify_user_id, e.session_status, e.free_cancellation, e.location, e.room, e.start_at, e.end_at,
    coalesce((e.raw->>'isLocked')::boolean, false) AS locked`;
 
 /**

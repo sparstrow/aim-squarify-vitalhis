@@ -165,6 +165,7 @@ const madeOfEntry = (r: EntryRow): MadeRow => ({
   user_name: r.user_name,
   clockify_user_id: r.clockify_user_id,
   session_status: r.session_status,
+  free_cancellation: r.free_cancellation,
   location: r.location,
   room: r.room,
   start_at: r.start_at,
@@ -282,6 +283,9 @@ export function createStandingScope(kit: EditKit) {
     setField(config.clockify.statusFieldId, target.status);
     const typeName = target.type === undefined ? row.session_type : target.type ? (await kit.typeLabels(row.workspace_id))[target.type] : null;
     setField(config.clockify.typeFieldId, typeName);
+    // A free emergency cancellation goes with its status.
+    const free = row.free_cancellation && target.status === row.session_status;
+    if (config.clockify.freeFieldId && !free) fields.delete(config.clockify.freeFieldId);
     const coveredStaffId = target.coveringFor ?? null;
     if (coveredStaffId === st.id) throw new HttpError(400, 'covers_self', 'A therapist can’t cover for themselves. Pick who was away.');
     const customFields: EntryUpdate['customFields'] = [...fields].map(([customFieldId, value]) => ({ customFieldId, value }));
@@ -320,6 +324,7 @@ export function createStandingScope(kit: EditKit) {
     await withTransaction(db, async (tx) => {
       await followReplacement(tx, row.id, res.id);
       await moveSessionRecords(tx, auditContext(req), row.id, res.id);
+      if (free) await tx.query(`UPDATE clockify_time_entries SET free_cancellation = true WHERE id = $1`, [res.id]);
     });
     const fresh = await kit.loadRow(res.id);
     let oldKept = false;
@@ -565,8 +570,9 @@ export function createStandingScope(kit: EditKit) {
     if ((u.room ?? null) !== (row.room || null)) ch.room = u.room ?? null;
     if (u.status !== undefined && a.nextStatus !== row.session_status && a.nextStatus !== null) {
       ch.status = a.nextStatus;
-      if (u.useFree !== undefined) ch.useFree = u.useFree;
     }
+    // With a new status, or the tick box alone on one that is late already.
+    if (u.useFree !== undefined) ch.useFree = u.useFree;
 
     const tally = new Tally();
     const cancellations: CancellationResult[] = [];
@@ -646,7 +652,7 @@ export function createStandingScope(kit: EditKit) {
     }
 
     // The other sessions, each on its own.
-    const ordered = ch.status !== undefined;
+    const ordered = ch.status !== undefined || ch.useFree !== undefined;
     if (Object.keys(ch).length) {
       const sorted = others.map((r) => r).sort((x, y) => x.start_at.getTime() - y.start_at.getTime());
       const rows = await kit.loadRows(sorted.map((r) => r.id));

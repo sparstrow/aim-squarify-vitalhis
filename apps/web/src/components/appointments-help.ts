@@ -54,7 +54,7 @@ export const APPOINTMENTS_HELP = {
   },
   useFree: {
     title: 'Free emergency cancellation',
-    body: 'Each client gets a set number of free late cancellations or no-shows a month (in Settings, under Cancellations). It’s ticked by itself when the client still has one: the session is saved as free. Untick it to charge the cancellation fee and keep the free one for later in the month.',
+    body: 'Each client gets a set number of free late cancellations or no-shows a month (in Settings, under Cancellations). It’s ticked by itself when the client still has one: the session isn’t billed, and its status says (Free). Untick it to charge the cancellation fee and keep the free one for later in the month. You can change it later too.',
     note: 'It shows for the late statuses only, while the cancellation policy is on. After saving, a pop-up says whether the free one was used and how many are left.',
   },
   statusCreate: {

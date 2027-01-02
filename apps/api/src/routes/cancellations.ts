@@ -35,6 +35,7 @@ interface Row {
   clockify_user_id: string | null;
   user_name: string | null;
   session_status: string | null;
+  free_cancellation: boolean;
   billable: boolean;
 }
 type Found = Row & { kind: CancellationKind; day: string; month: string };
@@ -65,7 +66,7 @@ export async function cancellationsRoutes(app: FastifyInstance, { config, db }: 
 
   async function load(months: readonly string[], rules: NameRules, policy: StatusBilling, clientId: string | null = null): Promise<Found[]> {
     const { rows } = await db.query<Row>(
-      `SELECT e.id, e.start_at, e.end_at, c.id AS client_id, c.name AS client_name, e.task_name, e.clockify_user_id, coalesce(st.name, e.user_name) AS user_name, e.session_status, e.billable
+      `SELECT e.id, e.start_at, e.end_at, c.id AS client_id, c.name AS client_name, e.task_name, e.clockify_user_id, coalesce(st.name, e.user_name) AS user_name, e.session_status, e.free_cancellation, e.billable
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -75,7 +76,7 @@ export async function cancellationsRoutes(app: FastifyInstance, { config, db }: 
       [ws, ...bounds(months), clientId],
     );
     return rows.flatMap((r) => {
-      const kind = cancellationKind({ status: r.session_status, serviceName: r.task_name }, rules, policy);
+      const kind = cancellationKind({ status: r.session_status, serviceName: r.task_name, free: r.free_cancellation }, rules, policy);
       const day = clinicToday(tz, r.start_at);
       return kind ? [{ ...r, kind, day, month: day.slice(0, 7) }] : [];
     });

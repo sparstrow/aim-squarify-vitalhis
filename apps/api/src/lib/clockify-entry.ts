@@ -6,15 +6,18 @@ import { HttpError } from './errors.ts';
 
 /** Reading and deleting one session in Clockify safely: never over someone else's newer change there. */
 
-/** Custom field values as a map; blank and null are the same ("not set"). */
+/** Is a switch's value on? Clockify can send it as text. */
+export const isOn = (value: unknown) => String(value).toLowerCase() === 'true';
+
+/** Custom field values as a map; blank, null and a switch that is off are the same ("not set"). */
 function fieldMap(list: unknown): Map<string, string> {
   const m = new Map<string, string>();
   if (!Array.isArray(list)) return m;
   for (const f of list) {
     if (!f || typeof f !== 'object') continue;
     const { customFieldId, value } = f as { customFieldId?: unknown; value?: unknown };
-    if (typeof customFieldId !== 'string' || value === null || value === undefined || value === '') continue;
-    m.set(customFieldId, JSON.stringify(value));
+    if (typeof customFieldId !== 'string' || value === null || value === undefined || value === '' || value === false || value === 'false') continue;
+    m.set(customFieldId, isOn(value) ? 'true' : JSON.stringify(value));
   }
   return m;
 }

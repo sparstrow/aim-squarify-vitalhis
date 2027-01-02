@@ -39,6 +39,7 @@ interface SessionRow {
   location: string | null;
   room: string | null;
   session_status: string | null;
+  free_cancellation: boolean;
   excluded: boolean;
   gender_rule: boolean;
   locked: boolean;
@@ -69,7 +70,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
               st.id AS staff_id, coalesce(st.name, NULLIF(e.user_name, '')) AS staff_name,
               (st.id IS NOT NULL AND c.id IS NOT NULL AND ${excludedSql('st.id', 'c.id')}) AS excluded,
               (st.id IS NOT NULL AND c.id IS NOT NULL AND ${genderBlockedSql('st.id', 'c.id')}) AS gender_rule,
-              e.location, e.room, e.session_status,
+              e.location, e.room, e.session_status, e.free_cancellation,
               coalesce((e.raw->>'isLocked')::boolean, false) AS locked
          FROM clockify_time_entries e
          LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL

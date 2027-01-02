@@ -105,7 +105,7 @@ import type { Db } from '../db/pool.ts';
 import { CSRF_HEADER } from '../auth/plugin.ts';
 import { addDaysIso, nextWeekday } from './agreed-schedule.ts';
 import type { ReplacedHours } from './hours-requests.ts';
-import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
+import { loadClinicSettings, loadNameRules, loadStatusBilling } from './clinic-settings.ts';
 import { clientSessionsOutside } from './client-availability.ts';
 import { clinicToday, localSpan } from './clinic-time.ts';
 import { countOutside } from './planned-sessions.ts';
@@ -853,18 +853,22 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       location: place.nullable().optional(),
       room: place.nullable().optional(),
       status: z.string().trim().min(1).max(100).optional(),
-      useFreeCancellation: z.boolean().optional().describe('Only with a late cancellation or no-show status. false = charge the fee and keep the client’s free emergency cancellation for later that month: only when the person asks for it. Left out, the free one is used when there is one.'),
+      useFreeCancellation: z.boolean().optional().describe('Only with a late cancellation or no-show status, a new one or the one it has already. false = charge the fee and keep the client’s free emergency cancellation for later that month: only when the person asks for it. true = use it after all. Left out with a new status, the free one is used when there is one.'),
       billable: z.boolean().optional(),
       ...typeInput,
       saveAnyway,
     }),
     run: async (ctx, a) => {
-      if (a.useFreeCancellation !== undefined && a.status === undefined) throw new ToolError('Send the status as well.');
       const { sessionId, saveAnyway: _code, ...changes } = a;
       if (!Object.values(changes).some((v) => v !== undefined)) throw new ToolError('Say what to change.');
       const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${sessionId}`);
       if (!now.endAt) throw new ToolError('This session is still running in Clockify.');
       if (!now.projectId) throw new ToolError('This session has no client, so it can’t be changed here.');
+      if (a.useFreeCancellation !== undefined && a.status === undefined) {
+        // On its own it only means something on a session that is late already.
+        const policy = await loadStatusBilling(ctx.db);
+        if (!ctx.config.clockify.freeFieldId || !startsWithAny(now.savedStatus, [policy.clientLateStatus, ...policy.lateFee])) throw new ToolError('Send the late cancellation or no-show status as well.');
+      }
       const old = when(ctx.config, now.startAt, now.endAt);
       // Only a new time is worked out again: the saved one can have seconds a timer recorded.
       const span =
