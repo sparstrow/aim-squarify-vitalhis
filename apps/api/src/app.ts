@@ -39,6 +39,7 @@ import { programRoutes } from './routes/programs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { myNotificationRoutes } from './routes/my-notifications.ts';
 import { amountsCheckRoutes } from './routes/amounts-check.ts';
+import { cancellationsRoutes } from './routes/cancellations.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { invoiceRoutes } from './routes/invoices.ts';
 import { createSquareClient, type SquareClient } from './square/client.ts';
@@ -204,6 +205,7 @@ export async function buildApp({
   await app.register(myNotificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(amountsCheckRoutes, { config, db });
+  await app.register(cancellationsRoutes, { config, db });
   await app.register(invoiceRoutes, { config, db, square: square !== undefined ? square : config.square ? createSquareClient(config.square) : null });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });

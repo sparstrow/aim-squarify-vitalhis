@@ -491,7 +491,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
         label: 'Cancels or moves one session',
         title: 'A family cancels or moves one session',
         who: 'Anyone who can edit appointments',
-        guides: ['session-status', 'cancellation-policy', 'edit-made-sessions', 'move-sessions'],
+        guides: ['session-status', 'cancellation-policy', 'cancellations', 'edit-made-sessions', 'move-sessions'],
         first: {
           title: 'First, open the session',
           schedule: [
@@ -515,7 +515,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Check the box **Use the free emergency cancellation**. It’s ticked by itself when the client still has one that month. Untick it to charge the fee and keep the free one.',
               'Save, and read the pop-up: it says if the free one was used and how many are left.',
             ],
-            app: 'With the cancellation policy on, the client’s free emergency cancellation is used first, then the fee. The box and the pop-up only show while the policy is on.',
+            app: 'With the cancellation policy on, the client’s free emergency cancellation is used first, then the fee. The box and the pop-up only show while the policy is on. **Cancellations** shows who still has theirs.',
           },
           {
             when: 'Another time that week',

@@ -29,6 +29,7 @@ import {
   INVOICE_STATUS_LABELS,
   LEFT_OFF_LABELS,
   type AmountsCheck,
+  type Cancellations,
   type Invoice,
   type InvoiceList,
   type InvoiceWeek,
@@ -80,6 +81,7 @@ const MAX_ROWS = 200;
 const MAX_NOTES = 50;
 const MAX_TO_CHECK = 25;
 const MAX_INVOICES = 60;
+const MAX_CANCELLED = 120;
 export const FILL_IN = 'Open their profile. On the Overview tab, click the item under Missing information.';
 
 const inList = <T extends string>(values: readonly T[]) => z.enum(values as [T, ...T[]]);
@@ -423,6 +425,25 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
         }
         const { weeks, ...rest } = await read<AmountsCheck>('GET /api/amounts-check');
         return { data: say({ ...rest, weeks: weeks.map(week) }) };
+      },
+    },
+    cancellations: {
+      about: 'one month’s cancelled and missed sessions by kind (free emergency, late, no-show, by the therapist, enough notice), and which clients still have their free emergency cancellation (send from: any date in the month; this month without it)',
+      allowed: can(granted, 'appointments.read'),
+      source: { label: 'Cancellations', to: '/cancellations' },
+      get: async ({ from }) => {
+        const r = await read<Cancellations>(`GET /api/cancellations?${from ? `month=${from.slice(0, 7)}` : ''}`);
+        const now = r.months.find((m) => m.month === r.month);
+        return {
+          data: say({
+            month: r.month,
+            counts: now?.counts,
+            freePerClientPerMonth: r.rules.freePerMonth,
+            sessions: r.sessions.slice(0, MAX_CANCELLED).map((s) => ({ start: s.startAt, client: s.clientName, service: s.serviceName, therapist: s.staffName, kind: s.kind, ...(s.billed === undefined ? {} : { billed: s.billed }), decided: s.timeOff?.state })),
+            stillHaveFreeOne: r.clients.filter((c) => c.left > 0).map((c) => c.name),
+            usedFreeOne: r.clients.filter((c) => c.used > 0).map((c) => c.name),
+          }),
+        };
       },
     },
     invoices: {

@@ -24,6 +24,7 @@ const PAGE_LIST = [
   { to: '/appointments', label: 'Appointments', short: 'Appointments', about: 'Every booked session, in a list', permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/standing-sessions', label: 'Weekly recurring sessions', short: 'Recurring', about: 'The sessions that repeat every week', permission: ['schedule.plan', 'appointments.read_own'] },
   { to: '/programs', label: 'Programs & events', short: 'Programs', about: 'Camps and weekly groups', permission: APPOINTMENT_READ_PERMISSIONS },
+  { to: '/cancellations', label: 'Cancellations', short: 'Cancelled', about: 'Cancelled sessions, month by month', permission: 'appointments.read' },
   { to: '/slot-finder', label: 'Slot Finder', short: 'Slots', about: 'Find a therapist and a time for a client', permission: 'schedule.plan' },
   { to: '/cover', label: 'Sick-day cover', short: 'Cover', about: 'Who can take an absent therapist’s sessions', permission: 'schedule.plan' },
   { to: '/schedule-proposals', label: 'Schedule Proposals', short: 'Proposals', about: 'Schedules offered to families', permission: 'schedule.plan' },
@@ -52,7 +53,7 @@ export type MenuGroupName = (typeof MENU_GROUPS)[number];
 const MENU: readonly (AppPath | { group: MenuGroupName; pages: readonly AppPath[] })[] = [
   '/calendar',
   '/chat',
-  { group: 'Sessions', pages: ['/appointments', '/standing-sessions', '/programs'] },
+  { group: 'Sessions', pages: ['/appointments', '/standing-sessions', '/programs', '/cancellations'] },
   { group: 'Planning', pages: ['/slot-finder', '/cover', '/schedule-proposals'] },
   '/clients',
   '/notes',

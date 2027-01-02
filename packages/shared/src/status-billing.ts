@@ -24,7 +24,7 @@ export const statusBillingSchema = z
     freePerMonth: z.number().int().min(0).max(31),
     /** What one free cancellation covers: every late cancellation that day, or one session. */
     freeCovers: z.enum(FREE_COVERS),
-    /** The status a free one is saved as (exact name; must be a choice in Clockify). */
+    /** The status a free one is saved as while the clinic has no switch for it in Clockify (exact name; must be a choice there). Sessions that have it count as free either way. */
     freeStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX),
     /** A client cancels this many hours or more before the session: "enough notice". Fewer: late. Used when a service is paused or ended and its booked sessions are cancelled for the client. */
     noticeHours: z.number().int().min(1).max(168).default(24),
@@ -132,6 +132,8 @@ export function decideStatusBilling(
     free: boolean;
   },
   rules: StatusBilling,
+  /** A free one is a switch beside the status, so it keeps the picked status. */
+  freeSwitch = false,
 ): StatusDecision {
   const base = s.before ?? s.now;
   const keep = (outcome: StatusOutcome): StatusDecision => ({ ...base, status: s.picked, outcome, before: null });
@@ -141,7 +143,7 @@ export function decideStatusBilling(
   if (normName(s.picked) === normName(rules.freeStatus)) return unbilled(s.picked, s.free ? 'free' : 'free_over_limit');
   if (startsWithAny(s.picked, rules.lateFee)) {
     if (!base.billable) return keep('was_not_billed');
-    if (s.free) return unbilled(rules.freeStatus, 'free');
+    if (s.free) return unbilled(freeSwitch ? s.picked : rules.freeStatus, 'free');
     if (s.isFee) return keep('fee');
     if (!s.feeTaskId) return keep('no_fee_service');
     return { taskId: s.feeTaskId, billable: true, status: s.picked, outcome: 'fee', before: base };
@@ -169,7 +171,7 @@ export const statusPreviewResponseSchema = z.object({
        * For the "use the free one" tick box: whether this late cancellation can be free, and the last day this
        * month the client used one (YYYY-MM-DD). Null when there is nothing to choose (not a late one, or not billed anyway).
        */
-      free: z.object({ left: z.boolean(), usedOn: z.string().nullable() }).nullable(),
+      free: z.object({ left: z.boolean(), usedOn: z.string().nullable(), /** It uses the free one now. */ on: z.boolean() }).nullable(),
     }),
   ),
 });

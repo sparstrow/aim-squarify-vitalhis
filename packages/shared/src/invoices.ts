@@ -145,7 +145,7 @@ export const INVOICE_PROBLEM_LABELS: Record<InvoiceProblem, string> = {
 };
 
 /** Why a session isn't on an invoice. */
-export const LEFT_OFF_REASONS = ['unconfirmed', 'mismatch', 'unknown_status', 'no_client', 'late_not_billable', 'status', 'service', 'upcoming', 'too_short'] as const;
+export const LEFT_OFF_REASONS = ['unconfirmed', 'mismatch', 'unknown_status', 'no_client', 'late_not_billable', 'free', 'status', 'service', 'upcoming', 'too_short'] as const;
 export type LeftOffReason = (typeof LEFT_OFF_REASONS)[number];
 /** Someone has to decide before these can be billed. The others are left off for good reason. */
 export const REVIEW_REASONS = ['unconfirmed', 'mismatch', 'unknown_status'] as const satisfies readonly LeftOffReason[];
@@ -157,6 +157,7 @@ export const LEFT_OFF_LABELS: Record<LeftOffReason, string> = {
   no_client: 'It has no client',
   late_not_billable: 'Late or no-show, but marked non-billable: no fee',
   status: 'Its status says not to bill it',
+  free: 'It used the client’s free emergency cancellation',
   service: 'This service isn’t invoiced',
   upcoming: 'It hasn’t ended yet',
   too_short: 'Too short to bill after rounding',
