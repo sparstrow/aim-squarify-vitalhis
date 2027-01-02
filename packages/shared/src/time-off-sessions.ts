@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TIME_OFF_KINDS, type TimeOffKind } from './staff-profile.ts';
 
 /**
  * A session during its therapist's time off stays on the calendar with the Session Status
@@ -12,6 +13,12 @@ import { z } from 'zod';
  * - `clinic_cancelled`: the clinic cancelled it (nobody free, a closed room…);
  * - `cancelled`: it was covered or moved, and the family cancelled that session.
  */
+/**
+ * Sick leave is the therapist cancelling: its sessions get their cancellation status (the first of
+ * `therapistCancelStatuses` in Clockify) instead of the time off one. Every other type of leave is time off.
+ */
+export const cancelsSessions = (kind: TimeOffKind | undefined) => kind === 'sick';
+
 export const TIME_OFF_STATES = ['undecided', 'covered', 'moved', 'declined', 'clinic_cancelled', 'cancelled'] as const;
 export type TimeOffState = (typeof TIME_OFF_STATES)[number];
 
@@ -68,7 +75,7 @@ export const timeOffSessionsQuerySchema = z
     staffId: z.string().uuid(),
     timeOffId: z.string().uuid().optional(),
     to: z
-      .object({ startsOn: z.iso.date(), endsOn: z.iso.date(), hours: z.array(z.object({ start: z.string().regex(/^\d\d:\d\d$/), end: z.string().regex(/^\d\d:\d\d$/) })).max(24) })
+      .object({ kind: z.enum(TIME_OFF_KINDS), startsOn: z.iso.date(), endsOn: z.iso.date(), hours: z.array(z.object({ start: z.string().regex(/^\d\d:\d\d$/), end: z.string().regex(/^\d\d:\d\d$/) })).max(24) })
       .refine((t) => t.endsOn >= t.startsOn, { message: 'The last day is before the first day', path: ['endsOn'] })
       .nullable(),
   })

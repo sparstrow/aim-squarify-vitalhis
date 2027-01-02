@@ -2,6 +2,7 @@ import {
   DEFAULT_MY_NOTIFICATIONS,
   isCancelledSession,
   isTherapistOff,
+  startsWithAny,
   MY_NOTIFICATION_KINDS,
   PHONE_ALERT_ABOUT,
   toMinutes,
@@ -107,8 +108,8 @@ export function sessionNews(id: string, before: Snapshot | null, after: Snapshot
   }
   if (to) return ahead(to) ? { id, change: 'booked', now: placeOf(to), was: null } : null;
   if (from && ahead(from)) {
-    // Marked as their own time off: they asked for it, and the answer to that is its own notification.
-    if (after && isTherapistOff(after.status, rules)) return null;
+    // Marked as their own time off, or cancelled by them: they asked for it.
+    if (after && (isTherapistOff(after.status, rules) || startsWithAny(after.status, rules.therapistCancelStatuses))) return null;
     return { id, change: after ? 'cancelled' : 'removed', now: placeOf(from), was: null };
   }
   return null;

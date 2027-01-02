@@ -19,7 +19,7 @@ import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
 import { holidayOption, loadClosedDays } from './holidays.ts';
 import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
-import { during, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
+import { during, offCancels, sickOption, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
 import { onWeekSql } from './repeat.ts';
 import { runWeeklyPrograms } from './program-weeks.ts';
 import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
@@ -498,7 +498,7 @@ export async function publishWeek(
     // Clockify's lists, once per workspace / project for this publish.
     const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
     const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
-    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; clientOff: string | null; holiday: string | null }>>();
+    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; sick: string | null; clientOff: string | null; holiday: string | null }>>();
     const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
     const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
     const settings = await loadClinicSettings(db);
@@ -508,8 +508,8 @@ export async function publishWeek(
       let p = statusLists.get(w);
       if (!p) {
         p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
-          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, rules), clientOff: pickStatus(o.values, settings.statusBilling.clientCancelStatus, false), holiday: holidayOption(o.values, rules) }))
-          .catch(() => ({ usual: null, off: null, clientOff: null, holiday: null }));
+          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, rules), sick: sickOption(o.values, rules), clientOff: pickStatus(o.values, settings.statusBilling.clientCancelStatus, false), holiday: holidayOption(o.values, rules) }))
+          .catch(() => ({ usual: null, off: null, sick: null, clientOff: null, holiday: null }));
         statusLists.set(w, p);
       }
       return p;
@@ -581,9 +581,10 @@ export async function publishWeek(
       // Closed: that says it all, whoever else is away.
       const clientOff = !closed && r.recurring && !!statuses.clientOff && !!cancelledByAway(clientsOff.get(r.client_id) ?? [], awayRule(settings), { ...span, startAt: r.start_at });
       // Both away: the client's cancellation says it all, as nobody has to cover it.
-      const staffOff = !closed && !clientOff && !!statuses.off && !!approvedOff?.get(r.staff_id)?.some((t) => during(span, t));
+      const leaveStatus = offCancels(span, approvedOff?.get(r.staff_id)) ? statuses.sick : statuses.off;
+      const staffOff = !closed && !clientOff && !!leaveStatus && !!approvedOff?.get(r.staff_id)?.some((t) => during(span, t));
       const unbilled = closed || clientOff || staffOff;
-      const status = closed ? statuses.holiday : clientOff ? statuses.clientOff : staffOff ? statuses.off : statuses.usual;
+      const status = closed ? statuses.holiday : clientOff ? statuses.clientOff : staffOff ? leaveStatus : statuses.usual;
       // Not billed when closed or while either is away; what it goes back to if that changes.
       const undo: StatusUndo | null = unbilled ? { before: { taskId: task.id, billable: true }, after: { taskId: task.id, billable: false } } : null;
       const customFields: EntryUpdate['customFields'] = [];

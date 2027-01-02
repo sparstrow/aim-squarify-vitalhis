@@ -581,6 +581,8 @@ export interface AvailabilityTimeOff {
   /** Time blocks on a single day; empty = whole day(s). */
   hours: { start: string; end: string }[];
   status: TimeOffStatus;
+  /** The type of leave, where the check needs it: sick leave marks sessions as cancelled by them. */
+  kind?: TimeOffKind;
 }
 
 /** Minutes [from, to) of the day it covers: the whole day unless it has time blocks. */
@@ -611,7 +613,8 @@ export function employmentOn(e: Employment | null | undefined, date: string): 'b
 export type AvailabilityConflict =
   /** Before their first day (date = first day) or after their last day (date = last day). */
   | { kind: 'not_employed'; when: 'before_start' | 'after_last_day'; date: string }
-  | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string; hours: { start: string; end: string }[] }
+  /** `marksCancelled`: sick leave, so its sessions are marked as cancelled by them. */
+  | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string; hours: { start: string; end: string }[]; marksCancelled?: true }
   | { kind: 'outside_hours'; hours: { start: string; end: string }[] }
   /** Inside their hours, but those hours are at another location. */
   | { kind: 'wrong_location'; locations: string[] };
@@ -699,7 +702,7 @@ export function availabilityConflict(
   const off = timeOffOn(counted, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
   if (off) {
     const { startsOn, endsOn, hours } = off;
-    return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn, endsOn, hours };
+    return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn, endsOn, hours, ...(off.kind === 'sick' ? { marksCancelled: true as const } : {}) };
   }
   const blocks = scheduleOn(schedules, span.date)?.blocks ?? [];
   if (!blocks.length) return null;
@@ -757,6 +760,7 @@ export const availabilityCheckSchema = z.object({
         startsOn: z.string(),
         endsOn: z.string(),
         hours: z.array(z.object({ start: z.string(), end: z.string() })),
+        marksCancelled: z.literal(true).optional(),
       }),
       z.object({ kind: z.literal('outside_hours'), hours: z.array(z.object({ start: z.string(), end: z.string() })) }),
       z.object({ kind: z.literal('wrong_location'), locations: z.array(z.string()) }),

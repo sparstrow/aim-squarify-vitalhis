@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  cancelsSessions,
   closedAt,
   isTherapistOff,
   serviceKey,
@@ -15,6 +16,7 @@ import {
   type TimeOffPlanSession,
   type TimeOffSessionsPlan,
   type TimeOffSessionsResult,
+  type TimeOffKind,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
@@ -32,7 +34,7 @@ import { loadOtherWays } from '../lib/other-ways.ts';
 import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
-import { byTherapistSql, during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
+import { byTherapistSql, during, isTherapistOut, loadApprovedOff, loadTimeOffInfo, offCancels, offOption, saveTimeOffDecision, sickOption, therapistOffSql } from '../lib/time-off-sessions.ts';
 import { followProgramRow } from '../lib/program-booking.ts';
 import type { EntryRow, Target } from './appointment-edit.ts';
 
@@ -98,11 +100,13 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     return rows[0];
   };
   /** The status to mark with, read again when it isn't there: the clinic may just have added it. */
-  const offStatus = async (workspaceId: string, settings: ClinicSettings) => {
+  const offStatus = async (workspaceId: string, settings: ClinicSettings, sick: boolean) => {
     if (!config.clockify.statusFieldId) return null;
-    return offOption((await kit.statusOptions(workspaceId)).values, settings.nameRules) ?? offOption((await kit.statusOptions(workspaceId, true)).values, settings.nameRules);
+    const option = sick ? sickOption : offOption;
+    return option((await kit.statusOptions(workspaceId)).values, settings.nameRules) ?? option((await kit.statusOptions(workspaceId, true)).values, settings.nameRules);
   };
-  const notSetUp = (settings: ClinicSettings) => new HttpError(409, 'not_configured', `Add the option “${settings.nameRules.therapistOffStatus}” to the Session Status field in Clockify first.`);
+  const notSetUp = (settings: ClinicSettings, sick: boolean) =>
+    new HttpError(409, 'not_configured', `Add the option “${sick ? settings.nameRules.therapistCancelStatuses[0] : settings.nameRules.therapistOffStatus}” to the Session Status field in Clockify first.`);
   const spanOf = (r: { start_at: Date; end_at: Date | null }) => localSpan(r.start_at, r.end_at!, tz);
 
   // ─── What time off does to a therapist's sessions, before it is saved ───
@@ -113,7 +117,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const rules = settings.nameRules;
     const old = q.timeOffId
       ? (
-          await db.query<{ from: string; to: string }>(`SELECT to_char(starts_on, 'YYYY-MM-DD') AS "from", to_char(ends_on, 'YYYY-MM-DD') AS "to" FROM staff_time_off WHERE id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [
+          await db.query<{ kind: TimeOffKind; from: string; to: string }>(`SELECT kind, to_char(starts_on, 'YYYY-MM-DD') AS "from", to_char(ends_on, 'YYYY-MM-DD') AS "to" FROM staff_time_off WHERE id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [
             q.timeOffId,
             staff.id,
           ])
@@ -123,25 +127,30 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     if (!days.length) return { status: null, mark: [], restore: [], drafts: 0 };
     const from = days[0]!;
     const to = days[days.length - 1]!;
-    const status = await offStatus(staff.workspace_id, settings);
+    const status = await offStatus(staff.workspace_id, settings, cancelsSessions(q.to?.kind));
+    // Sick leave marks with their cancellation, so that counts as marked for it (also one picked by hand).
+    const wasSick = cancelsSessions(old?.kind);
+    const isSick = cancelsSessions(q.to?.kind);
+    const byThem = startsWithAnySql('e.session_status', rules.therapistCancelStatuses);
+    const ownCancel = wasSick || isSick ? byThem : 'false';
 
     // Their client sessions on those days: marked ones, and ones still going ahead.
-    const { rows } = await db.query<{ id: string; start_at: Date; end_at: Date; client: string | null; service: string | null; marked: boolean }>(
-      `SELECT e.id, e.start_at, e.end_at, c.name AS client, NULLIF(e.task_name, '') AS service, ${therapistOffSql('e', rules)} AS marked
+    const { rows } = await db.query<{ id: string; start_at: Date; end_at: Date; client: string | null; service: string | null; marked: boolean; by_them: boolean }>(
+      `SELECT e.id, e.start_at, e.end_at, c.name AS client, NULLIF(e.task_name, '') AS service, ${therapistOffSql('e', rules)} AS marked, coalesce(${ownCancel}, false) AS by_them
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         WHERE e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL AND e.end_at > e.start_at
           AND e.start_at >= $3::date::timestamp AT TIME ZONE $5 AND e.start_at < ($4::date + 1)::timestamp AT TIME ZONE $5
-          AND (${therapistOffSql('e', rules)} OR NOT ${cancelledSql('e', rules)}) AND NOT ${startsWithAnySql('e.task_name', rules.feeServices)}
+          AND (${therapistOffSql('e', rules)} OR ${ownCancel} OR NOT ${cancelledSql('e', rules)}) AND NOT ${startsWithAnySql('e.task_name', rules.feeServices)}
         ORDER BY e.start_at, e.id`,
       [staff.workspace_id, staff.clockify_user_id, from, to, tz],
     );
     const others = ((await loadApprovedOff(db, [staff.id], from, to)).get(staff.id) ?? []).filter((t) => t.id !== q.timeOffId);
     const next = q.to;
     const inNext = (r: { start_at: Date; end_at: Date }) => !!next && during(spanOf(r), next);
-    const mark = rows.filter((r) => !r.marked && inNext(r));
+    const mark = rows.filter((r) => !r.marked && !r.by_them && inNext(r));
     const oldSpan = old ? { startsOn: old.from, endsOn: old.to, hours: [] } : null;
-    const restore = rows.filter((r) => r.marked && !!oldSpan && during(spanOf(r), oldSpan) && !inNext(r) && !others.some((t) => during(spanOf(r), t)));
+    const restore = rows.filter((r) => (r.marked || (wasSick && r.by_them)) && !!oldSpan && during(spanOf(r), oldSpan) && !inNext(r) && !others.some((t) => during(spanOf(r), t)));
     const info = await loadTimeOffInfo(db, restore.map((r) => r.id), rules);
     const show = (r: (typeof rows)[number]): TimeOffPlanSession => ({
       id: r.id,
@@ -177,14 +186,23 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const b = timeOffSessionsApplySchema.parse(req.body);
     kit.clockify();
     const [staff, settings] = await Promise.all([findStaff(b.staffId), loadClinicSettings(db)]);
-    const status = await offStatus(staff.workspace_id, settings);
-    if (b.mark.length && !status) throw notSetUp(settings);
     const normal = b.restore.length && config.clockify.statusFieldId ? (await kit.statusOptions(staff.workspace_id)).defaultValue : null;
     const marking = new Set(b.mark);
     const ids = [...new Set([...b.mark, ...b.restore])];
     const byId = await kit.loadRows(ids);
     const days = [...byId.values()].filter((r) => r.end_at).map((r) => spanOf(r).date).sort();
     const off = days.length ? ((await loadApprovedOff(db, [staff.id], days[0]!, days[days.length - 1]!)).get(staff.id) ?? []) : [];
+    // What each ticked session is marked with: sick leave is their cancellation, other leave is time off.
+    const sickOf = (id: string) => {
+      const row = byId.get(id);
+      return !!row?.end_at && offCancels(spanOf(row), off);
+    };
+    const statuses = new Map<boolean, string | null>();
+    for (const sick of new Set(b.mark.map(sickOf))) {
+      const status = await offStatus(staff.workspace_id, settings, sick);
+      if (!status) throw notSetUp(settings, sick);
+      statuses.set(sick, status);
+    }
     const cancelled = new Set(
       (await db.query<{ id: string }>(`SELECT e.id FROM clockify_time_entries e WHERE e.id = ANY($1::uuid[]) AND ${cancelledSql('e', settings.nameRules)}`, [ids])).rows.map((r) => r.id),
     );
@@ -204,14 +222,15 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       const inside = off.some((t) => during(spanOf(row), t));
       try {
         if (marking.has(id)) {
-          if (isOff) return void out.marked++;
+          const sick = sickOf(id);
+          if (isOff || (sick && isTherapistOut(row.session_status, settings.nameRules))) return void out.marked++;
           if (!inside) return fail('not_time_off', 'Some sessions aren’t during approved time off.');
           if (cancelled.has(id)) return fail('cancelled', 'Some sessions were cancelled in the meantime.');
-          const { target, undo } = markOff(row, status!, settings.nameRules);
+          const { target, undo } = markOff(row, statuses.get(sick)!, settings.nameRules);
           await kit.apply(req, row, target, settings, { via: 'time_off' }, undo);
           out.marked++;
         } else {
-          if (!isOff) return void out.restored++;
+          if (!isTherapistOut(row.session_status, settings.nameRules)) return void out.restored++;
           if (inside) return fail('still_time_off', 'Some sessions are still during approved time off.');
           await kit.apply(req, row, unmarkOff(row, normal), settings, { via: 'time_off' }, null);
           out.restored++;

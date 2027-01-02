@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppointmentDetail, AppointmentsResponse, CalendarResponse, ClinicSettings, CoverResult, SessionWarnings, TimeOff, TimeOffSessionsPlan, TimeOffSessionsResult } from '@vitalhis/shared';
-import { DEFAULT_NAME_RULES } from '@vitalhis/shared';
+import { DEFAULT_NAME_RULES, DEFAULT_STATUS_BILLING, draftStatus } from '@vitalhis/shared';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
 import { createUser } from '../src/users/create.ts';
 import { createApiKey } from '../src/auth/api-keys.ts';
@@ -96,7 +96,7 @@ const addOff = async (date: string, who = 'Ann', extra: object = {}) => {
   return (r.json() as TimeOff).id;
 };
 const preview = async (to: object | null, timeOffId?: string, who = 'Ann') =>
-  (await send('POST', '/api/time-off-sessions/preview', { staffId: staff[who], to, ...(timeOffId ? { timeOffId } : {}) })).json() as TimeOffSessionsPlan;
+  (await send('POST', '/api/time-off-sessions/preview', { staffId: staff[who], to: to && { kind: 'vacation', ...to }, ...(timeOffId ? { timeOffId } : {}) })).json() as TimeOffSessionsPlan;
 const apply = async (mark: string[], restore: string[] = []) => (await send('POST', '/api/time-off-sessions/apply', { staffId: staff.Ann, mark, restore })).json() as TimeOffSessionsResult;
 const decide = async (id: string, d: object) => send('POST', `/api/appointments/${id}/time-off`, d);
 const inPlace = async (date: string, time: string) => ({ start: (await at(date, time)).toISOString(), location: null, room: null });
@@ -189,7 +189,7 @@ describe('marking', () => {
     fake.statuses = STATUSES;
     await send('POST', '/api/time-off-sessions/preview', { staffId: staff.Ann, to: null });
     // A new app instance has no cached list; here the list is read again whenever the option isn't found.
-    const fresh = (await send('POST', '/api/time-off-sessions/preview', { staffId: staff.Ann, to: { startsOn: W, endsOn: W, hours: [] } })).json() as TimeOffSessionsPlan;
+    const fresh = (await send('POST', '/api/time-off-sessions/preview', { staffId: staff.Ann, to: { kind: 'vacation', startsOn: W, endsOn: W, hours: [] } })).json() as TimeOffSessionsPlan;
     fake.statuses = [...STATUSES, OFF];
     expect([null, OFF]).toContain(fresh.status);
     expect(await apply([id])).toMatchObject({ marked: 1 });
@@ -590,6 +590,68 @@ describe('where it shows', () => {
     expect(made.rows).toEqual([{ name: 'Ann', day: next }]);
     await t.db.query(`UPDATE draft_sessions SET deleted_at = now() WHERE week_id = $1`, [rows[0]!.id]);
     await t.db.query(`UPDATE schedule_weeks SET deleted_at = now() WHERE id = $1`, [rows[0]!.id]);
+  });
+});
+
+describe('sick leave', () => {
+  const CANCEL = 'Therapist Cancellation';
+  const period = (d: string) => ({ kind: 'sick', startsOn: d, endsOn: d, hours: [] });
+
+  it('marks sessions as cancelled by the therapist: not billed, and asks for the decision', async () => {
+    const id = await book(W, '09:00');
+    const plan = await preview(period(W));
+    expect(plan.status).toBe(CANCEL);
+    expect(plan.mark.map((s) => s.id)).toEqual([id]);
+    await addOff(W, 'Ann', { kind: 'sick' });
+    expect(await apply([id])).toMatchObject({ marked: 1, failed: 0 });
+    expect(await clockify(id)).toMatchObject({ billable: false, status: CANCEL });
+    expect(await state(id)).toEqual({ state: 'undecided', staffId: staff.Ann, therapistCancelled: true });
+    // Once is enough.
+    expect((await preview(period(W))).mark).toEqual([]);
+    expect(await apply([id])).toMatchObject({ marked: 1, failed: 0 });
+  });
+
+  it('puts them back, with their billing, when the sick leave is removed', async () => {
+    const id = await book(W, '09:00');
+    const off = await addOff(W, 'Ann', { kind: 'sick' });
+    await apply([id]);
+    const plan = await preview(null, off);
+    expect(plan.restore.map((s) => s.id)).toEqual([id]);
+    expect((await send('DELETE', `/api/staff/${staff.Ann}/time-off/${off}`)).statusCode).toBe(204);
+    expect(await apply([], [id])).toMatchObject({ restored: 1, failed: 0 });
+    expect(await clockify(id)).toMatchObject({ billable: true, status: 'Completed' });
+    expect(await state(id)).toBeUndefined();
+  });
+
+  it('leaves a therapist cancellation alone when other leave is removed', async () => {
+    const id = await book(W, '09:00');
+    await patch(id, { status: CANCEL });
+    const off = await addOff(W);
+    expect((await preview(null, off)).restore).toEqual([]);
+  });
+
+  it('shows it on a draft week before publishing', () => {
+    const s = { markTimeOffSessions: true, statusBilling: DEFAULT_STATUS_BILLING, nameRules: DEFAULT_NAME_RULES };
+    const leave = { kind: 'time_off' as const, status: 'approved' as const, startsOn: W, endsOn: W, hours: [] };
+    expect(draftStatus([leave], s)?.status).toBe(OFF);
+    expect(draftStatus([{ ...leave, marksCancelled: true }], s)?.status).toBe(CANCEL);
+  });
+
+  it('marks sessions made ahead during it the same way', async () => {
+    const M = nextMonday(clinicToday(tz));
+    await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now()`);
+    await t.db.query(`UPDATE staff_time_off SET deleted_at = now()`);
+    await t.db.query(
+      `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on)
+       SELECT c.id, s.id, $1, 3, '11:00', 60, $2::date FROM clients c, services s WHERE c.clockify_project_id = 'p2' AND s.name = 'OT - Clinic'`,
+      [staff.Cat, M],
+    );
+    await addOff(addDaysIso(M, 2), 'Cat', { kind: 'sick' });
+    await runAutoSessions({ db: t.db, config: t.config, clockify: fake as unknown as ClockifyClient }, { triggeredBy: null });
+    const id = (await t.db.query<{ id: string }>(`SELECT id FROM clockify_time_entries WHERE deleted_in_source_at IS NULL AND clockify_user_id = 'u-Cat' ORDER BY start_at LIMIT 1`)).rows[0]!.id;
+    expect(await clockify(id)).toMatchObject({ billable: false, status: CANCEL });
+    expect(await state(id)).toEqual({ state: 'undecided', staffId: staff.Cat, therapistCancelled: true });
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now()`);
   });
 });
 

@@ -177,8 +177,8 @@ export function useDecideTimeOff() {
   });
 }
 
-type Dated = Pick<TimeOff, 'id' | 'startsOn' | 'endsOn' | 'hours'>;
-const periodOf = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'hours'>) => ({ startsOn: t.startsOn, endsOn: t.endsOn, hours: t.hours });
+type Dated = Pick<TimeOff, 'id' | 'kind' | 'startsOn' | 'endsOn' | 'hours'>;
+const periodOf = (t: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'hours'>) => ({ kind: t.kind, startsOn: t.startsOn, endsOn: t.endsOn, hours: t.hours });
 
 /** Approving asks what happens to the sessions booked then. */
 export function DecisionButtons({ entry, staffId, label }: { entry: Dated; staffId: string; label: string }) {
@@ -538,7 +538,7 @@ export function TimeOffDialog({
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (blockTimeError || !check.success || askedLate || approvedBad || save.isPending || change.checking) return;
-    if (asks) change.start({ query: { ...about, to: { startsOn, endsOn, hours: body.hours ?? [] } }, verb: submitLabel, save: () => save.mutateAsync() });
+    if (asks) change.start({ query: { ...about, to: { kind: body.kind, startsOn, endsOn, hours: body.hours ?? [] } }, verb: submitLabel, save: () => save.mutateAsync() });
     else save.mutate();
   };
 

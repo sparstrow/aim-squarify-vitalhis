@@ -15,7 +15,7 @@ import { loadClosedDays } from './holidays.ts';
 import { fetchStatusOptions } from './session-status.ts';
 import { isoWeekday } from './standing-scope.ts';
 import type { StatusUndo } from './status-billing.ts';
-import { during, loadApprovedOff, offOption } from './time-off-sessions.ts';
+import { during, offCancels, sickOption, loadApprovedOff, offOption } from './time-off-sessions.ts';
 
 /**
  * Booking a program's therapists and regular session clients in Clockify. Used by "Book in Clockify"
@@ -228,13 +228,13 @@ export async function bookProgram(
 
     // New entries start with the status field's default; if it can't be read, the field is left out.
     const { nameRules, markTimeOffSessions } = await loadClinicSettings(db);
-    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null }>>();
+    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null; sick: string | null }>>();
     const statusesOf = (w: string) => {
       let p = statusLists.get(w);
       if (!p) {
         p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
-          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, nameRules) }))
-          .catch(() => ({ usual: null, off: null }));
+          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, nameRules), sick: sickOption(o.values, nameRules) }))
+          .catch(() => ({ usual: null, off: null, sick: null }));
         statusLists.set(w, p);
       }
       return p;
@@ -304,8 +304,9 @@ export async function bookProgram(
       if (!clockifyTask) return fail(t, 'service_not_on_project');
 
       const statuses = await statusesOf(t.workspace_id);
-      const away = !!statuses.off && !!approvedOff?.get(t.staff_id)?.some((o) => during(spans.get(t.id)!, o));
-      const status = away ? statuses.off : statuses.usual;
+      const leaveStatus = offCancels(spans.get(t.id)!, approvedOff?.get(t.staff_id)) ? statuses.sick : statuses.off;
+      const away = !!leaveStatus && !!approvedOff?.get(t.staff_id)?.some((o) => during(spans.get(t.id)!, o));
+      const status = away ? leaveStatus : statuses.usual;
       const res = await bookSession({
         db,
         api,

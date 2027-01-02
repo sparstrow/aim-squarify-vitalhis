@@ -1631,7 +1631,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'save_therapist_time_off',
     title: 'Enter or change a therapist’s time off',
     description:
-      'Enters a therapist’s time off as waiting for approval: someone approves it in VitalHIS, not here. To change one, send its timeOffId from therapist_time_off and only what changes; changing approved time off puts it back to waiting for approval, so say so. Once it is approved, its sessions can be marked as therapist time off, and each then needs a decision (decide_time_off_session). For part of one day send hours; an empty list makes it the whole day. Show the person the dates and get their yes first. Sessions booked then stay as they are, are flagged in VitalHIS and are counted in warnings, so tell the person. Keep medical details out of the note. It can’t be removed here.',
+      'Enters a therapist’s time off as waiting for approval: someone approves it in VitalHIS, not here. To change one, send its timeOffId from therapist_time_off and only what changes; changing approved time off puts it back to waiting for approval, so say so. Once it is approved, its sessions can be marked as therapist time off (sick leave: as Therapist Cancellation), and each then needs a decision (decide_time_off_session). For part of one day send hours; an empty list makes it the whole day. Show the person the dates and get their yes first. Sessions booked then stay as they are, are flagged in VitalHIS and are counted in warnings, so tell the person. Keep medical details out of the note. It can’t be removed here.',
     needs: ['staff.read', 'time_off.edit'],
     readOnly: false,
     input: z.object({

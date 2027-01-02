@@ -765,15 +765,17 @@ export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some
 
 /**
  * The Session Status a draft session gets by itself when it's published: a clinic holiday, cancelled by
- * the client, or its therapist's time off. Null: the usual one. Same rule as `publishWeek`.
+ * the client, or its therapist's time off (sick leave: cancelled by them). Null: the usual one. Same rule as `publishWeek`.
  */
 export function draftStatus(warnings: readonly DraftWarning[], s: Pick<ClinicSettings, 'markTimeOffSessions' | 'statusBilling' | 'nameRules'>): { by: 'clinic' | 'client' | 'therapist'; status: string } | null {
   // Not published at all.
   if (draftNotPublished(warnings)) return null;
   if (warnings.some((w) => w.kind === 'clinic_closed' && w.marked)) return { by: 'clinic', status: s.nameRules.holidayStatus };
   if (warnings.some((w) => w.kind === 'client_away' && w.marked)) return { by: 'client', status: s.statusBilling.clientCancelStatus };
-  if (s.markTimeOffSessions && warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) return { by: 'therapist', status: s.nameRules.therapistOffStatus };
-  return null;
+  const leave = s.markTimeOffSessions ? warnings.filter((w) => w.kind === 'time_off' && w.status === 'approved') : [];
+  if (!leave.length) return null;
+  const sick = leave.some((w) => w.kind === 'time_off' && w.marksCancelled);
+  return { by: 'therapist', status: sick ? (s.nameRules.therapistCancelStatuses[0] ?? s.nameRules.therapistOffStatus) : s.nameRules.therapistOffStatus };
 }
 
 export const draftSessionSchema = z.object({

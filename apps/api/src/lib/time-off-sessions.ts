@@ -1,4 +1,4 @@
-import { isTherapistOff, startsWithAny, type InsteadOf, type NameRules, type TimeOffInfo, type TimeOffSession, type TimeOffState } from '@vitalhis/shared';
+import { cancelsSessions, isTherapistOff, startsWithAny, type TimeOffKind, type InsteadOf, type NameRules, type TimeOffInfo, type TimeOffSession, type TimeOffState } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { cancelledSql, nameLiteral, normNameSql, startsWithAnySql } from './clinic-settings.ts';
 import { coveredStaffSql, sessionTypeSql } from './session-type.ts';
@@ -179,12 +179,17 @@ const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)
 export const during = (s: { date: string; startMin: number; endMin: number }, t: OffPeriod) =>
   s.date >= t.startsOn && s.date <= t.endsOn && (!t.hours.length || t.hours.some((h) => s.startMin < minutes(h.end) && s.endMin > minutes(h.start)));
 
+export type ApprovedOff = OffPeriod & { id: string; kind: TimeOffKind };
+
+/** Is any of the time off a session falls in sick leave, which marks it as cancelled by its therapist? */
+export const offCancels = (span: Parameters<typeof during>[0], off: readonly ApprovedOff[] | undefined) => !!off?.some((t) => cancelsSessions(t.kind) && during(span, t));
+
 /** Approved time off of these staff touching the days, by staff id. */
-export async function loadApprovedOff(q: DbClient, staffIds: readonly string[], from: string, to: string): Promise<Map<string, (OffPeriod & { id: string })[]>> {
-  const out = new Map<string, (OffPeriod & { id: string })[]>();
+export async function loadApprovedOff(q: DbClient, staffIds: readonly string[], from: string, to: string): Promise<Map<string, ApprovedOff[]>> {
+  const out = new Map<string, ApprovedOff[]>();
   if (!staffIds.length) return out;
-  const { rows } = await q.query<{ id: string; staff_id: string; startsOn: string; endsOn: string; hours: { start: string; end: string }[] }>(
-    `SELECT t.id, t.staff_id, to_char(t.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(t.ends_on, 'YYYY-MM-DD') AS "endsOn",
+  const { rows } = await q.query<ApprovedOff & { staff_id: string }>(
+    `SELECT t.id, t.staff_id, t.kind, to_char(t.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(t.ends_on, 'YYYY-MM-DD') AS "endsOn",
             coalesce((SELECT json_agg(json_build_object('start', left(h.start_time::text, 5), 'end', left(h.end_time::text, 5))) FROM staff_time_off_hours h WHERE h.time_off_id = t.id), '[]'::json) AS hours
        FROM staff_time_off t
       WHERE t.staff_id = ANY($1::uuid[]) AND t.deleted_at IS NULL AND t.status = 'approved' AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
@@ -196,3 +201,5 @@ export async function loadApprovedOff(q: DbClient, staffIds: readonly string[], 
 
 /** The option in Clockify's Session Status field for a therapist's time off, or null when the clinic hasn't added it. */
 export const offOption = (values: readonly string[], rules: NameRules) => values.find((v) => isTherapistOff(v, rules)) ?? null;
+/** The option sick leave marks with: the therapist's cancellation. Null when Clockify has none. */
+export const sickOption = (values: readonly string[], rules: NameRules) => values.find((v) => !isTherapistOff(v, rules) && startsWithAny(v, rules.therapistCancelStatuses)) ?? null;
