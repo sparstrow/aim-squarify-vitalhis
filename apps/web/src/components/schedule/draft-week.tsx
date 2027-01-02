@@ -328,7 +328,7 @@ export function DraftBar({
   const fill = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/fill`, { method: 'POST', body: person ? { person } : {} }),
     onSuccess: (next) => {
-      settle({ ...next, added: undefined, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined, offWeek: undefined });
+      settle({ ...next, added: undefined, removed: undefined, linked: undefined, away: undefined, clientAway: undefined, holiday: undefined, closed: undefined, offWeek: undefined });
       const leftOut = [
         next.linked && `${next.linked} already in Clockify`,
         next.clientAway && `${next.clientAway} during a client’s time off`,
@@ -336,6 +336,7 @@ export function DraftBar({
         next.offWeek && `${next.offWeek} left out: every 2 weeks, and this is an off week`,
         next.away && `${next.away} left out: client away or stopped, or service paused`,
         next.closed && `${next.closed} left out: the clinic is closed`,
+        next.removed && `${next.removed} removed from this draft earlier: add them back from the person’s profile`,
       ].filter(Boolean);
       toast.success([next.added ? `${count(next.added, 'recurring session', 'recurring sessions')} added` : 'No recurring sessions to add', ...leftOut].join(' · '));
     },

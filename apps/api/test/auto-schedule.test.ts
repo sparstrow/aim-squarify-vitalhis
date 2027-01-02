@@ -553,6 +553,17 @@ describe('using one, and undoing it', () => {
     expect(undone.sessions.map((s) => `${s.clientName} ${s.start}`)).toEqual(['Kim 11:00', 'Lee 10:00', 'Max 09:00']);
   });
 
+  it('undo doesn’t double a recurring session that was added to the week again since', async () => {
+    await draft('Kim', 'Ann', 3, '10:00', { standing: await recurring('Kim', 'Ann', 3, '10:00') });
+    await run(`UPDATE clients SET care_status = 'on_hold' WHERE id = $1`, [id.Kim]);
+    expect((await apply((await look()).options[0]!)).json<DraftWeek>().sessions).toEqual([]);
+    await run(`UPDATE clients SET care_status = 'active' WHERE id = $1`, [id.Kim]);
+    expect((await req('POST', '/fill', { person: { kind: 'client', id: id.Kim } })).json<DraftWeek>().added).toBe(1);
+    const undone = (await undo()).json<DraftUndoResult>();
+    expect(undone).toMatchObject({ restored: 0, kept: 1 });
+    expect(undone.sessions).toHaveLength(1);
+  });
+
   it('undoes one after the other, newest first', async () => {
     await draft('Kim', 'Ann', 1, '10:00');
     await off('Ann', 1);

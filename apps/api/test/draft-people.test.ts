@@ -81,10 +81,26 @@ describe('planning one person’s week', () => {
     expect((await req('POST', url(`/${W}/fill`))).json<DraftWeek>().added).toBe(0);
   });
 
-  it('doesn’t bring back a session that was removed', async () => {
+  it('brings back a removed session from a profile, once, but not for the whole clinic', async () => {
     const [first] = (await start({ person: client('Two') })).json<DraftWeek>().sessions;
     await req('DELETE', url(`/${W}/sessions/${first!.id}`));
-    expect((await req('POST', url(`/${W}/fill`), { person: client('Two') })).json<DraftWeek>()).toMatchObject({ added: 0, sessions: [] });
+    // Everyone: the others are added, the removed one is only counted.
+    const all = (await req('POST', url(`/${W}/fill`))).json<DraftWeek>();
+    expect(all).toMatchObject({ added: 2, removed: 1 });
+    expect(brief(all)).toEqual(['One/Ann', 'One/Bob']);
+    const back = (await req('POST', url(`/${W}/fill`), { person: client('Two') })).json<DraftWeek>();
+    expect(back).toMatchObject({ added: 1, removed: 0 });
+    expect(brief(back)).toEqual(['One/Ann', 'One/Bob', 'Two/Ann']);
+    expect((await req('POST', url(`/${W}/fill`), { person: client('Two') })).json<DraftWeek>().added).toBe(0);
+    expect((await req('POST', url(`/${W}/fill`))).json<DraftWeek>()).toMatchObject({ added: 0, removed: 0 });
+  });
+
+  it('doesn’t bring back a removed session that was added by hand instead', async () => {
+    const [first] = (await start({ person: client('Two') })).json<DraftWeek>().sessions;
+    await req('DELETE', url(`/${W}/sessions/${first!.id}`));
+    const { serviceId, date, minutes } = first!;
+    expect((await req('POST', url(`/${W}/sessions`), { clientId: id.Two, serviceId, staffId: id.Bob, date, start: '11:00', minutes, location: null, room: null })).statusCode).toBe(201);
+    expect((await req('POST', url(`/${W}/fill`), { person: client('Two') })).json<DraftWeek>()).toMatchObject({ added: 0, removed: 0 });
   });
 
   it('checks access, the person and the week', async () => {
