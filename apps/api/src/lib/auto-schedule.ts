@@ -278,10 +278,11 @@ async function loadWorld(q: DbClient, config: Config, week: { id: string; weekSt
       WHERE ps.deleted_at IS NULL`,
     [clinicToday(tz, now)],
   );
-  // Taken off by a person: a session that went away with an undone recommendation, or with a draft thrown away, isn't.
+  // Taken off by a person: a session that went away with an undone recommendation, or with a draft thrown away, or that was added again since, isn't.
   const { rows: dropped } = await q.query<{ k: string }>(
     `SELECT d.client_id || '|' || to_char(d.on_date, 'YYYY-MM-DD') || '|' || left(d.start_time::text, 5) AS k FROM draft_sessions d
       WHERE d.deleted_at IS NOT NULL AND d.on_date BETWEEN $1::date AND $2::date AND d.client_id = ANY($3::uuid[]) AND d.week_id = $4
+        AND NOT EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = $4 AND x.standing_session_id = d.standing_session_id AND x.deleted_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM schedule_recommendations r, jsonb_array_elements(r.changes) c
                          WHERE r.week_id = $4 AND r.undone_at IS NOT NULL AND c->>'kind' = 'add' AND c->>'id' = d.id::text)`,
     [weekStart, weekEnd, clientIds, week.id],

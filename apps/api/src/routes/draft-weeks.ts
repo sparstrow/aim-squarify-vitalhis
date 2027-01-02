@@ -184,7 +184,8 @@ export async function draftWeekRoutes(
 
   /**
    * Add the recurring sessions a week doesn't have yet, for one person or everyone: how a draft started
-   * for one person grows. One that was removed from the week stays removed.
+   * for one person grows. For one person, the ones removed from the week are added again too. For everyone
+   * they stay removed and are counted, so one click doesn't undo what was taken off for the whole clinic.
    */
   app.post('/api/schedule/weeks/:weekStart/fill', { preHandler: plan }, async (req) => {
     const { weekStart } = weekParams.parse(req.params);
@@ -192,8 +193,8 @@ export async function draftWeekRoutes(
     return withTransaction(db, async (tx) => {
       const week = await editableWeek(tx, weekStart);
       await checkPerson(tx, person);
-      const { created, linked, away, clientAway, holiday, closed } = await topUpWeek(tx, config, { id: week.id, weekStart }, auditContext(req), null, { person });
-      return { ...(await loadWeek(tx, config, weekStart)).payload, added: created, linked, away, clientAway, holiday, closed };
+      const { created, linked, away, clientAway, holiday, closed, removed } = await topUpWeek(tx, config, { id: week.id, weekStart }, auditContext(req), null, { person, restoreRemoved: !!person });
+      return { ...(await loadWeek(tx, config, weekStart)).payload, added: created, linked, away, clientAway, holiday, closed, removed };
     });
   });
 

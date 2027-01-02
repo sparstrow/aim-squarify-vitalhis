@@ -120,15 +120,17 @@ export async function autoScheduleRoutes(app: FastifyInstance, { config, db }: {
       const found = rows[0];
       // Undone newest first, so each one goes back to exactly what it changed.
       if (!found || found.newer) throw new HttpError(409, 'nothing_to_undo', 'This recommendation was undone already, or a newer one was used. Reload the page.');
-      const { rows: now } = await tx.query<Slot & { id: string; deleted: boolean; published: boolean }>(
-        `SELECT id, staff_id AS "staffId", to_char(on_date, 'YYYY-MM-DD') AS date, left(start_time::text, 5) AS start, minutes, location, room, deleted_at IS NOT NULL AS deleted, clockify_entry_id IS NOT NULL AS published
+      const { rows: now } = await tx.query<Slot & { id: string; deleted: boolean; published: boolean; again: boolean }>(
+        `SELECT id, staff_id AS "staffId", to_char(on_date, 'YYYY-MM-DD') AS date, left(start_time::text, 5) AS start, minutes, location, room, deleted_at IS NOT NULL AS deleted, clockify_entry_id IS NOT NULL AS published,
+                -- Its recurring session was added to the week again since: putting this one back would double it.
+                EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = draft_sessions.week_id AND x.standing_session_id = draft_sessions.standing_session_id AND x.id <> draft_sessions.id AND x.deleted_at IS NULL) AS again
            FROM draft_sessions WHERE id = ANY($1::uuid[]) AND week_id = $2 FOR UPDATE`,
         [found.changes.map((c) => c.id), week.id],
       );
       let restored = 0;
       for (const c of found.changes) {
         const row = now.find((r) => r.id === c.id);
-        const untouched = !!row && !row.published && (c.kind === 'remove' ? row.deleted : !row.deleted && sameSlot(row, c.after!));
+        const untouched = !!row && !row.published && (c.kind === 'remove' ? row.deleted && !row.again : !row.deleted && sameSlot(row, c.after!));
         if (!untouched) continue;
         if (c.kind === 'change') await moveTo(tx, c.id, c.before!, userId);
         else await tx.query(`UPDATE draft_sessions SET deleted_at = ${c.kind === 'add' ? 'now()' : 'NULL'}, updated_by = $2 WHERE id = $1`, [c.id, userId]);

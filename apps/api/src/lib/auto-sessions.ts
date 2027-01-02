@@ -141,6 +141,8 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
 }
 
 export interface FillCounts {
+  /** Topping up only: left out because somebody removed them from this week. */
+  removed: number;
   /** Draft sessions added. */
   created: number;
   /** Left out: already in Clockify that week. */
@@ -160,7 +162,7 @@ export interface FillCounts {
   /** Copies: coverage, given back to the therapist who was covered (among the ones created). */
   givenBack: number;
 }
-const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAway: 0, holiday: 0, closed: 0, oneOff: 0, offWeek: 0, givenBack: 0 };
+const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAway: 0, holiday: 0, closed: 0, oneOff: 0, offWeek: 0, givenBack: 0, removed: 0 };
 
 /**
  * Add the sessions of `source` to a week's draft. A candidate that's already in Clockify that week
@@ -173,6 +175,9 @@ const NOTHING: Readonly<FillCounts> = { created: 0, linked: 0, away: 0, clientAw
  * (`client-time-off.ts`), unless the clinic setting `markClientAwaySessions` is off. A copy is left out.
  * `topUp`: only standing sessions that have no draft row at all in this week (not even a removed one),
  * so a session someone removed never comes back and a changed one is left as it is.
+ * `restoreRemoved` (a person clicking Add missing recurring on a profile): with `topUp`, the ones removed
+ * from the week are added again, as agreed. Not when a session was added by hand instead (same client,
+ * service and day). Without it they are left out and counted as removed.
  * `recordLinked` (the job): a candidate already in Clockify is kept as a published row linked to that
  * session, so the job remembers it: if the session is later deleted or cancelled in Clockify, the next
  * run doesn't make it again. Without it (a person's New draft) it's only left out, as before.
@@ -183,7 +188,7 @@ export async function fillWeek(
   config: Config,
   week: { id: string; weekStart: string },
   source: Exclude<DraftSource, 'empty'>,
-  opts: { copyFrom?: string | null; userId: string | null; topUp?: boolean; recordLinked?: boolean; person?: DraftPerson },
+  opts: { copyFrom?: string | null; userId: string | null; topUp?: boolean; restoreRemoved?: boolean; recordLinked?: boolean; person?: DraftPerson },
 ): Promise<FillCounts> {
   const { nameRules: rules, markClientAwaySessions } = await loadClinicSettings(tx);
   const closedDays = await loadClosedDays(tx, week.weekStart, addDaysIso(week.weekStart, 6));
@@ -197,10 +202,16 @@ export async function fillWeek(
     params.push(opts.person.id);
     only.push(`cand.${opts.person.kind === 'client' ? 'client_id' : 'staff_id'} = $${params.length}::uuid`);
   }
+  let removed = 'false';
   if (opts.topUp) {
     params.push(week.id);
-    // A standing session falls on one day a week, so one row of it in the week (of any state) is enough.
-    only.push(`NOT EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = $${params.length}::uuid AND x.standing_session_id = cand.standing_session_id)`);
+    const inWeek = `SELECT 1 FROM draft_sessions x WHERE x.week_id = $${params.length}::uuid`;
+    removed = `EXISTS (${inWeek} AND x.standing_session_id = cand.standing_session_id)`;
+    // A standing session falls on one day a week, so one row of it in the week is enough.
+    only.push(`NOT EXISTS (${inWeek} AND x.standing_session_id = cand.standing_session_id AND x.deleted_at IS NULL)`);
+    // Removed, and put back by hand with Add session: it isn't missing.
+    only.push(`NOT (${removed} AND EXISTS (${inWeek} AND x.deleted_at IS NULL AND x.standing_session_id IS NULL
+                AND x.client_id = cand.client_id AND x.service_id = cand.service_id AND x.on_date = cand.on_date))`);
   }
   const { rows: cands } = await tx.query<{
     standing_session_id: string | null;
@@ -216,6 +227,8 @@ export async function fillWeek(
     linked: string | null;
     client_off: boolean;
     held: boolean;
+    /** It was in this week and somebody removed it. */
+    removed: boolean;
   }>(
     `WITH cand (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, copied) AS (${sourceSql(source, rules)})
      SELECT cand.standing_session_id, cand.client_id, cand.service_id, cand.staff_id,
@@ -238,7 +251,8 @@ export async function fillWeek(
                  AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
                       AND cand.start_time::interval < t.end_time::interval))
             ) AS client_off,
-            (${serviceOffSql('cand.client_id', 'cand.service_id', 'cand.on_date')} OR ${stoppedSql('cl', 'cand.service_id', 'cand.on_date')}) AS held
+            (${serviceOffSql('cand.client_id', 'cand.service_id', 'cand.on_date')} OR ${stoppedSql('cl', 'cand.service_id', 'cand.on_date')}) AS held,
+            ${removed} AS removed
        FROM cand JOIN clients cl ON cl.id = cand.client_id WHERE ${only.join(' AND ')}`,
     params,
   );
@@ -252,6 +266,10 @@ export async function fillWeek(
     }
     if (r.copied === 'off_week') {
       counts.offWeek++;
+      continue;
+    }
+    if (r.removed && !opts.restoreRemoved) {
+      if (!r.linked && !r.held) counts.removed++;
       continue;
     }
     if (r.linked) {
@@ -383,9 +401,9 @@ export async function topUpWeek(
   week: { id: string; weekStart: string },
   ctx: AuditCtx,
   via: 'job' | null,
-  opts: { recordLinked?: boolean; person?: DraftPerson } = {},
+  opts: { restoreRemoved?: boolean; recordLinked?: boolean; person?: DraftPerson } = {},
 ): Promise<FillCounts> {
-  const counts = await fillWeek(tx, config, week, 'standing', { userId: ctx.actorUserId ?? null, topUp: true, recordLinked: opts.recordLinked, person: opts.person });
+  const counts = await fillWeek(tx, config, week, 'standing', { userId: ctx.actorUserId ?? null, topUp: true, restoreRemoved: opts.restoreRemoved, recordLinked: opts.recordLinked, person: opts.person });
   if (counts.created > 0) {
     await writeAudit(tx, {
       ...ctx,
